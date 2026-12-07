@@ -6,6 +6,7 @@ const nav = [
   { to: '/admin/persons', label: '人员库' },
   { to: '/admin/events', label: '打卡记录' },
   { to: '/admin/users', label: '用户与角色' },
+  { to: '/admin/settings', label: '设置' },
 ]
 
 async function logout() {

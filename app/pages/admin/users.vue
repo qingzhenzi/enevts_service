@@ -3,12 +3,17 @@ definePageMeta({ layout: 'admin' })
 useHead({ title: '用户与角色 · Enevts Admin' })
 
 const requestFetch = useRequestFetch()
-const { user: me } = useUserSession()
 
 const qInput = ref('')
 const q = ref('')
 const page = ref(1)
 const limit = 20
+
+const { data: meData } = await useAsyncData(
+  'admin-users-me',
+  () => requestFetch<any>('/api/me'),
+)
+const me = computed(() => meData.value?.user ?? null)
 
 const { data, pending, error, refresh } = await useAsyncData(
   'admin-users',
@@ -22,6 +27,12 @@ const total = computed(() => Number(data.value?.total ?? 0))
 const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
 const actionError = ref('')
+
+function roleLabel(role: string) {
+  if (role === 'superadmin') return '超级管理员'
+  if (role === 'admin') return '管理员'
+  return '普通用户'
+}
 
 function applySearch() {
   q.value = qInput.value.trim()
@@ -48,6 +59,23 @@ async function changeRole(target: any, event: Event) {
     actionError.value = apiErrorMessage(err, '修改角色失败')
   }
 }
+
+async function toggleStatus(target: any) {
+  const next = target.status === 'active' ? 'disabled' : 'active'
+  const verb = next === 'disabled' ? '封禁' : '解封'
+  if (!confirm(`${verb}用户「${target.name || target.email}」？`)) return
+
+  actionError.value = ''
+  try {
+    await $fetch(`/api/admin/users/${target.dbId}/status`, {
+      method: 'PATCH',
+      body: { status: next },
+    })
+    await refresh()
+  } catch (err) {
+    actionError.value = apiErrorMessage(err, `${verb}失败`)
+  }
+}
 </script>
 
 <template>
@@ -55,7 +83,7 @@ async function changeRole(target: any, event: Event) {
     <header class="page-head">
       <div>
         <h1>用户与角色</h1>
-        <p class="muted">只有管理员能进入后台；ADMIN_EMAILS 中的账号强制为管理员</p>
+        <p class="muted">超级管理员由系统配置，不能在系统内修改或封禁</p>
       </div>
       <span class="muted">{{ total }} 人</span>
     </header>
@@ -80,31 +108,47 @@ async function changeRole(target: any, event: Event) {
               <th>用户</th>
               <th>登录方式</th>
               <th>角色</th>
-              <th>标记</th>
+              <th>状态</th>
+              <th>最近登录</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in data?.items ?? []" :key="item.dbId">
               <td>
-                <div class="strong">{{ item.name || item.username }}</div>
+                <div class="strong">
+                  {{ item.name || item.username }}
+                  <span v-if="item.bootstrapAdmin" class="badge badge-warn" style="margin-left: 6px;">ADMIN_EMAILS</span>
+                </div>
                 <div class="muted">{{ item.email }}</div>
                 <div class="muted mono">{{ item.username }}</div>
               </td>
               <td class="muted">{{ item.provider }}</td>
               <td>
-                <select
-                  class="select"
-                  :value="item.role"
-                  :disabled="item.dbId === me?.dbId"
-                  @change="changeRole(item, $event)"
-                >
+                <span v-if="item.superadmin" class="badge badge-warn">超级管理员（系统保留）</span>
+                <span v-else-if="item.dbId === me?.dbId" class="badge badge-muted">{{ roleLabel(item.role) }}（本人）</span>
+                <select v-else class="select" :value="item.role" @change="changeRole(item, $event)">
                   <option value="user">普通用户</option>
                   <option value="admin">管理员</option>
                 </select>
               </td>
               <td>
-                <span v-if="item.dbId === me?.dbId" class="badge badge-muted">本人</span>
-                <span v-if="item.bootstrapAdmin" class="badge badge-warn">ADMIN_EMAILS</span>
+                <span class="badge" :class="item.status === 'active' ? 'badge-ok' : 'badge-danger'">
+                  {{ item.status === 'active' ? '正常' : '已封禁' }}
+                </span>
+              </td>
+              <td class="muted">{{ formatDateTime(item.lastLoginAt) }}</td>
+              <td>
+                <button
+                  v-if="!item.superadmin && item.dbId !== me?.dbId"
+                  class="btn btn-sm"
+                  :class="{ 'btn-danger': item.status === 'active' }"
+                  type="button"
+                  @click="toggleStatus(item)"
+                >
+                  {{ item.status === 'active' ? '封禁' : '解封' }}
+                </button>
+                <span v-else class="muted">—</span>
               </td>
             </tr>
           </tbody>

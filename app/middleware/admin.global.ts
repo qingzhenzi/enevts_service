@@ -13,7 +13,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   try {
     const requestFetch = useRequestFetch()
     const { user } = await requestFetch<{ user: { role?: string } | null }>('/api/me')
-    if (user?.role !== 'admin') return navigateTo('/')
+    if (user?.role !== 'admin' && user?.role !== 'superadmin') return navigateTo('/')
   } catch {
     return navigateTo('/login')
   }

@@ -1,39 +1,26 @@
-# 设备接入与打卡 API
+# 设备接入、用户与后台 API
 
 设备与后台用户是两类完全独立的请求主体：
 
 - 后台用户：`nuxt-auth-utils` 的密封 session cookie（微软登录）。
-- 设备：每设备一个随机令牌，放在请求头里，不使用 cookie、不走 OAuth。
+- 设备：**令牌 + HMAC 签名密钥**两层凭据，不使用 cookie、不走 OAuth。
 
-## 1. 设备认证
+## 1. 设备认证（HMAC 强制）
 
-每次请求都必须带令牌：
+每台设备有两样凭据，缺一不可：
 
-```
-Authorization: Bearer evt_xxxxxxxx
-# 或者（给不方便改 Authorization 的固件）
-X-Device-Token: evt_xxxxxxxx
-```
-
-- 令牌只从请求头读取，**不接受 query string**（会进访问日志）。
-- 服务端只存 `sha256(token)`，明文只在签发时返回一次。
-- 令牌可以单独吊销、设置过期时间，也支持轮换（新旧令牌可短暂并存）。
-- 设备身份完全由令牌决定；请求体里的 `deviceId` 一律忽略。
-- 校验失败统一返回 `401`，不区分"设备不存在 / 令牌错误 / 已吊销"。
-
-设备有两种认证模式（`authMode`）：
-
-| 模式 | 额外要求 | 适用 |
+| 凭据 | 请求头 | 作用 |
 | --- | --- | --- |
-| `token`（默认） | 无 | 局域网内、链路可信的设备 |
-| `hmac` | 每个请求额外签名 | 公网/4G、不可信网络 |
+| 设备令牌 | `Authorization: Bearer evt_...` 或 `X-Device-Token: evt_...` | 标识"我是哪台设备" |
+| 签名密钥 | `X-Signature` 等（见下） | 证明请求由持有密钥者发出、未被篡改、未被重放 |
 
-mTLS 建议在网关层做，应用层不重复实现。
+- 服务端只存令牌的 `sha256`，明文只在创建/重置时返回一次。
+- 签名密钥用 `NUXT_APP_SECRET` 经 HKDF 派生的 AES-256-GCM 密钥加密存储。
+- 令牌只从请求头读取，**不接受 query string**（会进访问日志）。
+- 设备身份完全由令牌决定；请求体里的 `deviceId` 一律忽略。
+- 认证失败统一返回 `401`，不区分"设备不存在 / 令牌错误 / 签名错误 / 已吊销"。
 
-### HMAC 签名（可选）
-
-管理员调用 `POST /api/admin/devices/:id/hmac` 启用，返回一次签名密钥；
-`DELETE /api/admin/devices/:id/hmac` 关闭。启用后该设备**所有**请求都必须带：
+签名请求头：
 
 | 请求头 | 说明 |
 | --- | --- |
@@ -52,7 +39,7 @@ SHA256_HEX(RAW_BODY)
 ```
 
 `PATH_WITH_QUERY` 是请求路径原样，例如 `/api/device/events`（无 query 时就是路径本身）。
-签名密钥在库里用 `NUXT_APP_SECRET` 派生的 AES-256-GCM 密钥加密存储；轮换 `NUXT_APP_SECRET` 会让已启用的签名密钥失效，需要重新签发。
+心跳没有 body 时，body 哈希按空字符串计算。
 
 Node 示例：
 
@@ -87,11 +74,14 @@ await fetch(`https://your-host${path}`, {
 })
 ```
 
+> 从旧版本（令牌-only）升级的设备必须调用一次"重置凭据"，拿到新令牌和新签名密钥后重新配置。
+
 ## 2. 心跳
 
 ```
 POST /api/device/heartbeat
 Authorization: Bearer <token>
+X-Timestamp / X-Nonce / X-Signature ...
 ```
 
 ```json
@@ -114,6 +104,7 @@ Authorization: Bearer <token>
 POST /api/device/events
 Authorization: Bearer <token>
 Content-Type: application/json
+X-Timestamp / X-Nonce / X-Signature ...
 ```
 
 ```json
@@ -159,10 +150,7 @@ Content-Type: application/json
 | 422 | `event_too_old` | `occurredAt` 过于老旧，超出补录范围 |
 | 429 | `rate_limited` | 触发限流，响应头带 `Retry-After` |
 
-时间容差：
-
-- `DEVICE_EVENT_MAX_FUTURE_SEC`（默认 300）
-- `DEVICE_EVENT_MAX_AGE_DAYS`（默认 30）
+时间容差可在后台「设置」页调整（默认超前 300 秒、补录 30 天）。
 
 库表同时保存 `occurredAt`（设备时钟，业务语义）和 `receivedAt`（服务器时钟，排序与排查的权威时间）。
 
@@ -176,51 +164,72 @@ Content-Type: application/json
 
 多实例部署时每个实例各算一份；要全局额度需要放网关或换共享存储。
 
-## 5. 后台管理 API
-
-均需管理员 session；权限判断每次回表，降权后旧 session 立刻失效。
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/admin/users?q=&limit=&offset=` | 用户列表 |
-| PATCH | `/api/admin/users/:id/role` | 改角色（不能改自己，不能降级最后一个管理员） |
-| GET | `/api/admin/devices?q=&limit=&offset=` | 设备列表（含 online、活跃令牌数、认证模式） |
-| POST | `/api/admin/devices` | 创建设备，**返回一次令牌明文** |
-| GET | `/api/admin/devices/:id` | 设备详情 + 令牌列表（不含明文） |
-| PATCH | `/api/admin/devices/:id` | 改名称/位置/状态/心跳间隔 |
-| POST | `/api/admin/devices/:id/tokens` | 签发令牌；`revokePrevious: true` 可轮换 |
-| DELETE | `/api/admin/devices/:id/tokens/:tokenId` | 吊销单个令牌 |
-| POST | `/api/admin/devices/:id/hmac` | 启用/重置 HMAC 签名，**返回一次密钥明文** |
-| DELETE | `/api/admin/devices/:id/hmac` | 关闭 HMAC，退回令牌模式 |
-| GET | `/api/admin/persons?q=&status=&limit=&offset=` | 人员列表/搜索 |
-| POST | `/api/admin/persons` | `{ uid, name, department?, status?, meta? }` |
-| PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改 |
-| GET | `/api/admin/events?deviceId=&personId=&personUid=&from=&to=&limit=&offset=` | 打卡记录 |
-
-## 6. 设备接入流程
-
-1. 管理员调用 `POST /api/admin/devices`，保存返回的 `token.value`。
-2. 把令牌写进设备（或设备的安全存储）。
-3. 需要更强保证时调用 `POST /api/admin/devices/:id/hmac`，把签名密钥也写进设备。
-4. 设备定时 `POST /api/device/heartbeat`，打卡时 `POST /api/device/events`。
-5. 疑似泄露：`DELETE .../tokens/:tokenId` 立刻吊销；整机停用：`PATCH` 设备 `status=disabled`。
-6. 轮换：`POST .../tokens { "revokePrevious": true }`，新令牌生效、旧令牌立即失效。
-
-## 7. 后台页面
+## 5. 后台页面
 
 登录后访问 `/admin`：
 
 | 路径 | 页面 |
 | --- | --- |
-| `/admin/devices` | 设备列表、创建、轮换/吊销令牌、启停、启用/关闭 HMAC |
+| `/admin/devices` | 设备列表、创建（返回令牌+签名密钥）、重置凭据、停用 |
 | `/admin/persons` | 人员库新增、编辑、搜索、停用 |
 | `/admin/events` | 打卡记录按设备/人员/时间筛选 |
-| `/admin/users` | 用户角色设置 |
+| `/admin/users` | 用户角色、封禁/解封 |
+| `/admin/settings` | 登录注册策略、设备与打卡默认值 |
 
 未登录访问 `/admin/*` 会跳转 `/login`；非管理员会跳回首页。页面守卫只是 UX，
 真正的权限判断仍在每个 API handler 的 `requireAdmin()` 里。
 
-## 8. 引导第一个管理员
+## 6. 后台管理 API
 
-在 `.env` 里设置 `ADMIN_EMAILS=a@example.com,b@example.com`，对应账号下次登录会被强制设为 `admin`。
-这些账号不允许在后台被降级（每次登录会被环境变量纠正）。
+均需管理员 session；权限判断每次回表。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/users?q=&limit=&offset=` | 用户列表（含角色、状态、最近登录） |
+| PATCH | `/api/admin/users/:id/role` | 改角色（不能改自己、超管、最后一个管理员） |
+| PATCH | `/api/admin/users/:id/status` | 封禁/解封（不能封自己、超管、最后一个管理员） |
+| GET | `/api/admin/devices?q=&limit=&offset=` | 设备列表（含 online、活跃令牌数、签名密钥状态） |
+| POST | `/api/admin/devices` | 创建设备，返回一次令牌 + 签名密钥 |
+| GET | `/api/admin/devices/:id` | 设备详情 + 令牌列表 |
+| PATCH | `/api/admin/devices/:id` | 改名称/位置/状态/心跳间隔 |
+| POST | `/api/admin/devices/:id/credentials` | 重置凭据：吊销全部旧令牌、发新令牌+新签名密钥 |
+| DELETE | `/api/admin/devices/:id/tokens/:tokenId` | 吊销单个历史令牌 |
+| GET | `/api/admin/persons?q=&status=&limit=&offset=` | 人员列表/搜索 |
+| POST | `/api/admin/persons` | `{ uid, name, department?, status?, meta? }` |
+| PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改 |
+| GET | `/api/admin/events?deviceId=&personId=&personUid=&from=&to=&limit=&offset=` | 打卡记录 |
+| GET | `/api/admin/settings` | 当前软件层设置 + tenant / 超管数量 |
+| PATCH | `/api/admin/settings` | 更新设置（域名白名单、自动建号、设备默认值） |
+
+## 7. 用户、超管与注册策略
+
+角色：
+
+| 角色 | 来源 | 说明 |
+| --- | --- | --- |
+| `user` | 默认 | 普通用户，不能进后台 |
+| `admin` | 后台设置 / `ADMIN_EMAILS` | 可管理设备、人员、打卡、用户 |
+| `superadmin` | `SUPER_ADMIN_EMAILS` 或数据库 `role='superadmin'` | 系统保留，**系统内不可改角色、不可封禁** |
+
+- `ADMIN_EMAILS`：每次登录都会被纠正为 `admin`，后台不允许降级。
+- `SUPER_ADMIN_EMAILS`：优先级高于数据库角色；这些账号也不能在系统内被修改。
+- 最后一个管理员保护：降级/封禁前会检查剩余的有效管理员（含超管）。
+- 封禁立即生效：服务端每个请求都会回表检查 `users.status`，旧 session 会被清除。
+
+注册策略（后台「设置」页，数据库覆盖环境变量默认值）：
+
+- `allowedEmailDomains`：允许登录的邮箱域名，空数组表示不限制；超管始终放行。
+- `autoProvision`：首次登录是否自动建号；关闭后只有库里已有用户能登录。
+- Microsoft tenant：由 `NUXT_OAUTH_MICROSOFT_TENANT` 控制（默认 `common`），**改动需重启**。
+  强烈建议设为你们组织的 tenant GUID，从源头挡掉个人与其他组织账号。
+
+## 8. 引导第一个管理员/超管
+
+```bash
+# .env
+ADMIN_EMAILS=boss@example.com
+SUPER_ADMIN_EMAILS=root@example.com
+```
+
+重启服务并重新登录一次即可生效。也可以由运维直接在数据库里写
+`users.role='superadmin'`；一旦写入，系统内没有任何接口能改它。

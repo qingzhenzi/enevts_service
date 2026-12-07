@@ -14,7 +14,7 @@ const { data: me } = await useAsyncData('home-me', async () => {
 })
 
 const currentUser = computed(() => me.value?.user ?? user.value)
-const isAdmin = computed(() => currentUser.value?.role === 'admin')
+const isAdmin = computed(() => currentUser.value?.role === 'admin' || currentUser.value?.role === 'superadmin')
 
 async function logout() {
   await $fetch('/auth/logout', { method: 'POST' })

@@ -48,11 +48,11 @@ async function createDevice() {
         name: form.name.trim(),
         publicId: form.publicId.trim() || undefined,
         location: form.location.trim() || undefined,
-        heartbeatIntervalSec: Number(form.heartbeatIntervalSec) || 60,
+        heartbeatIntervalSec: Number(form.heartbeatIntervalSec) || undefined,
       },
     })
 
-    showSecret('设备已创建，令牌只显示一次', result.token.value)
+    showCredentials('设备已创建，凭据只显示一次', result.token.value, result.secret)
     form.name = ''
     form.publicId = ''
     form.location = ''
@@ -65,20 +65,27 @@ async function createDevice() {
   }
 }
 
-const secretPanel = ref<null | { title: string, value: string }>(null)
-const copied = ref(false)
+const secretPanel = ref<null | { title: string, entries: { label: string, value: string }[] }>(null)
+const copiedValue = ref('')
 
-function showSecret(title: string, value: string) {
-  secretPanel.value = { title, value }
-  copied.value = false
+function showCredentials(title: string, token: string, secret: string) {
+  secretPanel.value = {
+    title,
+    entries: [
+      { label: '设备令牌（Bearer）', value: token },
+      { label: '签名密钥（HMAC）', value: secret },
+    ],
+  }
+  copiedValue.value = ''
 }
 
-async function copySecret() {
-  if (!secretPanel.value) return
+async function copyValue(value: string) {
   try {
-    await navigator.clipboard.writeText(secretPanel.value.value)
-    copied.value = true
-    setTimeout(() => { copied.value = false }, 1500)
+    await navigator.clipboard.writeText(value)
+    copiedValue.value = value
+    setTimeout(() => {
+      if (copiedValue.value === value) copiedValue.value = ''
+    }, 1500)
   } catch {}
 }
 
@@ -97,44 +104,19 @@ async function toggleStatus(device: any) {
   }
 }
 
-async function rotate(device: any) {
+async function resetCredentials(device: any) {
   actionError.value = ''
-  if (!confirm(`为「${device.name}」签发新令牌，并立即吊销旧令牌？`)) return
+  if (!confirm(`重置「${device.name}」的凭据？旧令牌立即失效，设备需要用新令牌和新签名密钥重新配置。`)) return
 
   try {
-    const result = await $fetch<any>(`/api/admin/devices/${device.id}/tokens`, {
-      method: 'POST',
-      body: { label: '轮换', revokePrevious: true },
-    })
-    showSecret(`新令牌 · ${device.name}`, result.token.value)
+    const result = await $fetch<any>(`/api/admin/devices/${device.id}/credentials`, { method: 'POST' })
+    showCredentials(`新凭据 · ${device.name}`, result.token.value, result.secret)
     await refresh()
+    if (detailId.value === device.id) {
+      detail.value = await $fetch(`/api/admin/devices/${device.id}`)
+    }
   } catch (err) {
-    actionError.value = apiErrorMessage(err, '签发失败')
-  }
-}
-
-async function enableHmac(device: any) {
-  actionError.value = ''
-  if (!confirm(`为「${device.name}」启用 HMAC 签名？启用后旧设备若不带签名将无法上报。`)) return
-
-  try {
-    const result = await $fetch<any>(`/api/admin/devices/${device.id}/hmac`, { method: 'POST' })
-    showSecret(`HMAC 密钥 · ${device.name}`, result.secret)
-    await refresh()
-  } catch (err) {
-    actionError.value = apiErrorMessage(err, '启用失败')
-  }
-}
-
-async function disableHmac(device: any) {
-  actionError.value = ''
-  if (!confirm(`关闭「${device.name}」的 HMAC 签名，退回令牌模式？`)) return
-
-  try {
-    await $fetch(`/api/admin/devices/${device.id}/hmac`, { method: 'DELETE' })
-    await refresh()
-  } catch (err) {
-    actionError.value = apiErrorMessage(err, '操作失败')
+    actionError.value = apiErrorMessage(err, '重置失败')
   }
 }
 
@@ -181,7 +163,7 @@ function statusBadge(device: any) {
     <header class="page-head">
       <div>
         <h1>设备</h1>
-        <p class="muted">设备令牌、在线状态与签名模式</p>
+        <p class="muted">每台设备使用「令牌 + HMAC 签名」两层凭据</p>
       </div>
       <span class="muted">{{ total }} 台</span>
     </header>
@@ -219,11 +201,14 @@ function statusBadge(device: any) {
         <strong>{{ secretPanel.title }}</strong>
         <button class="btn btn-ghost btn-sm" type="button" @click="secretPanel = null">关闭</button>
       </div>
-      <p class="muted">明文只显示这一次，请立刻保存到设备或密钥管理系统。</p>
-      <code class="secret">{{ secretPanel.value }}</code>
-      <button class="btn btn-sm" type="button" @click="copySecret">
-        {{ copied ? '已复制' : '复制' }}
-      </button>
+      <p class="muted">令牌和签名密钥都只显示这一次，请立刻保存到设备或密钥管理系统。</p>
+      <div v-for="entry in secretPanel.entries" :key="entry.label" class="secret-block">
+        <div class="muted">{{ entry.label }}</div>
+        <code class="secret">{{ entry.value }}</code>
+        <button class="btn btn-sm" type="button" @click="copyValue(entry.value)">
+          {{ copiedValue === entry.value ? '已复制' : '复制' }}
+        </button>
+      </div>
     </div>
 
     <p v-if="actionError" class="error">{{ actionError }}</p>
@@ -245,7 +230,7 @@ function statusBadge(device: any) {
             <tr>
               <th>设备</th>
               <th>状态</th>
-              <th>认证</th>
+              <th>凭据</th>
               <th>最后活跃</th>
               <th>有效令牌</th>
               <th>操作</th>
@@ -263,8 +248,8 @@ function statusBadge(device: any) {
                   <span class="badge" :class="statusBadge(device).class">{{ statusBadge(device).label }}</span>
                 </td>
                 <td>
-                  <span class="badge" :class="device.authMode === 'hmac' ? 'badge-ok' : 'badge-muted'">
-                    {{ device.authMode === 'hmac' ? 'HMAC' : '令牌' }}
+                  <span class="badge" :class="device.signingKeySet ? 'badge-ok' : 'badge-danger'">
+                    {{ device.signingKeySet ? '令牌 + HMAC' : '缺少签名密钥' }}
                   </span>
                 </td>
                 <td class="muted">{{ formatDateTime(device.lastSeenAt) }}</td>
@@ -274,10 +259,7 @@ function statusBadge(device: any) {
                     <button class="btn btn-sm" type="button" @click="toggleDetail(device)">
                       {{ detailId === device.id ? '收起' : '详情' }}
                     </button>
-                    <button class="btn btn-sm" type="button" @click="rotate(device)">轮换</button>
-                    <button class="btn btn-sm" type="button" @click="device.authMode === 'hmac' ? disableHmac(device) : enableHmac(device)">
-                      {{ device.authMode === 'hmac' ? '关闭签名' : '启用签名' }}
-                    </button>
+                    <button class="btn btn-sm" type="button" @click="resetCredentials(device)">重置凭据</button>
                     <button class="btn btn-sm" :class="{ 'btn-danger': device.status === 'active' }" type="button" @click="toggleStatus(device)">
                       {{ device.status === 'active' ? '停用' : '启用' }}
                     </button>
@@ -292,6 +274,7 @@ function statusBadge(device: any) {
                       <span>位置：{{ detail.device.location || '—' }}</span>
                       <span>最后 IP：{{ detail.device.lastIp || '—' }}</span>
                       <span>创建：{{ formatDateTime(detail.device.createdAt) }}</span>
+                      <span>签名密钥：{{ detail.device.signingKeySet ? '已配置' : '缺失' }}</span>
                     </div>
                     <table class="table table-sm">
                       <thead>
