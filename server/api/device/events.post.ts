@@ -1,8 +1,5 @@
 import { and, eq } from 'drizzle-orm'
 
-const MAX_FUTURE_MS = (Number(process.env.DEVICE_EVENT_MAX_FUTURE_SEC) || 300) * 1000
-const MAX_AGE_MS = (Number(process.env.DEVICE_EVENT_MAX_AGE_DAYS) || 30) * 86_400_000
-
 /**
  * 设备打卡上报。
  *
@@ -19,17 +16,19 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: 'personUid 必填，且不超过 64 个字符' })
   }
 
+  const settings = await getAppSettings()
+
   const occurredAt = parseUtcDate(body.occurredAt, 'occurredAt')
   const now = Date.now()
 
-  if (occurredAt.getTime() > now + MAX_FUTURE_MS) {
+  if (occurredAt.getTime() > now + settings.eventMaxFutureSec * 1000) {
     throw createError({
       statusCode: 422,
       message: 'occurredAt 超出允许的未来时间，请校准设备时钟',
       data: { code: 'clock_skew_ahead' },
     })
   }
-  if (occurredAt.getTime() < now - MAX_AGE_MS) {
+  if (occurredAt.getTime() < now - settings.eventMaxAgeDays * 86_400_000) {
     throw createError({
       statusCode: 422,
       message: 'occurredAt 过于老旧，超出可补录范围',

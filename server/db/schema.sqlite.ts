@@ -10,6 +10,9 @@ export const users = sqliteTable('users', {
   email: text('email'),
   avatar: text('avatar'),
   role: text('role').notNull().default('user'),
+  status: text('status').notNull().default('active'), // active | disabled
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(0).$defaultFn(() => new Date()),
+  lastLoginAt: integer('last_login_at', { mode: 'timestamp' }),
   locale: text('locale'),
   timezone: text('timezone'),
   phone: text('phone'),
@@ -26,8 +29,7 @@ export const devices = sqliteTable('devices', {
   model: text('model'),
   location: text('location'),
   status: text('status').notNull().default('active'), // active | disabled
-  authMode: text('auth_mode').notNull().default('token'), // token | hmac
-  // HMAC 密钥需要服务端明文校验，因此用 NUXT_APP_SECRET 派生的密钥加密存储
+  // HMAC 是强制要求：所有设备都必须带签名，密钥用 NUXT_APP_SECRET 派生的密钥加密存储
   hmacSecretEnc: text('hmac_secret_enc'),
   heartbeatIntervalSec: integer('heartbeat_interval_sec').notNull().default(60),
   lastSeenAt: integer('last_seen_at', { mode: 'timestamp' }),
@@ -87,3 +89,11 @@ export const checkinEvents = sqliteTable('checkin_events', {
   index('checkin_events_device_occurred_idx').on(table.deviceId, table.occurredAt),
   index('checkin_events_occurred_idx').on(table.occurredAt),
 ])
+
+// 软件层可配置项：key 固定，value 为 JSON
+export const appSettings = sqliteTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).$type<unknown>(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedBy: integer('updated_by'),
+})

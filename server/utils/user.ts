@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { I18N_LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '../../shared/i18n'
 
 export type OAuthUserProfile =
@@ -27,6 +27,30 @@ export function isBootstrapAdmin(email?: string | null) {
     .map(s => s.trim().toLowerCase())
     .filter(Boolean)
   return allowed.includes(email.toLowerCase())
+}
+
+/**
+ * 超级管理员由环境变量指定，也可由运维在数据库里直接写入 role='superadmin'。
+ * 一旦是超管，系统内（API/UI）不允许修改其角色或封禁。
+ */
+export function isSuperAdminEmail(email?: string | null) {
+  if (!email) return false
+  const allowed = (process.env.SUPER_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean)
+  return allowed.includes(email.toLowerCase())
+}
+
+export function effectiveRole(row: { email?: string | null, role?: string | null }): UserRole {
+  if (isSuperAdminEmail(row.email)) return 'superadmin'
+  if (row.role === 'superadmin') return 'superadmin'
+  if (row.role === 'admin') return 'admin'
+  return 'user'
+}
+
+export function isAdminRole(role?: string | null) {
+  return role === 'admin' || role === 'superadmin'
 }
 
 function externalKey(id: string) {
@@ -61,7 +85,8 @@ export function toAppUser(row: Record<string, any>): AppUser {
     name: row.name ?? row.username,
     email: row.email ?? '',
     avatar: row.avatar ?? null,
-    role: (row.role ?? 'user') as UserRole,
+    role: effectiveRole(row),
+    status: (row.status ?? 'active') as UserStatus,
     locale: row.locale ?? null,
     timezone: row.timezone ?? null,
     phone: row.phone ?? null,
@@ -98,6 +123,9 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
     email: profile.email,
     avatar: profile.avatar ?? null,
     role: isBootstrapAdmin(profile.email) ? 'admin' as const : 'user' as const,
+    status: 'active' as const,
+    createdAt: new Date(),
+    lastLoginAt: new Date(),
     locale: profile.locale ?? null,
     timezone: profile.timezone ?? null,
     phone: profile.phone ?? null,
@@ -120,10 +148,11 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
   const updates: Record<string, unknown> = {
     name: profile.name || existing.name,
     email: profile.email || existing.email,
+    lastLoginAt: new Date(),
   }
   if (profile.avatar) updates.avatar = profile.avatar
   // 环境变量里配置的管理员每次登录都会被纠正回来
-  if (isBootstrapAdmin(profile.email) && existing.role !== 'admin') {
+  if (isBootstrapAdmin(profile.email) && existing.role !== 'admin' && existing.role !== 'superadmin') {
     updates.role = 'admin'
   }
 
@@ -164,7 +193,10 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
         name: user.name,
         email: user.email,
         avatar: user.avatar ?? null,
-        role: user.role ?? 'user',
+        role: user.role === 'admin' ? 'admin' : 'user',
+        status: 'active',
+        createdAt: new Date(),
+        lastLoginAt: new Date(),
         locale: patch.locale !== undefined ? patch.locale : (user.locale ?? null),
         timezone: patch.timezone !== undefined ? patch.timezone : (user.timezone ?? null),
         phone: patch.phone !== undefined ? patch.phone : (user.phone ?? null),
@@ -224,15 +256,20 @@ export async function findUserRowById(id: number) {
 
 export async function countAdmins(): Promise<number> {
   const rows = await db
-    .select({ count: sql<number>`count(*)` })
+    .select({
+      email: tables.users.email,
+      role: tables.users.role,
+      status: tables.users.status,
+    })
     .from(tables.users)
-    .where(eq(tables.users.role, 'admin'))
 
-  return Number(rows[0]?.count ?? 0)
+  return rows.filter(row => row.status === 'active' && isAdminRole(effectiveRole(row))).length
 }
 
 /** 后台展示用：去掉 password_hash 等无关字段 */
 export function toAdminUser(row: Record<string, any>) {
+  const role = effectiveRole(row)
+
   return {
     dbId: row.id,
     id: `${row.provider}:${row.externalId ?? ''}`,
@@ -241,12 +278,16 @@ export function toAdminUser(row: Record<string, any>) {
     name: row.name ?? null,
     email: row.email ?? null,
     avatar: row.avatar ?? null,
-    role: (row.role ?? 'user') as UserRole,
+    role,
+    superadmin: role === 'superadmin',
+    status: (row.status ?? 'active') as UserStatus,
+    bootstrapAdmin: isBootstrapAdmin(row.email),
     locale: row.locale ?? null,
     timezone: row.timezone ?? null,
     phone: row.phone ?? null,
     phoneVerified: Boolean(row.phoneVerified),
-    bootstrapAdmin: isBootstrapAdmin(row.email),
+    createdAt: toIso(row.createdAt),
+    lastLoginAt: toIso(row.lastLoginAt),
   }
 }
 

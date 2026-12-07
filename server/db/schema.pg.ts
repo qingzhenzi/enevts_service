@@ -10,6 +10,9 @@ export const users = pgTable('users', {
   email: text('email'),
   avatar: text('avatar'),
   role: text('role').notNull().default('user'),
+  status: text('status').notNull().default('active'), // active | disabled
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   locale: text('locale'),
   timezone: text('timezone'),
   phone: text('phone'),
@@ -26,8 +29,7 @@ export const devices = pgTable('devices', {
   model: text('model'),
   location: text('location'),
   status: text('status').notNull().default('active'), // active | disabled
-  authMode: text('auth_mode').notNull().default('token'), // token | hmac
-  // HMAC 密钥需要服务端明文校验，因此用 NUXT_APP_SECRET 派生的密钥加密存储
+  // HMAC 是强制要求：所有设备都必须带签名，密钥用 NUXT_APP_SECRET 派生的密钥加密存储
   hmacSecretEnc: text('hmac_secret_enc'),
   heartbeatIntervalSec: integer('heartbeat_interval_sec').notNull().default(60),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
@@ -87,3 +89,11 @@ export const checkinEvents = pgTable('checkin_events', {
   index('checkin_events_device_occurred_idx').on(table.deviceId, table.occurredAt),
   index('checkin_events_occurred_idx').on(table.occurredAt),
 ])
+
+// 软件层可配置项：key 固定，value 为 JSON
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').$type<unknown>(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: integer('updated_by'),
+})

@@ -6,7 +6,7 @@ export default defineEventHandler(async (event) => {
   const body = await readObjectBody(event)
 
   if (!isUserRole(body.role)) {
-    throw createError({ statusCode: 400, message: 'role 必须是 user 或 admin' })
+    throw createError({ statusCode: 400, message: 'role 只能是 user 或 admin' })
   }
   const role = body.role
 
@@ -19,11 +19,18 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, message: '用户不存在' })
   }
 
-  if (target.role === role) {
+  const targetRole = effectiveRole(target)
+
+  // 超管是系统保留角色，任何接口都不能改
+  if (targetRole === 'superadmin') {
+    throw createError({ statusCode: 409, message: '超级管理员由系统配置，不能在系统内修改' })
+  }
+
+  if (targetRole === role) {
     return { user: toAdminUser(target) }
   }
 
-  if (target.role === 'admin' && role === 'user') {
+  if (targetRole === 'admin' && role === 'user') {
     if (isBootstrapAdmin(target.email)) {
       throw createError({
         statusCode: 409,
@@ -43,7 +50,7 @@ export default defineEventHandler(async (event) => {
   log.info('admin.user.role_changed', {
     by: admin.dbId,
     target: dbId,
-    from: target.role,
+    from: targetRole,
     to: role,
   })
 

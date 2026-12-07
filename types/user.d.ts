@@ -1,4 +1,5 @@
-type UserRole = 'user' | 'admin'
+type UserRole = 'user' | 'admin' | 'superadmin'
+type UserStatus = 'active' | 'disabled'
 
 interface AppUser {
   id: string
@@ -9,8 +10,9 @@ interface AppUser {
   email: string
   avatar: string | null
 
-  // 权限
+  // 权限。superadmin 由 SUPER_ADMIN_EMAILS 或数据库保留值产生，系统内不可修改
   role: UserRole
+  status: UserStatus
 
   // 用户偏好
   locale: string | null
