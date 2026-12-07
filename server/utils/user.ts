@@ -14,6 +14,7 @@ export interface OAuthUserProfile {
 }
 
 export interface UserProfilePatch {
+  username?: string
   locale?: string | null
   timezone?: string | null
   phone?: string | null
@@ -45,15 +46,24 @@ async function findUserRow(provider: string, externalId: string) {
 export function toAppUser(row: Record<string, any>): AppUser {
   return {
     id: `${row.provider}:${row.externalId}`,
+    dbId: row.id,
+    username: row.username,
     provider: row.provider as AppUser['provider'],
     name: row.name ?? row.username,
     email: row.email ?? '',
-    ...(row.avatar ? { avatar: row.avatar } : {}),
-    ...(row.locale ? { locale: row.locale } : {}),
-    ...(row.timezone ? { timezone: row.timezone } : {}),
-    ...(row.phone ? { phone: row.phone } : {}),
+    avatar: row.avatar ?? null,
+    locale: row.locale ?? null,
+    timezone: row.timezone ?? null,
+    phone: row.phone ?? null,
     phoneVerified: Boolean(row.phoneVerified),
   }
+}
+
+function isUniqueViolation(err: any) {
+  const code = err?.code ?? err?.cause?.code
+  return code === 'SQLITE_CONSTRAINT_UNIQUE'
+    || code === '23505'
+    || /unique constraint|UNIQUE constraint failed/i.test(String(err?.message ?? ''))
 }
 
 export async function findUserById(id: string): Promise<AppUser | null> {
@@ -86,7 +96,7 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
   const inserted = await db
     .insert(tables.users)
     .values(values)
-    .onConflictDoNothing()
+    .onConflictDoNothing({ target: [tables.users.provider, tables.users.externalId] })
     .returning()
 
   if (inserted[0]) return toAppUser(inserted[0])
@@ -118,6 +128,7 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
 
   const updates: Record<string, unknown> = {}
 
+  if (patch.username !== undefined) updates.username = patch.username
   if (patch.locale !== undefined) updates.locale = patch.locale
   if (patch.timezone !== undefined) updates.timezone = patch.timezone
   if (patch.phone !== undefined) {
@@ -130,20 +141,29 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
   let existing = await findUserRow(key.provider, key.externalId)
 
   if (!existing) {
-    const inserted = await db.insert(tables.users).values({
-      username: user.id,
-      provider: key.provider,
-      externalId: key.externalId,
-      name: user.name,
-      email: user.email,
-      avatar: user.avatar ?? null,
-      locale: patch.locale !== undefined ? patch.locale : (user.locale ?? null),
-      timezone: patch.timezone !== undefined ? patch.timezone : (user.timezone ?? null),
-      phone: patch.phone !== undefined ? patch.phone : (user.phone ?? null),
-      phoneVerified: patch.phone !== undefined ? false : (user.phoneVerified ?? false),
-    }).onConflictDoNothing().returning()
+    try {
+      const inserted = await db.insert(tables.users).values({
+        username: patch.username ?? user.username ?? user.id,
+        provider: key.provider,
+        externalId: key.externalId,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar ?? null,
+        locale: patch.locale !== undefined ? patch.locale : (user.locale ?? null),
+        timezone: patch.timezone !== undefined ? patch.timezone : (user.timezone ?? null),
+        phone: patch.phone !== undefined ? patch.phone : (user.phone ?? null),
+        phoneVerified: patch.phone !== undefined ? false : (user.phoneVerified ?? false),
+      }).onConflictDoNothing({
+        target: [tables.users.provider, tables.users.externalId],
+      }).returning()
 
-    if (inserted[0]) return toAppUser(inserted[0])
+      if (inserted[0]) return toAppUser(inserted[0])
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw createError({ statusCode: 409, message: 'username 已被占用' })
+      }
+      throw err
+    }
 
     existing = await findUserRow(key.provider, key.externalId)
     if (!existing) {
@@ -151,10 +171,17 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
     }
   }
 
-  await db
-    .update(tables.users)
-    .set(updates)
-    .where(eq(tables.users.id, existing.id))
+  try {
+    await db
+      .update(tables.users)
+      .set(updates)
+      .where(eq(tables.users.id, existing.id))
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw createError({ statusCode: 409, message: 'username 已被占用' })
+    }
+    throw err
+  }
 
   return toAppUser({ ...existing, ...updates })
 }

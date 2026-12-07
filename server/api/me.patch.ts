@@ -10,6 +10,18 @@ export default defineEventHandler(async (event) => {
 
   const patch: UserProfilePatch = {}
 
+  if ('username' in body) {
+    if (typeof body.username !== 'string') {
+      throw createError({ statusCode: 400, message: 'username 必须是字符串' })
+    }
+
+    const username = body.username.trim()
+    if (!/^[\p{L}\p{N}_.-]{2,32}$/u.test(username)) {
+      throw createError({ statusCode: 400, message: 'username 需为 2-32 位字母、数字、下划线、点或短横线' })
+    }
+    patch.username = username
+  }
+
   if ('locale' in body) {
     if (body.locale === null || body.locale === '') {
       patch.locale = null

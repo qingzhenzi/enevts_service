@@ -4,7 +4,7 @@ import { I18N_LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '../../../shared/i18n'
 export default defineOAuthMicrosoftEventHandler({
   config: {
     tenant: 'common',
-    userURL: 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,preferredLanguage,mobilePhone',
+    userURL: 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,preferredLanguage,mobilePhone,businessPhones',
   },
 
   async onSuccess(event, { user }) {
@@ -23,7 +23,7 @@ export default defineOAuthMicrosoftEventHandler({
       name: user.displayName || user.userPrincipalName || externalId,
       email: user.mail || user.userPrincipalName || '',
       locale,
-      phone: user.mobilePhone || null,
+      phone: user.mobilePhone || user.businessPhones?.[0] || null,
     })
 
     await replaceUserSession(event, {
