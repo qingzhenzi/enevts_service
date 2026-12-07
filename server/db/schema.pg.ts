@@ -1,11 +1,5 @@
 import { pgTable, serial, text, timestamp, boolean, uniqueIndex, index, jsonb, integer } from 'drizzle-orm/pg-core'
 
-export const events = pgTable('events', {
-  id: serial('id').primaryKey(),
-  title: text('title').notNull(),
-  createdAt: timestamp('created_at').notNull().defaultNow(),
-})
-
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   username: text('username').notNull().unique(),
@@ -56,4 +50,37 @@ export const deviceTokens = pgTable('device_tokens', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('device_tokens_device_idx').on(table.deviceId),
+])
+
+export const persons = pgTable('persons', {
+  id: serial('id').primaryKey(),
+  // 设备/考勤系统里的用户标识，设备上报时用它定位人，不暴露数据库 id
+  uid: text('uid').notNull().unique(),
+  name: text('name').notNull(),
+  department: text('department'),
+  status: text('status').notNull().default('active'), // active | disabled
+  meta: jsonb('meta').$type<Record<string, unknown>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('persons_department_idx').on(table.department),
+])
+
+export const checkinEvents = pgTable('checkin_events', {
+  id: serial('id').primaryKey(),
+  deviceId: integer('device_id').notNull().references(() => devices.id),
+  personId: integer('person_id').notNull().references(() => persons.id),
+  // 设备上报的事件时间（UTC），可能受设备时钟影响
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  // 服务端收到的时间，排序与排查时以它为准
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  // 设备侧幂等键；为空时不做去重
+  clientEventId: text('client_event_id'),
+  meta: jsonb('meta').$type<Record<string, unknown>>(),
+  sourceIp: text('source_ip'),
+}, (table) => [
+  uniqueIndex('checkin_events_device_client_unique').on(table.deviceId, table.clientEventId),
+  index('checkin_events_person_occurred_idx').on(table.personId, table.occurredAt),
+  index('checkin_events_device_occurred_idx').on(table.deviceId, table.occurredAt),
+  index('checkin_events_occurred_idx').on(table.occurredAt),
 ])

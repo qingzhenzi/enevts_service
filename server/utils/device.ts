@@ -121,12 +121,6 @@ export function isDeviceOnline(device: { lastSeenAt?: Date | string | null, hear
   return Date.now() - new Date(device.lastSeenAt).getTime() < interval * ONLINE_FACTOR
 }
 
-function toIso(value: Date | string | number | null | undefined) {
-  if (value === null || value === undefined) return null
-  const date = value instanceof Date ? value : new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
-}
-
 export function toAdminDevice(row: Record<string, any>) {
   return {
     id: row.id,

@@ -29,6 +29,20 @@
       "when": 1796638016737,
       "tag": "0003_classy_skullbuster",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796638282719,
+      "tag": "0004_needy_doctor_doom",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796638283793,
+      "tag": "0005_uneven_blazing_skull",
+      "breakpoints": true
     }
   ]
 }

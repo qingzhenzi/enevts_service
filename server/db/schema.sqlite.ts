@@ -1,11 +1,5 @@
 import { sqliteTable, integer, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core'
 
-export const events = sqliteTable('events', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  title: text('title').notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
-})
-
 export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   username: text('username').notNull().unique(),
@@ -56,4 +50,37 @@ export const deviceTokens = sqliteTable('device_tokens', {
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 }, (table) => [
   index('device_tokens_device_idx').on(table.deviceId),
+])
+
+export const persons = sqliteTable('persons', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  // 设备/考勤系统里的用户标识，设备上报时用它定位人，不暴露数据库 id
+  uid: text('uid').notNull().unique(),
+  name: text('name').notNull(),
+  department: text('department'),
+  status: text('status').notNull().default('active'), // active | disabled
+  meta: text('meta', { mode: 'json' }).$type<Record<string, unknown>>(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+}, (table) => [
+  index('persons_department_idx').on(table.department),
+])
+
+export const checkinEvents = sqliteTable('checkin_events', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  deviceId: integer('device_id').notNull().references(() => devices.id),
+  personId: integer('person_id').notNull().references(() => persons.id),
+  // 设备上报的事件时间（UTC），可能受设备时钟影响
+  occurredAt: integer('occurred_at', { mode: 'timestamp' }).notNull(),
+  // 服务端收到的时间，排序与排查时以它为准
+  receivedAt: integer('received_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  // 设备侧幂等键；为空时不做去重
+  clientEventId: text('client_event_id'),
+  meta: text('meta', { mode: 'json' }).$type<Record<string, unknown>>(),
+  sourceIp: text('source_ip'),
+}, (table) => [
+  uniqueIndex('checkin_events_device_client_unique').on(table.deviceId, table.clientEventId),
+  index('checkin_events_person_occurred_idx').on(table.personId, table.occurredAt),
+  index('checkin_events_device_occurred_idx').on(table.deviceId, table.occurredAt),
+  index('checkin_events_occurred_idx').on(table.occurredAt),
 ])

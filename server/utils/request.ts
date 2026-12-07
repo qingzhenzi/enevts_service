@@ -25,8 +25,16 @@ export function requireIntParam(event: H3Event, name: string) {
   return value
 }
 
-/** 请求体必须是一个普通对象 */
-export async function readObjectBody<T = Record<string, unknown>>(event: H3Event): Promise<T> {
+/** 请求体必须是一个普通对象；超过 maxBytes 直接拒绝 */
+export async function readObjectBody<T = Record<string, unknown>>(
+  event: H3Event,
+  maxBytes = 64 * 1024,
+): Promise<T> {
+  const declared = Number(getHeader(event, 'content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw createError({ statusCode: 413, message: `请求体过大（上限 ${maxBytes} 字节）` })
+  }
+
   const body = await readBody<unknown>(event)
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw createError({ statusCode: 400, message: '请求体必须是 JSON 对象' })
