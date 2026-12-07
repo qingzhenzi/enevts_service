@@ -19,8 +19,11 @@ const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/
 export function parseTraceparent(v?: string | string[]) {
   if (typeof v !== 'string') return null
   const m = TRACEPARENT.exec(v.trim().toLowerCase())
-  if (!m || /^0+$/.test(m[1]) || /^0+$/.test(m[2])) return null
-  return { traceId: m[1], parentSpanId: m[2] }
+  if (!m) return null
+  const traceId = m[1]
+  const parentSpanId = m[2]
+  if (!traceId || !parentSpanId || /^0+$/.test(traceId) || /^0+$/.test(parentSpanId)) return null
+  return { traceId, parentSpanId }
 }
 
 export const newTraceId = () => randomBytes(16).toString('hex')
@@ -59,7 +62,8 @@ function writeFileLog(level: 'debug' | 'info' | 'warn' | 'error', line: string) 
   const day = new Date().toISOString().slice(0, 10)
   if (day !== currentDay) {
     for (const name of Object.keys(fds)) {
-      try { closeSync(fds[name]) } catch {}
+      const fd = fds[name]
+      try { if (fd !== undefined) closeSync(fd) } catch {}
       delete fds[name]
     }
     currentDay = day

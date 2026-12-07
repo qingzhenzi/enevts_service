@@ -52,7 +52,8 @@ function resolveClientIp(h: Record<string, any>, remote: string) {
   // XFF 从右往左跳过可信代理，第一个不可信的就是客户端
   const chain = String(h['x-forwarded-for'] || '').split(',').map(norm).filter(Boolean)
   for (let i = chain.length - 1; i >= 0; i--) {
-    if (!TRUSTED.includes(chain[i])) return { ip: chain[i], via: 'x-forwarded-for' }
+    const hop = chain[i]
+    if (hop && !TRUSTED.includes(hop)) return { ip: hop, via: 'x-forwarded-for' }
   }
   return { ip: chain[0] || remote, via: chain.length ? 'x-forwarded-for' : 'socket' }
 }

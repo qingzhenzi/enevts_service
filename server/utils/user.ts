@@ -1,0 +1,168 @@
+import type { H3Event } from 'h3'
+import { and, eq } from 'drizzle-orm'
+import { I18N_LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '../../shared/i18n'
+
+export interface OAuthUserProfile {
+  provider: AppUser['provider']
+  externalId: string
+  name: string
+  email: string
+  avatar?: string | null
+  locale?: string | null
+  timezone?: string | null
+  phone?: string | null
+}
+
+export interface UserProfilePatch {
+  locale?: string | null
+  timezone?: string | null
+  phone?: string | null
+}
+
+function externalKey(id: string) {
+  const index = id.indexOf(':')
+  if (index === -1) return null
+
+  return {
+    provider: id.slice(0, index),
+    externalId: id.slice(index + 1),
+  }
+}
+
+async function findUserRow(provider: string, externalId: string) {
+  const rows = await db
+    .select()
+    .from(tables.users)
+    .where(and(
+      eq(tables.users.provider, provider),
+      eq(tables.users.externalId, externalId),
+    ))
+    .limit(1)
+
+  return rows[0]
+}
+
+export function toAppUser(row: Record<string, any>): AppUser {
+  return {
+    id: `${row.provider}:${row.externalId}`,
+    provider: row.provider as AppUser['provider'],
+    name: row.name ?? row.username,
+    email: row.email ?? '',
+    ...(row.avatar ? { avatar: row.avatar } : {}),
+    ...(row.locale ? { locale: row.locale } : {}),
+    ...(row.timezone ? { timezone: row.timezone } : {}),
+    ...(row.phone ? { phone: row.phone } : {}),
+    phoneVerified: Boolean(row.phoneVerified),
+  }
+}
+
+export async function findUserById(id: string): Promise<AppUser | null> {
+  const key = externalKey(id)
+  if (!key) return null
+
+  const row = await findUserRow(key.provider, key.externalId)
+  return row ? toAppUser(row) : null
+}
+
+/**
+ * 登录时把 OAuth 用户落到本地 users 表。
+ * locale / timezone / phone 只在新用户首次写入时使用 OAuth 数据；
+ * 已存在用户保留自己的设置（包括主动清空后的状态）。
+ */
+export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUser> {
+  const values = {
+    username: `${profile.provider}:${profile.externalId}`,
+    provider: profile.provider,
+    externalId: profile.externalId,
+    name: profile.name,
+    email: profile.email,
+    avatar: profile.avatar ?? null,
+    locale: profile.locale ?? null,
+    timezone: profile.timezone ?? null,
+    phone: profile.phone ?? null,
+    phoneVerified: false,
+  }
+
+  const inserted = await db
+    .insert(tables.users)
+    .values(values)
+    .onConflictDoNothing()
+    .returning()
+
+  if (inserted[0]) return toAppUser(inserted[0])
+
+  const existing = await findUserRow(profile.provider, profile.externalId)
+  if (!existing) {
+    throw createError({ statusCode: 503, message: '登录用户写入失败，请重试' })
+  }
+
+  const updates: Record<string, unknown> = {
+    name: profile.name || existing.name,
+    email: profile.email || existing.email,
+  }
+  if (profile.avatar) updates.avatar = profile.avatar
+
+  await db
+    .update(tables.users)
+    .set(updates)
+    .where(eq(tables.users.id, existing.id))
+
+  return toAppUser({ ...existing, ...updates })
+}
+
+export async function updateUserProfile(user: AppUser, patch: UserProfilePatch): Promise<AppUser> {
+  const key = externalKey(user.id)
+  if (!key) {
+    throw createError({ statusCode: 400, message: '无效的用户标识' })
+  }
+
+  const updates: Record<string, unknown> = {}
+
+  if (patch.locale !== undefined) updates.locale = patch.locale
+  if (patch.timezone !== undefined) updates.timezone = patch.timezone
+  if (patch.phone !== undefined) {
+    updates.phone = patch.phone
+    updates.phoneVerified = false
+  }
+
+  if (Object.keys(updates).length === 0) return user
+
+  let existing = await findUserRow(key.provider, key.externalId)
+
+  if (!existing) {
+    const inserted = await db.insert(tables.users).values({
+      username: user.id,
+      provider: key.provider,
+      externalId: key.externalId,
+      name: user.name,
+      email: user.email,
+      avatar: user.avatar ?? null,
+      locale: patch.locale !== undefined ? patch.locale : (user.locale ?? null),
+      timezone: patch.timezone !== undefined ? patch.timezone : (user.timezone ?? null),
+      phone: patch.phone !== undefined ? patch.phone : (user.phone ?? null),
+      phoneVerified: patch.phone !== undefined ? false : (user.phoneVerified ?? false),
+    }).onConflictDoNothing().returning()
+
+    if (inserted[0]) return toAppUser(inserted[0])
+
+    existing = await findUserRow(key.provider, key.externalId)
+    if (!existing) {
+      throw createError({ statusCode: 503, message: '用户资料写入失败，请重试' })
+    }
+  }
+
+  await db
+    .update(tables.users)
+    .set(updates)
+    .where(eq(tables.users.id, existing.id))
+
+  return toAppUser({ ...existing, ...updates })
+}
+
+export function setI18nLocaleCookie(event: H3Event, locale?: string | null) {
+  setCookie(event, I18N_LOCALE_COOKIE, resolveSupportedLocale(locale), {
+    path: '/',
+    sameSite: 'lax',
+    maxAge: LOCALE_COOKIE_MAX_AGE,
+  })
+}

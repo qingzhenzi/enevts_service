@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, integer, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const events = sqliteTable('events', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -12,4 +12,13 @@ export const users = sqliteTable('users', {
   passwordHash: text('password_hash'),
   provider: text('provider').notNull().default('local'),
   externalId: text('external_id'),
-})
+  name: text('name'),
+  email: text('email'),
+  avatar: text('avatar'),
+  locale: text('locale'),
+  timezone: text('timezone'),
+  phone: text('phone'),
+  phoneVerified: integer('phone_verified', { mode: 'boolean' }).notNull().default(false),
+}, (table) => [
+  uniqueIndex('users_provider_external_id_unique').on(table.provider, table.externalId),
+])
