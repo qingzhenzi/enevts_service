@@ -19,9 +19,12 @@ export default defineEventHandler(async (event) => {
     publicId = body.publicId.trim()
   }
 
-  const heartbeatIntervalSec = body.heartbeatIntervalSec === undefined
-    ? 60
-    : Number(body.heartbeatIntervalSec)
+  let heartbeatIntervalSec: number
+  if (body.heartbeatIntervalSec === undefined || body.heartbeatIntervalSec === null || body.heartbeatIntervalSec === '') {
+    heartbeatIntervalSec = (await getAppSettings()).heartbeatIntervalSecDefault
+  } else {
+    heartbeatIntervalSec = Number(body.heartbeatIntervalSec)
+  }
   if (!Number.isInteger(heartbeatIntervalSec) || heartbeatIntervalSec < 5 || heartbeatIntervalSec > 86_400) {
     throw createError({ statusCode: 400, message: 'heartbeatIntervalSec 需为 5-86400 的整数' })
   }
@@ -35,6 +38,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, message: `publicId 已存在: ${publicId}` })
   }
 
+  const secret = generateHmacSecret()
+  const hmacSecretEnc = encryptDeviceSecret(secret)
+
   const now = new Date()
   const rows = await db.insert(tables.devices).values({
     publicId,
@@ -43,6 +49,7 @@ export default defineEventHandler(async (event) => {
     location: parseOptionalText(body.location, 'location', 128),
     firmware: parseOptionalText(body.firmware, 'firmware', 64),
     heartbeatIntervalSec,
+    hmacSecretEnc,
     meta: parseJsonObject(body.meta, 'meta'),
     createdAt: now,
     updatedAt: now,
@@ -60,6 +67,7 @@ export default defineEventHandler(async (event) => {
   return {
     device: toAdminDevice(device),
     token: { ...toAdminDeviceToken(tokenRow), value: token },
-    warning: '设备令牌只返回这一次，请立即保存到设备',
+    secret,
+    warning: '设备令牌和签名密钥只返回这一次，请立即保存到设备',
   }
 })

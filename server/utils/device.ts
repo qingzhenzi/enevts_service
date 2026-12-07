@@ -56,7 +56,7 @@ function authFailure(event: H3Event): never {
 }
 
 /**
- * HMAC 模式的请求校验：签名覆盖方法、路径、时间戳、nonce 和请求体哈希。
+ * 设备请求签名校验：签名覆盖方法、路径、时间戳、nonce 和请求体哈希。
  * 必须在 handler 读 body 之前完成，验完把原始 body 放进 context 复用。
  */
 async function verifyDeviceHmac(
@@ -68,7 +68,10 @@ async function verifyDeviceHmac(
     throw createError({ statusCode: 413, message: '请求体过大' })
   }
 
-  if (!device.hmacSecretEnc) authFailure(event)
+  if (!device.hmacSecretEnc) {
+    log.error('device.hmac.missing_secret', { deviceId: device.id })
+    throw createError({ statusCode: 500, message: '设备签名密钥缺失' })
+  }
 
   let secret: string
   try {
@@ -124,9 +127,7 @@ export async function requireDevice(
     refillPerSec: DEVICE_LIMIT_PER_MIN / 60,
   })
 
-  if (device.authMode === 'hmac') {
-    await verifyDeviceHmac(event, device)
-  }
+  await verifyDeviceHmac(event, device)
 
   const principal: DevicePrincipal = {
     id: device.id,
@@ -191,8 +192,7 @@ export function toAdminDevice(row: Record<string, any>) {
     model: row.model ?? null,
     location: row.location ?? null,
     status: row.status,
-    authMode: row.authMode ?? 'token',
-    hmacEnabled: Boolean(row.hmacSecretEnc),
+    signingKeySet: Boolean(row.hmacSecretEnc),
     online: isDeviceOnline(row),
     heartbeatIntervalSec: row.heartbeatIntervalSec,
     lastSeenAt: toIso(row.lastSeenAt),
