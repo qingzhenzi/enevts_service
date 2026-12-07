@@ -2,23 +2,13 @@ import type { H3Event } from 'h3'
 import { and, eq } from 'drizzle-orm'
 import { I18N_LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '../../shared/i18n'
 
-export interface OAuthUserProfile {
-  provider: AppUser['provider']
-  externalId: string
-  name: string
-  email: string
-  avatar?: string | null
-  locale?: string | null
-  timezone?: string | null
-  phone?: string | null
-}
+export type OAuthUserProfile =
+  Pick<AppUser, 'provider' | 'name' | 'email'>
+  & Partial<Pick<AppUser, 'avatar' | 'locale' | 'timezone' | 'phone'>>
+  & { externalId: string }
 
-export interface UserProfilePatch {
-  username?: string
-  locale?: string | null
-  timezone?: string | null
-  phone?: string | null
-}
+export type UserProfilePatch =
+  Partial<Pick<AppUser, 'username' | 'locale' | 'timezone' | 'phone'>>
 
 function externalKey(id: string) {
   const index = id.indexOf(':')
