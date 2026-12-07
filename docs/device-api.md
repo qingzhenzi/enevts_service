@@ -206,7 +206,21 @@ Content-Type: application/json
 5. 疑似泄露：`DELETE .../tokens/:tokenId` 立刻吊销；整机停用：`PATCH` 设备 `status=disabled`。
 6. 轮换：`POST .../tokens { "revokePrevious": true }`，新令牌生效、旧令牌立即失效。
 
-## 7. 引导第一个管理员
+## 7. 后台页面
+
+登录后访问 `/admin`：
+
+| 路径 | 页面 |
+| --- | --- |
+| `/admin/devices` | 设备列表、创建、轮换/吊销令牌、启停、启用/关闭 HMAC |
+| `/admin/persons` | 人员库新增、编辑、搜索、停用 |
+| `/admin/events` | 打卡记录按设备/人员/时间筛选 |
+| `/admin/users` | 用户角色设置 |
+
+未登录访问 `/admin/*` 会跳转 `/login`；非管理员会跳回首页。页面守卫只是 UX，
+真正的权限判断仍在每个 API handler 的 `requireAdmin()` 里。
+
+## 8. 引导第一个管理员
 
 在 `.env` 里设置 `ADMIN_EMAILS=a@example.com,b@example.com`，对应账号下次登录会被强制设为 `admin`。
 这些账号不允许在后台被降级（每次登录会被环境变量纠正）。

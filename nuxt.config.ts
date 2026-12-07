@@ -5,6 +5,14 @@ export default defineNuxtConfig({
   modules: ['nuxt-auth-utils', '@nuxtjs/i18n'],
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
+  css: ['~/assets/css/main.css'],
+
+  app: {
+    head: {
+      title: 'Enevts',
+      htmlAttrs: { lang: 'zh-CN' },
+    },
+  },
 
   i18n: {
     defaultLocale: DEFAULT_LOCALE,
