@@ -6,6 +6,8 @@ const TOKEN_PREFIX = 'evt_'
 const TOKEN_BYTES = 32
 const TOUCH_INTERVAL_MS = 30_000
 const ONLINE_FACTOR = 2.5
+const AUTH_FAILURE_LIMIT_PER_MIN = Number(process.env.DEVICE_AUTH_FAILURE_LIMIT_PER_MIN) || 30
+const DEVICE_LIMIT_PER_MIN = Number(process.env.DEVICE_RATE_LIMIT_PER_MIN) || 120
 
 /** 库中只存哈希：拖库拿不到可直接使用的设备凭据 */
 export function hashDeviceToken(token: string) {
@@ -39,6 +41,20 @@ function unauthorized() {
 }
 
 /**
+ * 认证失败：按 IP 记一次失败配额，防止用无效令牌刷库。
+ * 正常设备认证成功不消耗这个桶，避免同 NAT 出口互相拖累。
+ */
+function authFailure(event: H3Event): never {
+  const ip = event.context.clientIp || 'unknown'
+  enforceRateLimit(event, {
+    key: `device-auth-fail:${ip}`,
+    capacity: AUTH_FAILURE_LIMIT_PER_MIN,
+    refillPerSec: AUTH_FAILURE_LIMIT_PER_MIN / 60,
+  })
+  throw unauthorized()
+}
+
+/**
  * 设备认证。校验令牌 + 设备状态，成功后把主体挂到 event.context.device。
  * 注意：设备身份只来自凭据，body 里的 deviceId 一律不可信。
  */
@@ -63,9 +79,17 @@ export async function requireDevice(
     .limit(1)
 
   const row = rows[0]
-  if (!row) throw unauthorized()
+  if (!row) authFailure(event)
 
   const device = row.device
+
+  // 单设备写库配额：心跳 + 上报共用
+  enforceRateLimit(event, {
+    key: `device:${device.id}`,
+    capacity: DEVICE_LIMIT_PER_MIN,
+    refillPerSec: DEVICE_LIMIT_PER_MIN / 60,
+  })
+
   const principal: DevicePrincipal = {
     id: device.id,
     publicId: device.publicId,
