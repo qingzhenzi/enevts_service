@@ -1,8 +1,20 @@
 <script setup lang="ts">
 useHead({ title: 'Enevts' })
 
-const { loggedIn, user, clear } = useUserSession()
-const isAdmin = computed(() => user.value?.role === 'admin')
+const { user, clear } = useUserSession()
+const requestFetch = useRequestFetch()
+
+// 角色以数据库为准：session 里是登录时的快照，提权/降权后不会自己更新
+const { data: me } = await useAsyncData('home-me', async () => {
+  try {
+    return await requestFetch<any>('/api/me')
+  } catch {
+    return null
+  }
+})
+
+const currentUser = computed(() => me.value?.user ?? user.value)
+const isAdmin = computed(() => currentUser.value?.role === 'admin')
 
 async function logout() {
   await $fetch('/auth/logout', { method: 'POST' })
@@ -15,8 +27,8 @@ async function logout() {
     <h1>Enevts</h1>
     <p>设备打卡与人员管理服务。</p>
 
-    <template v-if="loggedIn">
-      <p class="muted">当前账号：{{ user?.email }}</p>
+    <template v-if="currentUser">
+      <p class="muted">当前账号：{{ currentUser.email }}</p>
       <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
         <NuxtLink v-if="isAdmin" class="btn btn-primary" to="/admin/devices">进入管理后台</NuxtLink>
         <button class="btn" type="button" @click="logout">退出登录</button>
