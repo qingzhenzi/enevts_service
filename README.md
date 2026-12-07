@@ -1,5 +1,8 @@
 # Nuxt Minimal Starter
 
+> 设备接入、打卡上报与后台管理 API 见 [docs/device-api.md](docs/device-api.md)；环境变量示例见 `.env.example`。
+
+
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
 
 ## Setup
