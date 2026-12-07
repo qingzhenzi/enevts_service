@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { I18N_LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '../../shared/i18n'
 
 export type OAuthUserProfile =
@@ -9,6 +9,25 @@ export type OAuthUserProfile =
 
 export type UserProfilePatch =
   Partial<Pick<AppUser, 'username' | 'locale' | 'timezone' | 'phone'>>
+
+export const USER_ROLES = ['user', 'admin'] as const
+
+export function isUserRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value)
+}
+
+/**
+ * ADMIN_EMAILS 里的账号登录后强制为管理员。
+ * 这是引导第一个管理员的入口：没人能在后台给自己发权限。
+ */
+export function isBootstrapAdmin(email?: string | null) {
+  if (!email) return false
+  const allowed = (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean)
+  return allowed.includes(email.toLowerCase())
+}
 
 function externalKey(id: string) {
   const index = id.indexOf(':')
@@ -42,6 +61,7 @@ export function toAppUser(row: Record<string, any>): AppUser {
     name: row.name ?? row.username,
     email: row.email ?? '',
     avatar: row.avatar ?? null,
+    role: (row.role ?? 'user') as UserRole,
     locale: row.locale ?? null,
     timezone: row.timezone ?? null,
     phone: row.phone ?? null,
@@ -77,6 +97,7 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
     name: profile.name,
     email: profile.email,
     avatar: profile.avatar ?? null,
+    role: isBootstrapAdmin(profile.email) ? 'admin' as const : 'user' as const,
     locale: profile.locale ?? null,
     timezone: profile.timezone ?? null,
     phone: profile.phone ?? null,
@@ -101,6 +122,10 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
     email: profile.email || existing.email,
   }
   if (profile.avatar) updates.avatar = profile.avatar
+  // 环境变量里配置的管理员每次登录都会被纠正回来
+  if (isBootstrapAdmin(profile.email) && existing.role !== 'admin') {
+    updates.role = 'admin'
+  }
 
   await db
     .update(tables.users)
@@ -139,6 +164,7 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
         name: user.name,
         email: user.email,
         avatar: user.avatar ?? null,
+        role: user.role ?? 'user',
         locale: patch.locale !== undefined ? patch.locale : (user.locale ?? null),
         timezone: patch.timezone !== undefined ? patch.timezone : (user.timezone ?? null),
         phone: patch.phone !== undefined ? patch.phone : (user.phone ?? null),
@@ -183,3 +209,44 @@ export function setI18nLocaleCookie(event: H3Event, locale?: string | null) {
     maxAge: LOCALE_COOKIE_MAX_AGE,
   })
 }
+
+// ================= 管理员 =================
+
+export async function findUserRowById(id: number) {
+  const rows = await db
+    .select()
+    .from(tables.users)
+    .where(eq(tables.users.id, id))
+    .limit(1)
+
+  return rows[0]
+}
+
+export async function countAdmins(): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(tables.users)
+    .where(eq(tables.users.role, 'admin'))
+
+  return Number(rows[0]?.count ?? 0)
+}
+
+/** 后台展示用：去掉 password_hash 等无关字段 */
+export function toAdminUser(row: Record<string, any>) {
+  return {
+    dbId: row.id,
+    id: `${row.provider}:${row.externalId ?? ''}`,
+    username: row.username,
+    provider: row.provider,
+    name: row.name ?? null,
+    email: row.email ?? null,
+    avatar: row.avatar ?? null,
+    role: (row.role ?? 'user') as UserRole,
+    locale: row.locale ?? null,
+    timezone: row.timezone ?? null,
+    phone: row.phone ?? null,
+    phoneVerified: Boolean(row.phoneVerified),
+    bootstrapAdmin: isBootstrapAdmin(row.email),
+  }
+}
+

@@ -15,6 +15,13 @@
       "when": 1796628239733,
       "tag": "0001_shiny_vapor",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796637854890,
+      "tag": "0002_clean_wendell_vaughn",
+      "breakpoints": true
     }
   ]
 }

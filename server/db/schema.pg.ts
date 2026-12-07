@@ -15,6 +15,7 @@ export const users = pgTable('users', {
   name: text('name'),
   email: text('email'),
   avatar: text('avatar'),
+  role: text('role').notNull().default('user'),
   locale: text('locale'),
   timezone: text('timezone'),
   phone: text('phone'),
