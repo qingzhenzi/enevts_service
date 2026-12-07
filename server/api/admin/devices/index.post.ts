@@ -1,0 +1,65 @@
+import { eq } from 'drizzle-orm'
+
+const PUBLIC_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{1,63}$/
+
+export default defineEventHandler(async (event) => {
+  const admin = await requireAdmin(event)
+  const body = await readObjectBody(event)
+
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name || name.length > 64) {
+    throw createError({ statusCode: 400, message: 'name 必填，且不超过 64 个字符' })
+  }
+
+  let publicId = newDevicePublicId()
+  if (body.publicId !== undefined && body.publicId !== null && body.publicId !== '') {
+    if (typeof body.publicId !== 'string' || !PUBLIC_ID_RE.test(body.publicId.trim())) {
+      throw createError({ statusCode: 400, message: 'publicId 只能是 2-64 位字母、数字、下划线、点、冒号或短横线' })
+    }
+    publicId = body.publicId.trim()
+  }
+
+  const heartbeatIntervalSec = body.heartbeatIntervalSec === undefined
+    ? 60
+    : Number(body.heartbeatIntervalSec)
+  if (!Number.isInteger(heartbeatIntervalSec) || heartbeatIntervalSec < 5 || heartbeatIntervalSec > 86_400) {
+    throw createError({ statusCode: 400, message: 'heartbeatIntervalSec 需为 5-86400 的整数' })
+  }
+
+  const existing = await db
+    .select({ id: tables.devices.id })
+    .from(tables.devices)
+    .where(eq(tables.devices.publicId, publicId))
+    .limit(1)
+  if (existing[0]) {
+    throw createError({ statusCode: 409, message: `publicId 已存在: ${publicId}` })
+  }
+
+  const now = new Date()
+  const rows = await db.insert(tables.devices).values({
+    publicId,
+    name,
+    model: parseOptionalText(body.model, 'model', 64),
+    location: parseOptionalText(body.location, 'location', 128),
+    firmware: parseOptionalText(body.firmware, 'firmware', 64),
+    heartbeatIntervalSec,
+    meta: parseJsonObject(body.meta, 'meta'),
+    createdAt: now,
+    updatedAt: now,
+  }).returning()
+
+  const device = rows[0]
+  const { token, row: tokenRow } = await issueDeviceToken(device.id, { label: '初始令牌' })
+
+  log.info('admin.device.created', {
+    by: admin.dbId,
+    deviceId: device.id,
+    publicId: device.publicId,
+  })
+
+  return {
+    device: toAdminDevice(device),
+    token: { ...toAdminDeviceToken(tokenRow), value: token },
+    warning: '设备令牌只返回这一次，请立即保存到设备',
+  }
+})

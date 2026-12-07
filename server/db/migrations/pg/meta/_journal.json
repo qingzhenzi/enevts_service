@@ -22,6 +22,13 @@
       "when": 1796637854890,
       "tag": "0002_clean_wendell_vaughn",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796638016737,
+      "tag": "0003_classy_skullbuster",
+      "breakpoints": true
     }
   ]
 }

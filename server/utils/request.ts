@@ -49,3 +49,32 @@ export function parseUtcDate(value: unknown, field: string): Date {
   }
   return date
 }
+
+/** 可选 JSON 对象字段，限制序列化后的大小 */
+export function parseJsonObject(
+  value: unknown,
+  field: string,
+  maxBytes = 8192,
+): Record<string, unknown> | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw createError({ statusCode: 400, message: `${field} 必须是 JSON 对象` })
+  }
+  if (JSON.stringify(value).length > maxBytes) {
+    throw createError({ statusCode: 413, message: `${field} 过大（上限 ${maxBytes} 字符）` })
+  }
+  return value as Record<string, unknown>
+}
+
+/** 可选字符串字段：去空白、限长、空串归一为 null */
+export function parseOptionalText(value: unknown, field: string, maxLength = 128): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') {
+    throw createError({ statusCode: 400, message: `${field} 必须是字符串` })
+  }
+  const text = value.trim()
+  if (text.length > maxLength) {
+    throw createError({ statusCode: 400, message: `${field} 不能超过 ${maxLength} 个字符` })
+  }
+  return text || null
+}

@@ -69,7 +69,7 @@ export function toAppUser(row: Record<string, any>): AppUser {
   }
 }
 
-function isUniqueViolation(err: any) {
+export function isUniqueViolation(err: any) {
   const code = err?.code ?? err?.cause?.code
   return code === 'SQLITE_CONSTRAINT_UNIQUE'
     || code === '23505'

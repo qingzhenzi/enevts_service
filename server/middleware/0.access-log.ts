@@ -151,6 +151,8 @@ export default defineEventHandler((event) => {
       bytesIn: Number(h['content-length']) || 0,
       bytesOut,
       client: { ip: client.ip },
+      // 认证通过后的设备标识；为空说明只是客户端自称的 device id
+      device: { verifiedId: (event.context as any).device?.publicId ?? null },
     })
   })
 })
