@@ -8,6 +8,7 @@ const TOUCH_INTERVAL_MS = 30_000
 const ONLINE_FACTOR = 2.5
 const AUTH_FAILURE_LIMIT_PER_MIN = Number(process.env.DEVICE_AUTH_FAILURE_LIMIT_PER_MIN) || 30
 const DEVICE_LIMIT_PER_MIN = Number(process.env.DEVICE_RATE_LIMIT_PER_MIN) || 120
+const MAX_BODY_BYTES = 64 * 1024
 
 /** 库中只存哈希：拖库拿不到可直接使用的设备凭据 */
 export function hashDeviceToken(token: string) {
@@ -55,6 +56,39 @@ function authFailure(event: H3Event): never {
 }
 
 /**
+ * HMAC 模式的请求校验：签名覆盖方法、路径、时间戳、nonce 和请求体哈希。
+ * 必须在 handler 读 body 之前完成，验完把原始 body 放进 context 复用。
+ */
+async function verifyDeviceHmac(
+  event: H3Event,
+  device: { id: number, hmacSecretEnc?: string | null },
+) {
+  const declaredLength = Number(getHeader(event, 'content-length'))
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    throw createError({ statusCode: 413, message: '请求体过大' })
+  }
+
+  if (!device.hmacSecretEnc) authFailure(event)
+
+  let secret: string
+  try {
+    secret = decryptDeviceSecret(device.hmacSecretEnc)
+  } catch (err) {
+    log.error('device.hmac.decrypt_failed', {
+      deviceId: device.id,
+      message: (err as Error).message,
+    })
+    throw createError({ statusCode: 500, message: '设备签名密钥不可用' })
+  }
+
+  const rawBody = (await readRawBody(event, 'utf8')) ?? ''
+  if (!verifyDeviceSignature(event, device.id, secret, rawBody)) authFailure(event)
+
+  // 交给 handler 复用，避免二次读取请求流
+  event.context.rawBody = rawBody
+}
+
+/**
  * 设备认证。校验令牌 + 设备状态，成功后把主体挂到 event.context.device。
  * 注意：设备身份只来自凭据，body 里的 deviceId 一律不可信。
  */
@@ -89,6 +123,10 @@ export async function requireDevice(
     capacity: DEVICE_LIMIT_PER_MIN,
     refillPerSec: DEVICE_LIMIT_PER_MIN / 60,
   })
+
+  if (device.authMode === 'hmac') {
+    await verifyDeviceHmac(event, device)
+  }
 
   const principal: DevicePrincipal = {
     id: device.id,
@@ -153,6 +191,8 @@ export function toAdminDevice(row: Record<string, any>) {
     model: row.model ?? null,
     location: row.location ?? null,
     status: row.status,
+    authMode: row.authMode ?? 'token',
+    hmacEnabled: Boolean(row.hmacSecretEnc),
     online: isDeviceOnline(row),
     heartbeatIntervalSec: row.heartbeatIntervalSec,
     lastSeenAt: toIso(row.lastSeenAt),

@@ -26,6 +26,9 @@ export const devices = sqliteTable('devices', {
   model: text('model'),
   location: text('location'),
   status: text('status').notNull().default('active'), // active | disabled
+  authMode: text('auth_mode').notNull().default('token'), // token | hmac
+  // HMAC 密钥需要服务端明文校验，因此用 NUXT_APP_SECRET 派生的密钥加密存储
+  hmacSecretEnc: text('hmac_secret_enc'),
   heartbeatIntervalSec: integer('heartbeat_interval_sec').notNull().default(60),
   lastSeenAt: integer('last_seen_at', { mode: 'timestamp' }),
   lastIp: text('last_ip'),

@@ -35,6 +35,24 @@ export async function readObjectBody<T = Record<string, unknown>>(
     throw createError({ statusCode: 413, message: `请求体过大（上限 ${maxBytes} 字节）` })
   }
 
+  // HMAC 模式下请求流已经在 requireDevice() 里消费过，这里复用缓存的原文
+  const cachedRawBody = event.context.rawBody
+  if (typeof cachedRawBody === 'string') {
+    if (!cachedRawBody.trim()) {
+      throw createError({ statusCode: 400, message: '请求体不能为空' })
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(cachedRawBody)
+    } catch {
+      throw createError({ statusCode: 400, message: '请求体不是有效 JSON' })
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw createError({ statusCode: 400, message: '请求体必须是 JSON 对象' })
+    }
+    return parsed as T
+  }
+
   const body = await readBody<unknown>(event)
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw createError({ statusCode: 400, message: '请求体必须是 JSON 对象' })
