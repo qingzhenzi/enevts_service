@@ -138,7 +138,7 @@ POST /api/device/events
 | `personUid` | 是 | 人员库里的 `uid` |
 | `occurredAt` | 是 | 带时区的 ISO 8601；用设备当前 UTC 时间 |
 | `clientEventId` | 否，强烈建议 | 幂等键，UUID/ULID；同一设备的同一条记录用它去重 |
-| `meta` | 否 | JSON 对象，序列化后 ≤ 8 KB |
+| `meta` | 否 | JSON 对象，序列化后 ≤ 128 KB |
 
 成功：
 

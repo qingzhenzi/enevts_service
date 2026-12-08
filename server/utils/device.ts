@@ -8,7 +8,8 @@ const TOUCH_INTERVAL_MS = 30_000
 const ONLINE_FACTOR = 2.5
 const AUTH_FAILURE_LIMIT_PER_MIN = Number(process.env.DEVICE_AUTH_FAILURE_LIMIT_PER_MIN) || 30
 const DEVICE_LIMIT_PER_MIN = Number(process.env.DEVICE_RATE_LIMIT_PER_MIN) || 120
-const MAX_BODY_BYTES = 64 * 1024
+// 事件 meta 允许 128 KB，请求体整体留到 256 KB
+const MAX_BODY_BYTES = 256 * 1024
 
 /** 库中只存哈希：拖库拿不到可直接使用的设备凭据 */
 export function hashDeviceToken(token: string) {
@@ -85,6 +86,10 @@ async function verifyDeviceHmac(
   }
 
   const rawBody = (await readRawBody(event, 'utf8')) ?? ''
+  // 没有 content-length（chunked）时，靠实际长度兜底
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
+    throw createError({ statusCode: 413, message: '请求体过大' })
+  }
   if (!verifyDeviceSignature(event, device.id, secret, rawBody)) authFailure(event)
 
   // 交给 handler 复用，避免二次读取请求流

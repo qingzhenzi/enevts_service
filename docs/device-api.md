@@ -123,7 +123,7 @@ X-Timestamp / X-Nonce / X-Signature ...
 | `personUid` | 是 | 人员库里的 `uid`，设备不需要知道数据库 id |
 | `occurredAt` | 是 | 带时区的 ISO 8601，如 `Z` 或 `+08:00`；不接受无时区时间 |
 | `clientEventId` | 否 | 幂等键，建议用 UUID/ULID；不传则不参与去重 |
-| `meta` | 否 | JSON 对象，序列化后上限 8 KB |
+| `meta` | 否 | JSON 对象，序列化后上限 128 KB |
 
 成功响应：
 

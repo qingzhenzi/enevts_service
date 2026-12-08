@@ -173,6 +173,31 @@ describe('device api e2e', () => {
     expect(second.data.eventId).toBe(first.data.eventId)
   })
 
+  it('accepts a meta payload up to 128 KB', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+      meta: { data: 'x'.repeat(100 * 1024) },
+    })
+
+    const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    expect(status).toBe(201)
+    expect(typeof data.eventId).toBe('number')
+  })
+
+  it('rejects a meta payload over 128 KB', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+      meta: { data: 'x'.repeat(140 * 1024) },
+    })
+
+    const { status } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    expect(status).toBe(413)
+  })
+
   it('returns unknown_person for an unknown uid', async () => {
     const body = JSON.stringify({ personUid: 'NOPE', occurredAt: new Date().toISOString() })
     const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))

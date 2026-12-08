@@ -86,8 +86,8 @@ export function parseJsonObject(
   if (typeof value !== 'object' || Array.isArray(value)) {
     throw createError({ statusCode: 400, message: `${field} 必须是 JSON 对象` })
   }
-  if (JSON.stringify(value).length > maxBytes) {
-    throw createError({ statusCode: 413, message: `${field} 过大（上限 ${maxBytes} 字符）` })
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > maxBytes) {
+    throw createError({ statusCode: 413, message: `${field} 过大（上限 ${maxBytes} 字节）` })
   }
   return value as Record<string, unknown>
 }

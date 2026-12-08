@@ -1,5 +1,9 @@
 import { and, eq } from 'drizzle-orm'
 
+// meta 上限 128 KB；请求体留出余量给 personUid/occurredAt 等字段
+const EVENT_META_MAX_BYTES = 128 * 1024
+const EVENT_BODY_MAX_BYTES = 256 * 1024
+
 /**
  * 设备打卡上报。
  *
@@ -9,7 +13,7 @@ import { and, eq } from 'drizzle-orm'
  */
 export default defineEventHandler(async (event) => {
   const device = await requireDevice(event)
-  const body = await readObjectBody(event)
+  const body = await readObjectBody(event, EVENT_BODY_MAX_BYTES)
 
   const personUid = typeof body.personUid === 'string' ? body.personUid.trim() : ''
   if (!personUid || personUid.length > 64) {
@@ -37,7 +41,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const clientEventId = parseOptionalText(body.clientEventId, 'clientEventId', 128)
-  const meta = parseJsonObject(body.meta, 'meta')
+  const meta = parseJsonObject(body.meta, 'meta', EVENT_META_MAX_BYTES)
 
   const person = await findPersonByUid(personUid)
   if (!person) {
