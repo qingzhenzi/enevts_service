@@ -606,3 +606,182 @@ a:hover {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ---------- 站内文档 ---------- */
+
+.docs-shell {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 24px 80px;
+}
+
+.docs-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.docs-brand {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.docs-brand span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.docs-nav {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.docs-title {
+  font-size: 28px;
+  margin-bottom: 6px;
+}
+
+.docs-lead {
+  margin-bottom: 24px;
+}
+
+.docs-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.docs-card {
+  display: block;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+
+.docs-card:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.docs-card h2 {
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+
+.docs-card p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.markdown {
+  font-size: 14.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.markdown h1 {
+  font-size: 28px;
+  margin: 4px 0 18px;
+}
+
+.markdown h2 {
+  font-size: 20px;
+  margin: 34px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown h3 {
+  font-size: 16px;
+  margin: 24px 0 8px;
+}
+
+.markdown p {
+  margin: 10px 0;
+}
+
+.markdown ul,
+.markdown ol {
+  margin: 10px 0;
+  padding-left: 24px;
+}
+
+.markdown li {
+  margin: 4px 0;
+}
+
+.markdown code {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #f2f4f7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.markdown pre {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #101828;
+  color: #d1e9ff;
+  overflow-x: auto;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+}
+
+.markdown table {
+  display: block;
+  width: 100%;
+  margin: 14px 0;
+  border-collapse: collapse;
+  overflow-x: auto;
+  font-size: 13px;
+}
+
+.markdown th,
+.markdown td {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th {
+  background: #f9fafb;
+  font-weight: 600;
+}
+
+.markdown blockquote {
+  margin: 14px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.markdown hr {
+  margin: 28px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.markdown input[type="checkbox"] {
+  margin-right: 6px;
+}

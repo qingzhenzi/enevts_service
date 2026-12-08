@@ -196,4 +196,14 @@ describe('device api e2e', () => {
     const response = await request('/api/admin/devices', { method: 'GET' })
     expect(response.status).toBe(401)
   })
+
+  it('serves the web documentation', async () => {
+    const integration = await nuxtFetch('/docs/integration')
+    expect(integration.status).toBe(200)
+    expect(await integration.text()).toContain('设备接入完整指南')
+
+    const api = await nuxtFetch('/docs/api')
+    expect(api.status).toBe(200)
+    expect(await api.text()).toContain('API 参考')
+  })
 })

@@ -5,6 +5,7 @@
 > - API 参考：[docs/device-api.md](docs/device-api.md)
 >
 > 测试：`pnpm test:unit`（纯逻辑）、`pnpm test:e2e`（真实 HTTP）、`pnpm test`（全部）。
+> 启动后访问 `/docs` 查看网页版文档。
 > 环境变量示例见 `.env.example`。
 
 

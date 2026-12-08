@@ -207,7 +207,8 @@ X-Timestamp / X-Nonce / X-Signature ...
 ## 6.1 设备在线历史
 
 - `device_sessions` 记录每一段"上线 → 超时/停用/凭据重置"的会话：
-  - 设备每次认证成功都会刷新会话的 `lastSeenAt`；
+  - **一个会话不是一次心跳**：会话从离线后的第一次认证开始，可跨越很多次心跳；心跳只刷新 `lastSeenAt`，不会新增一行；
+  - `sourceIp` 是会话内最后一次认证请求的来源 IP；
   - 超过 `2.5 × heartbeatIntervalSec` 没有请求，认为离线，结束时间记为最后一次活跃加阈值；
   - 后台每 60 秒扫一次超时会话，查询历史时也会先懒收尾，避免出现"永远在线"。
 - `device_activities` 记录管理操作：`created`、`enabled`、`disabled`、`updated`、`credentials_rotated`、`token_revoked`，包含操作人。
