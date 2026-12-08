@@ -249,7 +249,24 @@ hex(sig, 32, sig_hex);
 
 ## 14. 本地联调
 
-仓库带了一个设备模拟器：
+### 一键演示数据
+
+```bash
+pnpm demo:seed
+```
+
+会写入一台「演示打卡机」、人员 `DEMO-001`、最近 3 天的在线会话/打卡/操作记录，
+并生成 `data/demo-device.env`（演示设备凭据，已被 gitignore）。
+刷新后台设备页，展开「演示打卡机」就能看到在线历史和最近打卡。
+
+### 模拟器持续上报
+
+```bash
+set -a; . data/demo-device.env; set +a
+pnpm device:sim
+```
+
+也可以手动指定：
 
 ```bash
 DEVICE_TOKEN=evt_xxx \

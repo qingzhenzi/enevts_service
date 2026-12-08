@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:e2e": "vitest run tests/e2e",
-    "device:sim": "node scripts/device-sim.mjs"
+    "device:sim": "node scripts/device-sim.mjs",
+    "demo:seed": "node scripts/seed-demo.mjs"
   },
   "dependencies": {
     "@nuxtjs/i18n": "^10.8.0",
