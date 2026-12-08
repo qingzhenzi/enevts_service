@@ -175,7 +175,8 @@ X-Timestamp / X-Nonce / X-Signature ...
 | 路径 | 页面 |
 | --- | --- |
 | `/admin/devices` | 设备列表、创建（返回令牌+签名密钥）、重置凭据、停用、在线历史与操作记录 |
-| `/admin/persons` | 人员库新增、编辑、搜索、停用；编号自动生成，uid 是外部标识 |
+| `/admin/persons` | 人员库新增、编辑、搜索、停用、归档；uid/编号自动生成 |
+| `/admin/persons/:id` | 单个人员的全部打卡记录、近 30 天分布和方向统计 |
 | `/admin/events` | 打卡记录按设备/人员/时间筛选 |
 | `/admin/users` | 用户角色、封禁/解封 |
 | `/admin/settings` | 登录注册策略、设备与打卡默认值 |
@@ -200,8 +201,9 @@ X-Timestamp / X-Nonce / X-Signature ...
 | DELETE | `/api/admin/devices/:id/tokens/:tokenId` | 吊销单个历史令牌 |
 | GET | `/api/admin/devices/:id/history?days=7` | 在线会话、在线率、操作记录、最近打卡 |
 | GET | `/api/admin/persons?q=&status=&limit=&offset=` | 人员列表/搜索 |
-| POST | `/api/admin/persons` | `{ uid, name, department?, status?, meta? }` |
-| PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改 |
+| POST | `/api/admin/persons` | `{ name, uid?, department?, meta? }`；`uid` 留空自动生成 |
+| PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改；`status` 支持 `active/disabled/archived` |
+| GET | `/api/admin/persons/:id/summary?days=30` | 人员打卡分析：总量、方向、每日分布 |
 | GET | `/api/admin/events?deviceId=&personId=&personUid=&direction=&from=&to=&limit=&offset=` | 打卡记录；`direction` 可选 `in/out` |
 | GET | `/api/admin/settings` | 当前软件层设置 + tenant / 超管数量 |
 | PATCH | `/api/admin/settings` | 更新设置（域名白名单、自动建号、设备默认值） |
@@ -221,7 +223,7 @@ X-Timestamp / X-Nonce / X-Signature ...
   - `recentEvents`：该设备最近的打卡。
 - 历史数据目前不自动清理；如果设备量大、需要长期保留，建议按时间归档或定期删除旧会话。
 
-人员记录里 `code` 是系统自动生成的内部编号（`per_...`），`uid` 是设备上报用的外部标识（如工号/卡号），创建后不可修改。
+人员记录里 `code` 是系统自动生成的内部编号（`per_...`），`uid` 默认也自动生成（`u_...`），设备上报时使用它；创建后都不可修改。创建时也可以手动指定 `uid`（导入工号/卡号时用）。
 
 ## 7. 用户、超管与注册策略
 

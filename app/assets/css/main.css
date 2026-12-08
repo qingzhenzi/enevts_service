@@ -800,3 +800,67 @@ a:hover {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ---------- 人员打卡分析 ---------- */
+
+.page-head .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.stat-grid .stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stat-grid .stat strong {
+  font-size: 20px;
+  color: var(--text);
+}
+
+.person-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 150px;
+  padding: 8px 0 0;
+  overflow-x: auto;
+}
+
+.chart-col {
+  flex: 1;
+  min-width: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+
+.chart-bar {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+  transition: height 0.2s ease;
+}
+
+.chart-label {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}

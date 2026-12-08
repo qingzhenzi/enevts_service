@@ -64,7 +64,7 @@ export default defineEventHandler(async (event) => {
   if (person.status !== 'active') {
     throw createError({
       statusCode: 422,
-      message: '人员已停用',
+      message: '人员已停用或归档',
       data: { code: 'person_inactive', personUid },
     })
   }

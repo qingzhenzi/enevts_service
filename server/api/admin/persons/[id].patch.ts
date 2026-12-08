@@ -32,8 +32,8 @@ export default defineEventHandler(async (event) => {
   }
 
   if ('status' in body) {
-    if (body.status !== 'active' && body.status !== 'disabled') {
-      throw createError({ statusCode: 400, message: 'status 只能是 active 或 disabled' })
+    if (body.status !== 'active' && body.status !== 'disabled' && body.status !== 'archived') {
+      throw createError({ statusCode: 400, message: 'status 只能是 active、disabled 或 archived' })
     }
     updates.status = body.status
   }

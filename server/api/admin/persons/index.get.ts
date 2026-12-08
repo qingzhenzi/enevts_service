@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
       or lower(coalesce(${tables.persons.department}, '')) like ${pattern}
     )`)
   }
-  if (status === 'active' || status === 'disabled') {
+  if (status === 'active' || status === 'disabled' || status === 'archived') {
     conditions.push(eq(tables.persons.status, status))
   }
   const where = conditions.length ? and(...conditions) : undefined
