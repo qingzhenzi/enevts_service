@@ -4,7 +4,7 @@ useHead({ title: '打卡记录 · Enevts Admin' })
 
 const requestFetch = useRequestFetch()
 
-const filters = reactive({ deviceId: '', personUid: '', from: '', to: '' })
+const filters = reactive({ deviceId: '', direction: '', personUid: '', from: '', to: '' })
 const submitted = ref(0)
 const page = ref(1)
 const limit = 50
@@ -19,6 +19,7 @@ const { data, pending, error, refresh } = await useAsyncData(
   () => {
     const query: Record<string, string | number> = { limit, offset: (page.value - 1) * limit }
     if (filters.deviceId) query.deviceId = Number(filters.deviceId)
+    if (filters.direction) query.direction = filters.direction
     if (filters.personUid.trim()) query.personUid = filters.personUid.trim()
     if (filters.from) query.from = new Date(filters.from).toISOString()
     if (filters.to) query.to = new Date(filters.to).toISOString()
@@ -37,6 +38,7 @@ function applyFilters() {
 
 function resetFilters() {
   filters.deviceId = ''
+  filters.direction = ''
   filters.personUid = ''
   filters.from = ''
   filters.to = ''
@@ -45,6 +47,24 @@ function resetFilters() {
 
 function goPage(next: number) {
   page.value = Math.min(Math.max(1, next), pages.value)
+}
+
+const expandedId = ref<number | null>(null)
+
+function toggleMeta(id: number) {
+  expandedId.value = expandedId.value === id ? null : id
+}
+
+function directionLabel(value?: string | null) {
+  if (value === 'in') return '进入'
+  if (value === 'out') return '离开'
+  return '—'
+}
+
+function directionClass(value?: string | null) {
+  if (value === 'in') return 'badge-ok'
+  if (value === 'out') return 'badge-warn'
+  return 'badge-muted'
 }
 </script>
 
@@ -67,6 +87,14 @@ function goPage(next: number) {
             <option v-for="device in deviceData?.items ?? []" :key="device.id" :value="String(device.id)">
               {{ device.name }}（{{ device.publicId }}）
             </option>
+          </select>
+        </label>
+        <label class="field">
+          <span>方向</span>
+          <select v-model="filters.direction" class="select">
+            <option value="">全部方向</option>
+            <option value="in">进入</option>
+            <option value="out">离开</option>
           </select>
         </label>
         <label class="field">
@@ -97,30 +125,49 @@ function goPage(next: number) {
             <tr>
               <th>记录 ID</th>
               <th>打卡时间</th>
+              <th>方向</th>
               <th>人员</th>
               <th>设备</th>
               <th>clientEventId</th>
               <th>接收时间</th>
               <th>来源 IP</th>
+              <th>Meta</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in data?.items ?? []" :key="item.id">
-              <td class="mono muted">{{ item.id }}</td>
-              <td><span class="strong">{{ formatDateTime(item.occurredAt) }}</span></td>
-              <td>
-                <div class="strong">{{ item.person.name }}</div>
-                <div class="muted mono">{{ item.person.uid }}</div>
-                <div v-if="item.person.department" class="muted">{{ item.person.department }}</div>
-              </td>
-              <td>
-                <div>{{ item.device.name }}</div>
-                <div class="muted mono">{{ item.device.publicId }}</div>
-              </td>
-              <td class="mono muted">{{ item.clientEventId || '—' }}</td>
-              <td class="muted">{{ formatDateTime(item.receivedAt) }}</td>
-              <td class="muted">{{ item.sourceIp || '—' }}</td>
-            </tr>
+            <template v-for="item in data?.items ?? []" :key="item.id">
+              <tr>
+                <td class="mono muted">{{ item.id }}</td>
+                <td><span class="strong">{{ formatDateTime(item.occurredAt) }}</span></td>
+                <td>
+                  <span class="badge" :class="directionClass(item.direction)">
+                    {{ directionLabel(item.direction) }}
+                  </span>
+                </td>
+                <td>
+                  <div class="strong">{{ item.person.name }}</div>
+                  <div class="muted mono">{{ item.person.uid }}</div>
+                  <div v-if="item.person.department" class="muted">{{ item.person.department }}</div>
+                </td>
+                <td>
+                  <div>{{ item.device.name }}</div>
+                  <div class="muted mono">{{ item.device.publicId }}</div>
+                </td>
+                <td class="mono muted">{{ item.clientEventId || '—' }}</td>
+                <td class="muted">{{ formatDateTime(item.receivedAt) }}</td>
+                <td class="muted">{{ item.sourceIp || '—' }}</td>
+                <td>
+                  <button class="btn btn-sm" type="button" @click="toggleMeta(item.id)">
+                    {{ expandedId === item.id ? '收起' : '查看' }}
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="expandedId === item.id" class="detail-row">
+                <td colspan="9">
+                  <pre class="meta-json">{{ item.meta ? JSON.stringify(item.meta, null, 2) : '（没有 meta）' }}</pre>
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </div>

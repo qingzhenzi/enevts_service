@@ -114,6 +114,7 @@ X-Timestamp / X-Nonce / X-Signature ...
   "personUid": "E1001",
   "occurredAt": "2026-12-07T10:00:00Z",
   "clientEventId": "01JABCDEF...",
+  "direction": "in",
   "meta": { "method": "face" }
 }
 ```
@@ -123,6 +124,7 @@ X-Timestamp / X-Nonce / X-Signature ...
 | `personUid` | 是 | 人员库里的 `uid`，设备不需要知道数据库 id |
 | `occurredAt` | 是 | 带时区的 ISO 8601，如 `Z` 或 `+08:00`；不接受无时区时间 |
 | `clientEventId` | 否 | 幂等键，建议用 UUID/ULID；不传则不参与去重 |
+| `direction` | 否 | 进入/离开：`in` / `out`；兼容 `enter`/`leave`/`checkin`/`checkout`。不传为未知；也接受 `meta.direction` |
 | `meta` | 否 | JSON 对象，序列化后上限 128 KB |
 
 成功响应：
@@ -200,7 +202,7 @@ X-Timestamp / X-Nonce / X-Signature ...
 | GET | `/api/admin/persons?q=&status=&limit=&offset=` | 人员列表/搜索 |
 | POST | `/api/admin/persons` | `{ uid, name, department?, status?, meta? }` |
 | PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改 |
-| GET | `/api/admin/events?deviceId=&personId=&personUid=&from=&to=&limit=&offset=` | 打卡记录 |
+| GET | `/api/admin/events?deviceId=&personId=&personUid=&direction=&from=&to=&limit=&offset=` | 打卡记录；`direction` 可选 `in/out` |
 | GET | `/api/admin/settings` | 当前软件层设置 + tenant / 超管数量 |
 | PATCH | `/api/admin/settings` | 更新设置（域名白名单、自动建号、设备默认值） |
 

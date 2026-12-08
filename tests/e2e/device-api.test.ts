@@ -198,6 +198,50 @@ describe('device api e2e', () => {
     expect(status).toBe(413)
   })
 
+  it('stores an explicit direction', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+      direction: 'in',
+    })
+
+    const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    expect(status).toBe(201)
+    expect(data.direction).toBe('in')
+
+    const row = db.prepare('select direction from checkin_events where id = ?').get(data.eventId)
+    expect(row.direction).toBe('in')
+  })
+
+  it('reads direction from meta and normalizes aliases', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+      meta: { direction: 'leave', method: 'face' },
+    })
+
+    const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    expect(status).toBe(201)
+    expect(data.direction).toBe('out')
+
+    const row = db.prepare('select direction, meta from checkin_events where id = ?').get(data.eventId)
+    expect(row.direction).toBe('out')
+    expect(JSON.parse(row.meta).method).toBe('face')
+  })
+
+  it('rejects an invalid direction', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      direction: 'sideways',
+    })
+
+    const { status } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    expect(status).toBe(400)
+  })
+
   it('returns unknown_person for an unknown uid', async () => {
     const body = JSON.stringify({ personUid: 'NOPE', occurredAt: new Date().toISOString() })
     const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))

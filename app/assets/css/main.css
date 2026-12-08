@@ -785,3 +785,18 @@ a:hover {
 .markdown input[type="checkbox"] {
   margin-right: 6px;
 }
+
+.meta-json {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #101828;
+  color: #d1e9ff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

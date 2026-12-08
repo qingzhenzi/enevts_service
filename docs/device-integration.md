@@ -129,6 +129,7 @@ POST /api/device/events
   "personUid": "E1001",
   "occurredAt": "2026-12-07T10:00:00Z",
   "clientEventId": "01JABCDEF...",
+  "direction": "in",
   "meta": { "method": "face" }
 }
 ```
@@ -138,6 +139,7 @@ POST /api/device/events
 | `personUid` | 是 | 人员库里的 `uid` |
 | `occurredAt` | 是 | 带时区的 ISO 8601；用设备当前 UTC 时间 |
 | `clientEventId` | 否，强烈建议 | 幂等键，UUID/ULID；同一设备的同一条记录用它去重 |
+| `direction` | 否 | `in`（进入）/ `out`（离开）；兼容 `enter`/`leave`/`checkin`/`checkout`，也接受 `meta.direction`。不传为未知 |
 | `meta` | 否 | JSON 对象，序列化后 ≤ 128 KB |
 
 成功：
@@ -153,6 +155,7 @@ POST /api/device/events
 
 - 新建返回 `201`。
 - 同一 `clientEventId` 重复上报返回 `200` + `deduplicated: true`，`eventId` 是第一次的记录。
+- `direction` 会存成独立字段，后台可按“进入/离开”筛选；原始 `meta` 仍完整保留，可在打卡记录页展开查看。
 - `occurredAt` 允许的超前/补录范围由后台「设置」控制（默认超前 300 秒、补录 30 天）。
 
 ## 8. 重试与幂等

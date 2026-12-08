@@ -34,6 +34,15 @@ export default defineEventHandler(async (event) => {
     conditions.push(eq(tables.checkinEvents.personId, person.id))
   }
 
+  const directionParam = String(query.direction ?? '').trim()
+  if (directionParam) {
+    const direction = normalizeCheckinDirection(directionParam)
+    if (direction === undefined) {
+      throw createError({ statusCode: 400, message: 'direction 只能是 in 或 out' })
+    }
+    if (direction) conditions.push(eq(tables.checkinEvents.direction, direction))
+  }
+
   if (query.from !== undefined && query.from !== '') {
     conditions.push(gte(tables.checkinEvents.occurredAt, parseUtcDate(query.from, 'from')))
   }
@@ -49,6 +58,7 @@ export default defineEventHandler(async (event) => {
       occurredAt: tables.checkinEvents.occurredAt,
       receivedAt: tables.checkinEvents.receivedAt,
       clientEventId: tables.checkinEvents.clientEventId,
+      direction: tables.checkinEvents.direction,
       meta: tables.checkinEvents.meta,
       sourceIp: tables.checkinEvents.sourceIp,
       deviceId: tables.checkinEvents.deviceId,
@@ -78,6 +88,7 @@ export default defineEventHandler(async (event) => {
       occurredAt: toIso(row.occurredAt),
       receivedAt: toIso(row.receivedAt),
       clientEventId: row.clientEventId ?? null,
+      direction: row.direction ?? null,
       meta: row.meta ?? null,
       sourceIp: row.sourceIp ?? null,
       device: {

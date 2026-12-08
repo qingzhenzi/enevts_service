@@ -83,6 +83,8 @@ export const checkinEvents = sqliteTable('checkin_events', {
   receivedAt: integer('received_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   // 设备侧幂等键；为空时不做去重
   clientEventId: text('client_event_id'),
+  // 进入/离开；设备可以上报 direction 或 meta.direction
+  direction: text('direction'), // in | out
   meta: text('meta', { mode: 'json' }).$type<Record<string, unknown>>(),
   sourceIp: text('source_ip'),
 }, (table) => [
@@ -90,6 +92,7 @@ export const checkinEvents = sqliteTable('checkin_events', {
   index('checkin_events_person_occurred_idx').on(table.personId, table.occurredAt),
   index('checkin_events_device_occurred_idx').on(table.deviceId, table.occurredAt),
   index('checkin_events_occurred_idx').on(table.occurredAt),
+  index('checkin_events_direction_occurred_idx').on(table.direction, table.occurredAt),
 ])
 
 // 软件层可配置项：key 固定，value 为 JSON

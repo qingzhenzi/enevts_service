@@ -43,6 +43,16 @@ export default defineEventHandler(async (event) => {
   const clientEventId = parseOptionalText(body.clientEventId, 'clientEventId', 128)
   const meta = parseJsonObject(body.meta, 'meta', EVENT_META_MAX_BYTES)
 
+  // 进入/离开：优先用顶层 direction，兼容设备放在 meta.direction 里
+  const metaDirection = meta && typeof meta === 'object' ? (meta as Record<string, unknown>).direction : undefined
+  const rawDirection = body.direction === undefined || body.direction === null || body.direction === ''
+    ? metaDirection
+    : body.direction
+  const direction = normalizeCheckinDirection(rawDirection)
+  if (direction === undefined) {
+    throw createError({ statusCode: 400, message: 'direction 只能是 in/out（或 enter/leave）' })
+  }
+
   const person = await findPersonByUid(personUid)
   if (!person) {
     throw createError({
@@ -65,6 +75,7 @@ export default defineEventHandler(async (event) => {
     occurredAt,
     receivedAt: new Date(now),
     clientEventId,
+    direction,
     meta,
     sourceIp: event.context.clientIp || null,
   }
@@ -86,13 +97,14 @@ export default defineEventHandler(async (event) => {
       ok: true,
       eventId: inserted[0].id,
       deduplicated: false,
+      direction,
       receivedAt: new Date(now).toISOString(),
     }
   }
 
   // 唯一键冲突：同一设备重复上报同一条事件，返回已有记录，视为成功
   const existing = await db
-    .select({ id: tables.checkinEvents.id })
+    .select({ id: tables.checkinEvents.id, direction: tables.checkinEvents.direction })
     .from(tables.checkinEvents)
     .where(and(
       eq(tables.checkinEvents.deviceId, device.id),
@@ -104,6 +116,7 @@ export default defineEventHandler(async (event) => {
     ok: true,
     eventId: existing[0]?.id ?? null,
     deduplicated: true,
+    direction: existing[0]?.direction ?? null,
     receivedAt: new Date(now).toISOString(),
   }
 })

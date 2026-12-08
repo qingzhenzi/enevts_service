@@ -64,6 +64,13 @@
       "when": 1796718056271,
       "tag": "0008_mighty_living_lightning",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796727548128,
+      "tag": "0009_slimy_mordo",
+      "breakpoints": true
     }
   ]
 }

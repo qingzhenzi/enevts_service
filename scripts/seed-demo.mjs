@@ -153,8 +153,8 @@ const tx = db.transaction(() => {
   `)
   const insertEvent = db.prepare(`
     insert into checkin_events
-      (device_id, person_id, occurred_at, received_at, client_event_id, meta, source_ip)
-    values (?, ?, ?, ?, ?, ?, '127.0.0.1')
+      (device_id, person_id, occurred_at, received_at, client_event_id, direction, meta, source_ip)
+    values (?, ?, ?, ?, ?, ?, ?, '127.0.0.1')
   `)
   const insertActivity = db.prepare(`
     insert into device_activities (device_id, type, actor_id, created_at, meta)
@@ -208,6 +208,7 @@ const tx = db.transaction(() => {
           sec(occurredAt),
           sec(new Date(occurredAt.getTime() + 2_000)),
           `demo-${iso(occurredAt).slice(0, 10)}-${sequence}`,
+          hour < 12 ? 'in' : 'out',
           JSON.stringify({ method: sequence % 2 === 0 ? 'face' : 'card', demo: true }),
         )
       }
