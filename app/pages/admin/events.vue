@@ -95,6 +95,7 @@ function goPage(next: number) {
         <table class="table">
           <thead>
             <tr>
+              <th>记录 ID</th>
               <th>打卡时间</th>
               <th>人员</th>
               <th>设备</th>
@@ -105,6 +106,7 @@ function goPage(next: number) {
           </thead>
           <tbody>
             <tr v-for="item in data?.items ?? []" :key="item.id">
+              <td class="mono muted">{{ item.id }}</td>
               <td><span class="strong">{{ formatDateTime(item.occurredAt) }}</span></td>
               <td>
                 <div class="strong">{{ item.person.name }}</div>

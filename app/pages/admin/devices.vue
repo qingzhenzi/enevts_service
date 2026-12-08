@@ -99,6 +99,7 @@ async function toggleStatus(device: any) {
       body: { status: device.status === 'active' ? 'disabled' : 'active' },
     })
     await refresh()
+    await refreshDetail(device.id)
   } catch (err) {
     actionError.value = apiErrorMessage(err, '操作失败')
   }
@@ -112,9 +113,7 @@ async function resetCredentials(device: any) {
     const result = await $fetch<any>(`/api/admin/devices/${device.id}/credentials`, { method: 'POST' })
     showCredentials(`新凭据 · ${device.name}`, result.token.value, result.secret)
     await refresh()
-    if (detailId.value === device.id) {
-      detail.value = await $fetch(`/api/admin/devices/${device.id}`)
-    }
+    await refreshDetail(device.id)
   } catch (err) {
     actionError.value = apiErrorMessage(err, '重置失败')
   }
@@ -122,18 +121,40 @@ async function resetCredentials(device: any) {
 
 const detailId = ref<number | null>(null)
 const detail = ref<any>(null)
+const history = ref<any>(null)
+const historyDays = ref(7)
+
+async function loadDetailAndHistory(deviceId: number) {
+  const [deviceDetail, deviceHistory] = await Promise.all([
+    $fetch(`/api/admin/devices/${deviceId}`),
+    $fetch(`/api/admin/devices/${deviceId}/history`, { query: { days: historyDays.value } }),
+  ])
+  detail.value = deviceDetail
+  history.value = deviceHistory
+}
+
+async function refreshDetail(deviceId: number) {
+  if (detailId.value !== deviceId) return
+  try {
+    await loadDetailAndHistory(deviceId)
+  } catch (err) {
+    actionError.value = apiErrorMessage(err, '刷新详情失败')
+  }
+}
 
 async function toggleDetail(device: any) {
   if (detailId.value === device.id) {
     detailId.value = null
     detail.value = null
+    history.value = null
     return
   }
 
   detailId.value = device.id
   detail.value = null
+  history.value = null
   try {
-    detail.value = await $fetch(`/api/admin/devices/${device.id}`)
+    await loadDetailAndHistory(device.id)
   } catch (err) {
     actionError.value = apiErrorMessage(err, '加载详情失败')
   }
@@ -143,11 +164,36 @@ async function revokeToken(device: any, token: any) {
   if (!confirm(`吊销令牌 ${token.tokenPrefix}…？`)) return
   try {
     await $fetch(`/api/admin/devices/${device.id}/tokens/${token.id}`, { method: 'DELETE' })
-    detail.value = await $fetch(`/api/admin/devices/${device.id}`)
     await refresh()
+    await refreshDetail(device.id)
   } catch (err) {
     actionError.value = apiErrorMessage(err, '吊销失败')
   }
+}
+
+const CLOSE_REASON_LABELS: Record<string, string> = {
+  timeout: '超时离线',
+  disabled: '设备停用',
+  credentials_rotated: '凭据重置',
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  created: '创建',
+  enabled: '启用',
+  disabled: '停用',
+  updated: '修改',
+  credentials_rotated: '重置凭据',
+  token_revoked: '吊销令牌',
+}
+
+function closeReasonLabel(value?: string | null) {
+  if (!value) return '—'
+  return CLOSE_REASON_LABELS[value] || value
+}
+
+function activityLabel(value?: string | null) {
+  if (!value) return '—'
+  return ACTIVITY_LABELS[value] || value
 }
 
 function statusBadge(device: any) {
@@ -276,6 +322,86 @@ function statusBadge(device: any) {
                       <span>创建：{{ formatDateTime(detail.device.createdAt) }}</span>
                       <span>签名密钥：{{ detail.device.signingKeySet ? '已配置' : '缺失' }}</span>
                     </div>
+
+                    <div v-if="history" class="history-block">
+                      <div class="history-head">
+                        <h3 class="detail-title">在线历史</h3>
+                        <select v-model.number="historyDays" class="select history-days" @change="refreshDetail(device.id)">
+                          <option :value="1">近 1 天</option>
+                          <option :value="7">近 7 天</option>
+                          <option :value="30">近 30 天</option>
+                          <option :value="90">近 90 天</option>
+                        </select>
+                      </div>
+
+                      <div class="history-summary">
+                        <div class="stat">
+                          <span>当前状态</span>
+                          <strong>{{ history.summary.currentOnline ? '在线' : '离线' }}</strong>
+                        </div>
+                        <div class="stat">
+                          <span>在线时长</span>
+                          <strong>{{ formatDuration(history.summary.onlineSeconds) }}</strong>
+                        </div>
+                        <div class="stat">
+                          <span>在线率</span>
+                          <strong>{{ Math.round(history.summary.uptimeRatio * 100) }}%</strong>
+                        </div>
+                        <div class="stat">
+                          <span>会话数</span>
+                          <strong>{{ history.summary.sessionCount }}</strong>
+                        </div>
+                      </div>
+
+                      <table class="table table-sm">
+                        <thead>
+                          <tr>
+                            <th>开始</th>
+                            <th>结束</th>
+                            <th>时长</th>
+                            <th>结束原因</th>
+                            <th>来源 IP</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="session in history.sessions" :key="session.id">
+                            <td>{{ formatDateTime(session.startedAt) }}</td>
+                            <td>{{ session.endedAt ? formatDateTime(session.endedAt) : '在线中' }}</td>
+                            <td>{{ formatDuration(session.durationSec) }}</td>
+                            <td>{{ closeReasonLabel(session.closeReason) }}</td>
+                            <td class="muted">{{ session.sourceIp || '—' }}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <div v-if="!history.sessions.length" class="muted">这段时间没有上线记录。</div>
+
+                      <div class="history-grid">
+                        <div>
+                          <h3 class="detail-title">操作记录</h3>
+                          <ul class="activity-list">
+                            <li v-for="activity in history.activities" :key="activity.id">
+                              <span class="badge badge-muted">{{ activityLabel(activity.type) }}</span>
+                              <span class="muted">{{ formatDateTime(activity.createdAt) }}</span>
+                              <span class="muted">{{ activity.actor?.name || activity.actor?.email || '系统' }}</span>
+                            </li>
+                          </ul>
+                          <div v-if="!history.activities.length" class="muted">暂无操作记录。</div>
+                        </div>
+                        <div>
+                          <h3 class="detail-title">最近打卡</h3>
+                          <ul class="activity-list">
+                            <li v-for="item in history.recentEvents" :key="item.id">
+                              <span class="strong">{{ item.person.name }}</span>
+                              <span class="muted mono">{{ item.person.uid }}</span>
+                              <span class="muted">{{ formatDateTime(item.occurredAt) }}</span>
+                            </li>
+                          </ul>
+                          <div v-if="!history.recentEvents.length" class="muted">这段时间没有打卡。</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <h3 class="detail-title">令牌</h3>
                     <table class="table table-sm">
                       <thead>
                         <tr>

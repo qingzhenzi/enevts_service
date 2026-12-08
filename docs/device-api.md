@@ -170,8 +170,8 @@ X-Timestamp / X-Nonce / X-Signature ...
 
 | 路径 | 页面 |
 | --- | --- |
-| `/admin/devices` | 设备列表、创建（返回令牌+签名密钥）、重置凭据、停用 |
-| `/admin/persons` | 人员库新增、编辑、搜索、停用 |
+| `/admin/devices` | 设备列表、创建（返回令牌+签名密钥）、重置凭据、停用、在线历史与操作记录 |
+| `/admin/persons` | 人员库新增、编辑、搜索、停用；编号自动生成，uid 是外部标识 |
 | `/admin/events` | 打卡记录按设备/人员/时间筛选 |
 | `/admin/users` | 用户角色、封禁/解封 |
 | `/admin/settings` | 登录注册策略、设备与打卡默认值 |
@@ -194,12 +194,29 @@ X-Timestamp / X-Nonce / X-Signature ...
 | PATCH | `/api/admin/devices/:id` | 改名称/位置/状态/心跳间隔 |
 | POST | `/api/admin/devices/:id/credentials` | 重置凭据：吊销全部旧令牌、发新令牌+新签名密钥 |
 | DELETE | `/api/admin/devices/:id/tokens/:tokenId` | 吊销单个历史令牌 |
+| GET | `/api/admin/devices/:id/history?days=7` | 在线会话、在线率、操作记录、最近打卡 |
 | GET | `/api/admin/persons?q=&status=&limit=&offset=` | 人员列表/搜索 |
 | POST | `/api/admin/persons` | `{ uid, name, department?, status?, meta? }` |
 | PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改 |
 | GET | `/api/admin/events?deviceId=&personId=&personUid=&from=&to=&limit=&offset=` | 打卡记录 |
 | GET | `/api/admin/settings` | 当前软件层设置 + tenant / 超管数量 |
 | PATCH | `/api/admin/settings` | 更新设置（域名白名单、自动建号、设备默认值） |
+
+## 6.1 设备在线历史
+
+- `device_sessions` 记录每一段"上线 → 超时/停用/凭据重置"的会话：
+  - 设备每次认证成功都会刷新会话的 `lastSeenAt`；
+  - 超过 `2.5 × heartbeatIntervalSec` 没有请求，认为离线，结束时间记为最后一次活跃加阈值；
+  - 后台每 60 秒扫一次超时会话，查询历史时也会先懒收尾，避免出现"永远在线"。
+- `device_activities` 记录管理操作：`created`、`enabled`、`disabled`、`updated`、`credentials_rotated`、`token_revoked`，包含操作人。
+- `GET /api/admin/devices/:id/history?days=7`（1-90 天）返回：
+  - `summary`：当前是否在线、在线时长、在线率、会话数、最后在线时间；
+  - `sessions`：开始/结束/时长/结束原因/来源 IP；
+  - `activities`：操作记录（含操作人）；
+  - `recentEvents`：该设备最近的打卡。
+- 历史数据目前不自动清理；如果设备量大、需要长期保留，建议按时间归档或定期删除旧会话。
+
+人员记录里 `code` 是系统自动生成的内部编号（`per_...`），`uid` 是设备上报用的外部标识（如工号/卡号），创建后不可修改。
 
 ## 7. 用户、超管与注册策略
 

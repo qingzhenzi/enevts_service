@@ -151,7 +151,7 @@ async function toggleStatus(person: any) {
     <div class="card">
       <div class="toolbar">
         <form class="search" @submit.prevent="applySearch">
-          <input v-model="qInput" class="input" placeholder="搜索 uid、姓名或部门" />
+          <input v-model="qInput" class="input" placeholder="搜索编号、uid、姓名或部门" />
           <button class="btn" type="submit">搜索</button>
         </form>
         <span class="muted">每页 {{ limit }} 条</span>
@@ -163,6 +163,7 @@ async function toggleStatus(person: any) {
         <table class="table">
           <thead>
             <tr>
+              <th>编号</th>
               <th>uid</th>
               <th>姓名</th>
               <th>部门</th>
@@ -173,6 +174,7 @@ async function toggleStatus(person: any) {
           </thead>
           <tbody>
             <tr v-for="person in data?.items ?? []" :key="person.id">
+              <td class="mono muted">{{ person.code || '—' }}</td>
               <td class="mono">{{ person.uid }}</td>
               <td>
                 <input v-if="editingId === person.id" v-model="editForm.name" class="input" />
