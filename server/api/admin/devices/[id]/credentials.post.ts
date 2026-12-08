@@ -38,9 +38,15 @@ export default defineEventHandler(async (event) => {
     .where(eq(tables.devices.id, id))
     .returning()
 
+  await closeOpenDeviceSessions(id, 'credentials_rotated')
+
   log.info('admin.device.credentials_rotated', {
     by: admin.dbId,
     deviceId: id,
+    tokenId: tokenRow.id,
+  })
+
+  await recordDeviceActivity(id, 'credentials_rotated', admin.dbId, {
     tokenId: tokenRow.id,
   })
 

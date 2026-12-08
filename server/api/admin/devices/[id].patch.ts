@@ -61,6 +61,21 @@ export default defineEventHandler(async (event) => {
       from: device.status,
       to: updates.status,
     })
+
+    if (updates.status === 'disabled') {
+      await closeOpenDeviceSessions(id, 'disabled')
+    }
+
+    await recordDeviceActivity(
+      id,
+      updates.status === 'disabled' ? 'disabled' : 'enabled',
+      admin.dbId,
+      { from: device.status, to: updates.status },
+    )
+  } else {
+    await recordDeviceActivity(id, 'updated', admin.dbId, {
+      fields: Object.keys(updates).filter(field => field !== 'updatedAt'),
+    })
   }
 
   const rows = await db

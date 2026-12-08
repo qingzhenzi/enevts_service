@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 
 export async function findPersonByUid(uid: string) {
@@ -10,9 +11,14 @@ export async function findPersonByUid(uid: string) {
   return rows[0]
 }
 
+export function newPersonCode() {
+  return `per_${randomBytes(5).toString('hex')}`
+}
+
 export function toAdminPerson(row: Record<string, any>) {
   return {
     id: row.id,
+    code: row.code ?? null,
     uid: row.uid,
     name: row.name,
     department: row.department ?? null,

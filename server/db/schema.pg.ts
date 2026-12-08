@@ -59,6 +59,8 @@ export const deviceTokens = pgTable('device_tokens', {
 
 export const persons = pgTable('persons', {
   id: serial('id').primaryKey(),
+  // 系统内部编号，创建时自动生成；uid 是设备上报用的外部标识
+  code: text('code').unique(),
   // 设备/考勤系统里的用户标识，设备上报时用它定位人，不暴露数据库 id
   uid: text('uid').notNull().unique(),
   name: text('name').notNull(),
@@ -97,3 +99,28 @@ export const appSettings = pgTable('app_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   updatedBy: integer('updated_by'),
 })
+
+// 在线会话：一次上线到超时/停用为一段
+export const deviceSessions = pgTable('device_sessions', {
+  id: serial('id').primaryKey(),
+  deviceId: integer('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  closeReason: text('close_reason'), // timeout | disabled | credentials_rotated
+  sourceIp: text('source_ip'),
+}, (table) => [
+  index('device_sessions_device_started_idx').on(table.deviceId, table.startedAt),
+])
+
+// 设备操作记录：创建、启停、凭据重置、令牌吊销
+export const deviceActivities = pgTable('device_activities', {
+  id: serial('id').primaryKey(),
+  deviceId: integer('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(),
+  actorId: integer('actor_id').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  meta: jsonb('meta').$type<Record<string, unknown>>(),
+}, (table) => [
+  index('device_activities_device_idx').on(table.deviceId, table.createdAt),
+])

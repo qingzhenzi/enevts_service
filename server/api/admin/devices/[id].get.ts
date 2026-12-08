@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
@@ -15,6 +15,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, message: '设备不存在' })
   }
 
+  const openSessions = await db
+    .select({ id: tables.deviceSessions.id })
+    .from(tables.deviceSessions)
+    .where(and(
+      eq(tables.deviceSessions.deviceId, id),
+      isNull(tables.deviceSessions.endedAt),
+    ))
+    .limit(1)
+
   const tokens = await db
     .select()
     .from(tables.deviceTokens)
@@ -23,7 +32,10 @@ export default defineEventHandler(async (event) => {
     .limit(100)
 
   return {
-    device: toAdminDevice(device),
+    device: {
+      ...toAdminDevice(device),
+      online: device.status === 'active' && Boolean(openSessions[0]),
+    },
     tokens: tokens.map(toAdminDeviceToken),
   }
 })

@@ -64,6 +64,11 @@ export default defineEventHandler(async (event) => {
     publicId: device.publicId,
   })
 
+  await recordDeviceActivity(device.id, 'created', admin.dbId, {
+    publicId: device.publicId,
+    name: device.name,
+  })
+
   return {
     device: toAdminDevice(device),
     token: { ...toAdminDeviceToken(tokenRow), value: token },

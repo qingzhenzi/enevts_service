@@ -57,6 +57,13 @@
       "when": 1796639659557,
       "tag": "0007_fancy_skrulls",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796718055678,
+      "tag": "0008_past_sprite",
+      "breakpoints": true
     }
   ]
 }

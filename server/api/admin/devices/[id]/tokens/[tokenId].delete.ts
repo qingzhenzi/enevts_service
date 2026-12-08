@@ -35,5 +35,10 @@ export default defineEventHandler(async (event) => {
     tokenId,
   })
 
+  await recordDeviceActivity(deviceId, 'token_revoked', admin.dbId, {
+    tokenId,
+    tokenPrefix: token.tokenPrefix,
+  })
+
   return { token: toAdminDeviceToken({ ...token, revokedAt }) }
 })

@@ -33,6 +33,7 @@ export default defineEventHandler(async (event) => {
 
   const now = new Date()
   const rows = await db.insert(tables.persons).values({
+    code: newPersonCode(),
     uid,
     name,
     department,

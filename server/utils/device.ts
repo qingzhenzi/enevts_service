@@ -140,6 +140,7 @@ export async function requireDevice(
 
   event.context.device = principal
   await touchDevice(row.device, row.tokenId, event.context.clientIp ?? null, options.forceTouch)
+  await touchDeviceSession(row.device, event.context.clientIp || null)
   return principal
 }
 

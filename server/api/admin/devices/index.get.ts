@@ -36,13 +36,23 @@ export default defineEventHandler(async (event) => {
     .groupBy(tables.deviceTokens.deviceId)
   const counts = new Map(tokenCounts.map(row => [row.deviceId, Number(row.count)]))
 
+  const openSessions = await db
+    .select({ deviceId: tables.deviceSessions.deviceId })
+    .from(tables.deviceSessions)
+    .where(isNull(tables.deviceSessions.endedAt))
+  const openSet = new Set(openSessions.map(row => row.deviceId))
+
   const counted = await db
     .select({ count: sql<number>`count(*)` })
     .from(tables.devices)
     .where(where)
 
   return {
-    items: rows.map(row => ({ ...toAdminDevice(row), activeTokens: counts.get(row.id) ?? 0 })),
+    items: rows.map(row => ({
+      ...toAdminDevice(row),
+      online: row.status === 'active' && openSet.has(row.id),
+      activeTokens: counts.get(row.id) ?? 0,
+    })),
     total: Number(counted[0]?.count ?? 0),
     limit,
     offset,

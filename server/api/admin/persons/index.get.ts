@@ -12,6 +12,7 @@ export default defineEventHandler(async (event) => {
     const pattern = `%${search}%`
     conditions.push(sql`(
       lower(${tables.persons.uid}) like ${pattern}
+      or lower(coalesce(${tables.persons.code}, '')) like ${pattern}
       or lower(${tables.persons.name}) like ${pattern}
       or lower(coalesce(${tables.persons.department}, '')) like ${pattern}
     )`)
