@@ -1,6 +1,11 @@
 # Nuxt Minimal Starter
 
-> 设备接入、打卡上报与后台管理 API 见 [docs/device-api.md](docs/device-api.md)；环境变量示例见 `.env.example`。
+> 文档：
+> - 设备接入完整指南：[docs/device-integration.md](docs/device-integration.md)
+> - API 参考：[docs/device-api.md](docs/device-api.md)
+>
+> 测试：`pnpm test:unit`（纯逻辑）、`pnpm test:e2e`（真实 HTTP）、`pnpm test`（全部）。
+> 环境变量示例见 `.env.example`。
 
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.

@@ -1,5 +1,7 @@
 # 设备接入、用户与后台 API
 
+设备端接入步骤、签名示例和上线检查清单见 [device-integration.md](device-integration.md)。
+
 设备与后台用户是两类完全独立的请求主体：
 
 - 后台用户：`nuxt-auth-utils` 的密封 session cookie（微软登录）。
