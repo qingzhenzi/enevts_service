@@ -10,7 +10,7 @@ const KEY_INFO = 'enevts/device-hmac/v1'
 function encryptionKey(): Buffer {
   const appSecret = process.env.NUXT_APP_SECRET
   if (!appSecret) {
-    throw createError({ statusCode: 500, message: 'NUXT_APP_SECRET 未设置，无法加密设备签名密钥' })
+    throw new Error('NUXT_APP_SECRET 未设置，无法加密设备签名密钥')
   }
 
   return Buffer.from(hkdfSync(

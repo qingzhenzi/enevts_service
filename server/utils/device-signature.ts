@@ -5,6 +5,15 @@ const TIMESTAMP_WINDOW_SEC = Number(process.env.DEVICE_HMAC_WINDOW_SEC) || 300
 const NONCE_TTL_MS = 10 * 60_000
 const NONCE_MAX = 20_000
 
+/** 不依赖 h3 运行时，方便纯逻辑测试；Nitro 的 event 有 node.req.headers */
+function readHeader(event: H3Event, name: string): string | undefined {
+  const node = (event as any).node
+  if (node?.req?.headers) return node.req.headers[name]
+  const headers = (event as any).headers
+  if (typeof headers?.get === 'function') return headers.get(name)
+  return undefined
+}
+
 /**
  * 防重放：已用过的 nonce 在时间窗内拒绝。
  * 进程内存储，单实例有效；多实例部署需要共享存储或交给网关。
@@ -41,9 +50,9 @@ export function verifyDeviceSignature(
   secret: string,
   rawBody: string,
 ): boolean {
-  const timestamp = (getHeader(event, 'x-timestamp') ?? '').trim()
-  const nonce = (getHeader(event, 'x-nonce') ?? '').trim()
-  const signature = (getHeader(event, 'x-signature') ?? '').trim().toLowerCase()
+  const timestamp = (readHeader(event, 'x-timestamp') ?? '').trim()
+  const nonce = (readHeader(event, 'x-nonce') ?? '').trim()
+  const signature = (readHeader(event, 'x-signature') ?? '').trim().toLowerCase()
 
   if (!/^\d{10}$/.test(timestamp)) return false
   if (!/^[A-Za-z0-9._~-]{8,128}$/.test(nonce)) return false

@@ -12,7 +12,11 @@
     "db:generate:sqlite": "DB_DIALECT=sqlite drizzle-kit generate",
     "db:generate:pg": "DB_DIALECT=pg drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:e2e": "vitest run tests/e2e",
+    "device:sim": "node scripts/device-sim.mjs"
   },
   "dependencies": {
     "@nuxtjs/i18n": "^10.8.0",
@@ -25,8 +29,10 @@
     "vue-router": "^5.5.3"
   },
   "devDependencies": {
+    "@nuxt/test-utils": "^4.4.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/pg": "^8.23.1",
-    "drizzle-kit": "^0.31.11"
+    "drizzle-kit": "^0.31.11",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,0 +1,199 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { setup, fetch as nuxtFetch } from '@nuxt/test-utils/e2e'
+import Database from 'better-sqlite3'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { mkdirSync, rmSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { encryptDeviceSecret } from '../../server/utils/crypto'
+
+const appSecret = 'e2e-device-app-secret-0123456789'
+const dbPath = resolve('data/e2e.db')
+const port = 3199
+
+process.env.NUXT_APP_SECRET = appSecret
+
+for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true })
+mkdirSync('data', { recursive: true })
+
+await setup({
+  server: true,
+  port,
+  env: {
+    NUXT_APP_SECRET: appSecret,
+    DATABASE_URL: dbPath,
+    DB_DIALECT: 'sqlite',
+    LOG_TO_FILE: 'false',
+    NUXT_TELEMETRY_DISABLED: '1',
+    DEVICE_RATE_LIMIT_PER_MIN: '1000',
+    DEVICE_AUTH_FAILURE_LIMIT_PER_MIN: '1000',
+  },
+})
+
+const token = `evt_${randomBytes(32).toString('base64url')}`
+const secret = `evt_hmac_${randomBytes(32).toString('base64url')}`
+const tokenHash = createHash('sha256').update(token).digest('hex')
+
+let db: Database.Database
+let deviceId: number
+
+function sign(path: string, body = '', method = 'POST') {
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const nonce = randomBytes(12).toString('hex')
+  const bodyHash = createHash('sha256').update(body).digest('hex')
+  const payload = `${method}\n${path}\n${timestamp}\n${nonce}\n${bodyHash}`
+  const signature = createHmac('sha256', secret).update(payload).digest('hex')
+
+  return { timestamp, nonce, signature }
+}
+
+function authHeaders(path: string, body = '', extra: Record<string, string> = {}) {
+  const { timestamp, nonce, signature } = sign(path, body)
+  return {
+    authorization: `Bearer ${token}`,
+    'x-timestamp': timestamp,
+    'x-nonce': nonce,
+    'x-signature': signature,
+    ...extra,
+  }
+}
+
+async function request(path: string, options: { method?: string, body?: string, headers?: Record<string, string> } = {}) {
+  const response = await nuxtFetch(path, {
+    method: options.method ?? 'POST',
+    body: options.body || undefined,
+    headers: {
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  })
+
+  const text = await response.text()
+  let data: any = null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch {
+    data = text
+  }
+
+  return { status: response.status, data }
+}
+
+async function post(path: string, body = '', headers: Record<string, string> = {}) {
+  return request(path, { method: 'POST', body, headers })
+}
+
+beforeAll(() => {
+  db = new Database(dbPath)
+  db.pragma('foreign_keys = ON')
+
+  const now = Math.floor(Date.now() / 1000)
+
+  db.prepare(`
+    insert into persons (code, uid, name, department, status, created_at, updated_at)
+    values (?, ?, ?, ?, 'active', ?, ?)
+  `).run('per_e2e0000001', 'E2E-1', '端到端测试', '测试部', now, now)
+
+  const encrypted = encryptDeviceSecret(secret)
+  const inserted = db.prepare(`
+    insert into devices
+      (public_id, name, status, hmac_secret_enc, heartbeat_interval_sec, created_at, updated_at)
+    values (?, ?, 'active', ?, 60, ?, ?)
+  `).run('dev_e2e', 'E2E 设备', encrypted, now, now)
+
+  deviceId = Number(inserted.lastInsertRowid)
+
+  db.prepare(`
+    insert into device_tokens (device_id, token_hash, token_prefix, label, created_at)
+    values (?, ?, ?, ?, ?)
+  `).run(deviceId, tokenHash, token.slice(0, 12), 'e2e', now)
+})
+
+afterAll(() => {
+  db?.close()
+})
+
+describe('device api e2e', () => {
+  it('serves health', async () => {
+    const response = await request('/health', { method: 'GET' })
+    expect(response.status).toBe(200)
+  })
+
+  it('rejects a request without a signature', async () => {
+    const { status } = await post('/api/device/heartbeat', '', { authorization: `Bearer ${token}` })
+    expect(status).toBe(401)
+  })
+
+  it('accepts a signed heartbeat', async () => {
+    const { status, data } = await post('/api/device/heartbeat', '', authHeaders('/api/device/heartbeat'))
+    expect(status).toBe(200)
+    expect(data.ok).toBe(true)
+    expect(data.device.publicId).toBe('dev_e2e')
+  })
+
+  it('rejects replayed nonces', async () => {
+    const headers = authHeaders('/api/device/heartbeat')
+    expect((await post('/api/device/heartbeat', '', headers)).status).toBe(200)
+    expect((await post('/api/device/heartbeat', '', headers)).status).toBe(401)
+  })
+
+  it('rejects a tampered body', async () => {
+    const body = JSON.stringify({ personUid: 'E2E-1', occurredAt: new Date().toISOString() })
+    const headers = authHeaders('/api/device/events', body)
+
+    const { status } = await post('/api/device/events', body + ' ', headers)
+    expect(status).toBe(401)
+  })
+
+  it('records a check-in', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+    })
+
+    const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    expect(status).toBe(201)
+    expect(data.deduplicated).toBe(false)
+    expect(typeof data.eventId).toBe('number')
+  })
+
+  it('deduplicates the same clientEventId', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date().toISOString(),
+      clientEventId: 'e2e-fixed-id',
+    })
+
+    const first = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+    const second = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+
+    expect(first.status).toBe(201)
+    expect(second.status).toBe(200)
+    expect(second.data.deduplicated).toBe(true)
+    expect(second.data.eventId).toBe(first.data.eventId)
+  })
+
+  it('returns unknown_person for an unknown uid', async () => {
+    const body = JSON.stringify({ personUid: 'NOPE', occurredAt: new Date().toISOString() })
+    const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+
+    expect(status).toBe(422)
+    expect(data.data.code).toBe('unknown_person')
+  })
+
+  it('rejects events too far in the future', async () => {
+    const body = JSON.stringify({
+      personUid: 'E2E-1',
+      occurredAt: new Date(Date.now() + 3_600_000).toISOString(),
+    })
+    const { status, data } = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+
+    expect(status).toBe(422)
+    expect(data.data.code).toBe('clock_skew_ahead')
+  })
+
+  it('protects admin endpoints without a session', async () => {
+    const response = await request('/api/admin/devices', { method: 'GET' })
+    expect(response.status).toBe(401)
+  })
+})
