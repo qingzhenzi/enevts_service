@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import QRCode from 'qrcode'
 import { encryptSecret } from '~~/server/utils/crypto'
 import { generateTotpSecret, otpauthUrl } from '~~/server/utils/totp'
 import { findAuthUserById } from '~~/server/utils/auth-local'
@@ -23,8 +24,13 @@ export default defineEventHandler(async (event) => {
     .set({ totpSecretEnc: encryptSecret(secret, 'totp'), totpEnabled: false, totpLastStep: 0 })
     .where(eq(tables.users.id, row.id))
 
-  return {
-    secret,
-    otpauthUrl: otpauthUrl({ secret, account: row.email || row.username }),
-  }
+  const url = otpauthUrl({ secret, account: row.email || row.username })
+  // 二维码在服务端生成，密钥不会经过第三方。
+  const qrDataUrl = await QRCode.toDataURL(url, {
+    margin: 1,
+    width: 240,
+    errorCorrectionLevel: 'M',
+  })
+
+  return { secret, otpauthUrl: url, qrDataUrl }
 })

@@ -24,6 +24,7 @@ const changingPassword = ref(false)
 
 const totpSecret = ref('')
 const totpUrl = ref('')
+const totpQr = ref('')
 const totpCode = ref('')
 const recoveryCodes = ref<string[]>([])
 const busy = ref(false)
@@ -88,9 +89,10 @@ async function startTotp() {
   notice.value = ''
   busy.value = true
   try {
-    const result = await $fetch<{ secret: string, otpauthUrl: string }>('/api/auth/password/totp/init', { method: 'POST' })
+    const result = await $fetch<{ secret: string, otpauthUrl: string, qrDataUrl: string }>('/api/auth/password/totp/init', { method: 'POST' })
     totpSecret.value = result.secret
     totpUrl.value = result.otpauthUrl
+    totpQr.value = result.qrDataUrl
   } catch (err) {
     error.value = apiErrorMessage(err, '生成动态码密钥失败')
   } finally {
@@ -111,6 +113,7 @@ async function enableTotp() {
     totpCode.value = ''
     totpSecret.value = ''
     totpUrl.value = ''
+    totpQr.value = ''
     notice.value = '动态码已开启，请把恢复码保存到安全的地方'
     await loadStatus()
   } catch (err) {
@@ -249,12 +252,18 @@ function formatDate(value: string | null) {
           <div v-else class="totp-setup">
             <ol class="steps">
               <li>
-                <span>在验证器 App 里手动添加账号，密钥：</span>
-                <div class="secret-row">
-                  <code class="mono secret">{{ totpSecret }}</code>
-                  <button class="btn btn-sm" type="button" @click="copy(totpSecret)">复制</button>
+                <span>用验证器 App 扫描二维码：</span>
+                <div class="qr-wrap">
+                  <img v-if="totpQr" class="totp-qr" :src="totpQr" alt="TOTP 二维码" width="200" height="200">
                 </div>
-                <a class="otpauth" :href="totpUrl">或直接打开 otpauth 链接</a>
+                <details class="manual">
+                  <summary>扫不了？手动输入密钥</summary>
+                  <div class="secret-row">
+                    <code class="mono secret">{{ totpSecret }}</code>
+                    <button class="btn btn-sm" type="button" @click="copy(totpSecret)">复制</button>
+                  </div>
+                  <a class="otpauth" :href="totpUrl">或直接打开 otpauth 链接</a>
+                </details>
               </li>
               <li>
                 <span>输入 App 上显示的 6 位动态码：</span>
@@ -374,6 +383,32 @@ function formatDate(value: string | null) {
 
 .steps li > span {
   display: block;
+  margin-bottom: 8px;
+}
+
+.qr-wrap {
+  padding: 10px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  width: fit-content;
+}
+
+.totp-qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  image-rendering: pixelated;
+}
+
+.manual {
+  margin-top: 10px;
+}
+
+.manual summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
   margin-bottom: 8px;
 }
 
