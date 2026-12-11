@@ -7,6 +7,13 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   css: ['~/assets/css/main.css'],
 
+  // 设备下行 WebSocket（设计 §7.3）：仅 Node preset 生效，serverless 不可用
+  nitro: {
+    experimental: {
+      websocket: true,
+    },
+  },
+
   app: {
     head: {
       title: 'Enevts',

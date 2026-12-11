@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { H3Event } from 'h3'
 import { and, eq, gt, isNull, lt, or } from 'drizzle-orm'
+import type { DeviceKind, DeviceTransport } from '../../shared/automation'
+import { DEVICE_CAPABILITIES_BY_KIND } from './automation/capabilities'
 
 const TOKEN_PREFIX = 'evt_'
 const TOKEN_BYTES = 32
@@ -85,7 +87,13 @@ async function verifyDeviceHmac(
     throw createError({ statusCode: 500, message: '设备签名密钥不可用' })
   }
 
-  const rawBody = (await readRawBody(event, 'utf8')) ?? ''
+  // GET/HEAD 没有请求体；h3 的 readRawBody 只接受 payload methods，
+  // 对 GET 直接调用会抛 405。设备 GET 的待签名串里 bodyHash 按空串计算。
+  const payloadMethod = event.method === 'POST'
+    || event.method === 'PUT'
+    || event.method === 'PATCH'
+    || event.method === 'DELETE'
+  const rawBody = payloadMethod ? ((await readRawBody(event, 'utf8')) ?? '') : ''
   // 没有 content-length（chunked）时，靠实际长度兜底
   if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
     throw createError({ statusCode: 413, message: '请求体过大' })
@@ -102,7 +110,7 @@ async function verifyDeviceHmac(
  */
 export async function requireDevice(
   event: H3Event,
-  options: { forceTouch?: boolean } = {},
+  options: { forceTouch?: boolean, touchSession?: boolean } = {},
 ): Promise<DevicePrincipal> {
   const token = deviceTokenFromRequest(event)
   if (!token) throw unauthorized()
@@ -141,11 +149,15 @@ export async function requireDevice(
     tokenId: row.tokenId,
     heartbeatIntervalSec: device.heartbeatIntervalSec,
     lastSeenAt: device.lastSeenAt ?? null,
+    meta: device.meta ?? null,
   }
 
   event.context.device = principal
-  await touchDevice(row.device, row.tokenId, event.context.clientIp ?? null, options.forceTouch)
-  await touchDeviceSession(row.device, event.context.clientIp || null)
+  // unlock-status 是状态查询，不刷新在线会话；默认行为不变
+  if (options.touchSession !== false) {
+    await touchDevice(row.device, row.tokenId, event.context.clientIp ?? null, options.forceTouch)
+    await touchDeviceSession(row.device, event.context.clientIp || null)
+  }
   return principal
 }
 
@@ -190,6 +202,137 @@ export function isDeviceOnline(device: { lastSeenAt?: Date | string | null, hear
   return Date.now() - new Date(device.lastSeenAt).getTime() < interval * ONLINE_FACTOR
 }
 
+// ---------------------------------------------------------------------------
+// 设备模型扩展：kind / transport / siteId / parentId / capabilities（设计 §4.1）
+// ---------------------------------------------------------------------------
+
+export const DEVICE_KINDS: DeviceKind[] = [
+  'terminal',
+  'door',
+  'lamp',
+  'speaker',
+  'display',
+  'sensor',
+  'gateway',
+]
+
+export const DEVICE_TRANSPORTS: DeviceTransport[] = ['http', 'ws', 'mqtt', 'local']
+
+export function parseDeviceKind(value: unknown, fallback: DeviceKind = 'terminal'): DeviceKind {
+  if (value === undefined || value === null || value === '') return fallback
+  const kind = String(value).trim() as DeviceKind
+  if (!DEVICE_KINDS.includes(kind)) {
+    throw createError({ statusCode: 400, message: `kind 只能是 ${DEVICE_KINDS.join(' / ')}` })
+  }
+  return kind
+}
+
+export function parseDeviceTransport(value: unknown, fallback: DeviceTransport = 'http'): DeviceTransport {
+  if (value === undefined || value === null || value === '') return fallback
+  const transport = String(value).trim() as DeviceTransport
+  if (!DEVICE_TRANSPORTS.includes(transport)) {
+    throw createError({ statusCode: 400, message: `transport 只能是 ${DEVICE_TRANSPORTS.join(' / ')}` })
+  }
+  return transport
+}
+
+export function defaultCapabilitiesFor(kind: DeviceKind): string[] {
+  return [...(DEVICE_CAPABILITIES_BY_KIND[kind] ?? [])]
+}
+
+/** 可选的数字 id：空串/null 归一为 null；给了非法值直接 400 */
+export function parseOptionalId(value: unknown, field: string): number | null {
+  if (value === undefined || value === null || value === '') return null
+  const id = Number(value)
+  if (!Number.isInteger(id) || id <= 0) {
+    throw createError({ statusCode: 400, message: `${field} 无效` })
+  }
+  return id
+}
+
+/**
+ * capabilities 必须是该 kind 白名单的子集；未提供返回 null（由调用方决定默认/保留），
+ * 显式给空数组按“恢复 kind 默认能力”处理。
+ */
+export function normalizeDeviceCapabilities(value: unknown, kind: DeviceKind): string[] | null {
+  if (value === undefined || value === null) return null
+  if (!Array.isArray(value)) {
+    throw createError({ statusCode: 400, message: 'capabilities 必须是字符串数组' })
+  }
+
+  const allowed = defaultCapabilitiesFor(kind)
+  const allowedSet = new Set(allowed)
+  const seen = new Set<string>()
+  const capabilities: string[] = []
+
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw createError({ statusCode: 400, message: 'capabilities 必须是字符串数组' })
+    }
+    const capability = item.trim()
+    if (!capability || seen.has(capability)) continue
+    if (!allowedSet.has(capability)) {
+      throw createError({
+        statusCode: 400,
+        message: `capability ${capability} 不属于 ${kind} 的白名单（${allowed.join(', ')}）`,
+      })
+    }
+    seen.add(capability)
+    capabilities.push(capability)
+  }
+
+  // 空数组 = 按 kind 默认；避免设备出现“什么都不能做”的不可用状态
+  return capabilities.length ? capabilities : allowed
+}
+
+export async function assertDeviceSiteExists(siteId: number | null) {
+  if (siteId === null) return
+  const rows = await db
+    .select({ id: tables.sites.id })
+    .from(tables.sites)
+    .where(eq(tables.sites.id, siteId))
+    .limit(1)
+  if (!rows[0]) {
+    throw createError({ statusCode: 400, message: 'siteId 对应的站点不存在' })
+  }
+}
+
+/** parentId 必须存在、不能指向自己、不能形成环（向上遍历） */
+export async function assertDeviceParentValid(parentId: number | null, selfId?: number) {
+  if (parentId === null) return
+  if (selfId !== undefined && parentId === selfId) {
+    throw createError({ statusCode: 400, message: 'parentId 不能指向设备自身' })
+  }
+
+  const parentRows = await db
+    .select({ id: tables.devices.id, parentId: tables.devices.parentId })
+    .from(tables.devices)
+    .where(eq(tables.devices.id, parentId))
+    .limit(1)
+
+  if (!parentRows[0]) {
+    throw createError({ statusCode: 400, message: 'parentId 对应的设备不存在' })
+  }
+
+  let cursor = parentRows[0].parentId ?? null
+  for (let depth = 0; cursor !== null; depth += 1) {
+    if (selfId !== undefined && cursor === selfId) {
+      throw createError({ statusCode: 400, message: 'parentId 会形成循环引用' })
+    }
+    if (depth > 32) {
+      throw createError({ statusCode: 400, message: '设备层级过深（>32）' })
+    }
+
+    const rows = await db
+      .select({ parentId: tables.devices.parentId })
+      .from(tables.devices)
+      .where(eq(tables.devices.id, cursor))
+      .limit(1)
+
+    cursor = rows[0]?.parentId ?? null
+  }
+}
+
 export function toAdminDevice(row: Record<string, any>) {
   return {
     id: row.id,
@@ -198,6 +341,12 @@ export function toAdminDevice(row: Record<string, any>) {
     model: row.model ?? null,
     location: row.location ?? null,
     status: row.status,
+    // 设备模型扩展（设计 §4.1）：能力为空时返回 []，前端可直接做数组判断
+    kind: (row.kind ?? 'terminal') as DeviceKind,
+    transport: (row.transport ?? 'http') as DeviceTransport,
+    siteId: row.siteId ?? null,
+    parentId: row.parentId ?? null,
+    capabilities: Array.isArray(row.capabilities) ? row.capabilities : [],
     signingKeySet: Boolean(row.hmacSecretEnc),
     online: isDeviceOnline(row),
     heartbeatIntervalSec: row.heartbeatIntervalSec,

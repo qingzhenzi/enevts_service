@@ -8,6 +8,8 @@ export default defineEventHandler(async (event) => {
     device: {
       publicId: device.publicId,
       name: device.name,
+      // 终端只拿自己的显示/策略配置；不包含任何密钥。
+      meta: device.meta ?? null,
     },
     config: {
       heartbeatIntervalSec: device.heartbeatIntervalSec,

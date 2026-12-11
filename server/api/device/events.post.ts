@@ -1,8 +1,29 @@
 import { and, eq } from 'drizzle-orm'
+import { triggerAutomation } from '~~/server/utils/automation/engine'
+import { currentTrace } from '~~/server/utils/trace'
 
 // meta 上限 128 KB；请求体留出余量给 personUid/occurredAt 等字段
 const EVENT_META_MAX_BYTES = 128 * 1024
 const EVENT_BODY_MAX_BYTES = 256 * 1024
+
+export type CheckinMethod = 'card' | 'pin' | 'face' | 'qr' | 'other' | 'unknown'
+
+/**
+ * 设备 meta.method 归一化（设计 §5.1 access.verified）：
+ * - 缺失/空/非字符串 → unknown
+ * - 认识的值 → card / pin / face / qr
+ * - 其它非空值 → other（保留“设备有上报，但控制面不认识”的事实）
+ */
+export function normalizeCheckinMethod(value: unknown): CheckinMethod {
+  if (typeof value !== 'string') return 'unknown'
+  const method = value.trim().toLowerCase()
+  if (!method) return 'unknown'
+  if (method === 'card' || method === 'nfc' || method === 'ic') return 'card'
+  if (method === 'pin' || method === 'password' || method === 'pincode') return 'pin'
+  if (method === 'face' || method === 'faceid') return 'face'
+  if (method === 'qr' || method === 'qrcode') return 'qr'
+  return 'other'
+}
 
 /**
  * 设备打卡上报。
@@ -42,6 +63,9 @@ export default defineEventHandler(async (event) => {
 
   const clientEventId = parseOptionalText(body.clientEventId, 'clientEventId', 128)
   const meta = parseJsonObject(body.meta, 'meta', EVENT_META_MAX_BYTES)
+  const method = normalizeCheckinMethod(
+    meta && typeof meta === 'object' ? (meta as Record<string, unknown>).method : undefined,
+  )
 
   // 进入/离开：优先用顶层 direction，兼容设备放在 meta.direction 里
   const metaDirection = meta && typeof meta === 'object' ? (meta as Record<string, unknown>).direction : undefined
@@ -88,10 +112,42 @@ export default defineEventHandler(async (event) => {
 
   if (inserted[0]) {
     setResponseStatus(event, 201)
+
+    // 联动触发只对新插入的事件做一次（幂等重放不重复触发，设计 §6.2）。
+    // 触发失败绝不能影响打卡响应：engine 内部已兜底，这里再包一层。
+    let unlock: Awaited<ReturnType<typeof triggerAutomation>>['unlock'] = null
+    try {
+      const automation = await triggerAutomation({
+        type: 'access.verified',
+        sourceDeviceId: device.id,
+        personId: person.id,
+        triggerRef: clientEventId || `event:${inserted[0].id}`,
+        traceId: currentTrace()?.traceId,
+        method,
+        direction: direction ?? null,
+        payload: {
+          endpoint: 'events',
+          method,
+          direction,
+          checkinEventId: inserted[0].id,
+        },
+      })
+      unlock = automation.unlock
+    } catch (err) {
+      log.error('device.event.automation_failed', {
+        device: device.publicId,
+        personId: person.id,
+        eventId: inserted[0].id,
+        message: (err as Error)?.message,
+      })
+    }
+
     log.info('device.event.recorded', {
       device: device.publicId,
       eventId: inserted[0].id,
       personId: person.id,
+      method,
+      unlock: unlock?.status ?? null,
     })
     return {
       ok: true,
@@ -99,6 +155,8 @@ export default defineEventHandler(async (event) => {
       deduplicated: false,
       direction,
       receivedAt: new Date(now).toISOString(),
+      // 刷卡/PIN 终端也走同一套开锁确认；没配联动时不返回该字段
+      ...(unlock ? { unlock } : {}),
     }
   }
 

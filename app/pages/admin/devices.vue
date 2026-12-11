@@ -3,6 +3,7 @@ definePageMeta({ layout: 'admin' })
 useHead({ title: '设备 · Enevts Admin' })
 
 const requestFetch = useRequestFetch()
+const route = useRoute()
 
 const qInput = ref('')
 const q = ref('')
@@ -29,7 +30,168 @@ function goPage(next: number) {
   page.value = Math.min(Math.max(1, next), pages.value)
 }
 
-const form = reactive({ name: '', publicId: '', location: '', heartbeatIntervalSec: 60 })
+type FaceMode = 'verify' | 'identify' | 'both'
+
+const FACE_MODE_OPTIONS: Array<{ value: FaceMode, label: string }> = [
+  { value: 'verify', label: '仅 1:1 核验' },
+  { value: 'identify', label: '仅 1:N 识别' },
+  { value: 'both', label: '1:1 + 1:N' },
+]
+
+/** 与服务端 normalizeFaceMode 保持一致：提交时未配置/非法值按 verify（最小权限）处理 */
+function normalizeFaceMode(value: unknown): FaceMode {
+  return value === 'identify' || value === 'both' ? value : 'verify'
+}
+
+function faceModeLabel(value: unknown) {
+  // 老设备没有 meta.faceMode：服务端仍按全局开关放行，这里不能显示成“仅 1:1”
+  if (value === undefined || value === null || value === '') return '未配置（按全局开关）'
+  return FACE_MODE_OPTIONS.find(option => option.value === normalizeFaceMode(value))!.label
+}
+
+/** 下拉框的当前值：未配置单独显示；非法值按服务端语义落到 verify */
+function faceModeSelectValue(value: unknown) {
+  if (value === undefined || value === null || value === '') return ''
+  return normalizeFaceMode(value)
+}
+
+type SecurityLevel = 'L1' | 'L2'
+
+const SECURITY_LEVEL_OPTIONS: Array<{ value: SecurityLevel, label: string }> = [
+  { value: 'L1', label: 'L1 标准（RGB 活体 + 卡/PIN 兜底）' },
+  { value: 'L2', label: 'L2 加强（人脸 + 卡/PIN，关闭 1:N）' },
+]
+
+/** 与服务端 normalizeSecurityLevel 保持一致：未配置/非法值按 L1（最小权限） */
+function normalizeSecurityLevel(value: unknown): SecurityLevel {
+  return typeof value === 'string' && value.trim().toUpperCase() === 'L2' ? 'L2' : 'L1'
+}
+
+function securityLevelLabel(value: unknown) {
+  return SECURITY_LEVEL_OPTIONS.find(option => option.value === normalizeSecurityLevel(value))!.label
+}
+
+type IrMode = 'off' | 'optional' | 'required'
+
+const IR_MODE_OPTIONS: Array<{ value: IrMode, label: string }> = [
+  { value: 'off', label: 'off（不要求 IR，仅 RGB 活体）' },
+  { value: 'optional', label: 'optional（有 IR 就做，可跳过并审计）' },
+  { value: 'required', label: 'required（必须 IR 活体通过）' },
+]
+
+/** 与服务端 normalizeIrMode 保持一致：未配置/非法值按 off，避免误宣称已具备 IR 防伪 */
+function normalizeIrMode(value: unknown): IrMode {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return text === 'optional' || text === 'required' ? text : 'off'
+}
+
+function irModeLabel(value: unknown) {
+  return IR_MODE_OPTIONS.find(option => option.value === normalizeIrMode(value))!.label
+}
+
+type FrameMode = 'off' | 'optional' | 'required'
+
+const FRAME_MODE_OPTIONS: Array<{ value: FrameMode, label: string }> = [
+  { value: 'off', label: 'off（单帧，兼容旧终端）' },
+  { value: 'optional', label: 'optional（多帧时要求共识，单帧放行）' },
+  { value: 'required', label: 'required（必须多帧且共识通过）' },
+]
+
+/** 与服务端 normalizeFrameMode 保持一致：未配置/非法值按 off，旧终端单帧兼容 */
+function normalizeFrameMode(value: unknown): FrameMode {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return text === 'optional' || text === 'required' ? text : 'off'
+}
+
+function frameModeLabel(value: unknown) {
+  return FRAME_MODE_OPTIONS.find(option => option.value === normalizeFrameMode(value))!.label
+}
+
+type DeviceKindValue = 'terminal' | 'door' | 'lamp' | 'speaker' | 'display' | 'sensor' | 'gateway'
+type DeviceTransportValue = 'http' | 'ws' | 'mqtt' | 'local'
+
+const KIND_OPTIONS: Array<{ value: DeviceKindValue, label: string }> = [
+  { value: 'terminal', label: '识别终端' },
+  { value: 'door', label: '门锁' },
+  { value: 'lamp', label: '灯 / 继电器' },
+  { value: 'speaker', label: '音响 / 播报器' },
+  { value: 'display', label: '屏 / 广告机' },
+  { value: 'sensor', label: '传感器' },
+  { value: 'gateway', label: '边缘网关' },
+]
+
+const TRANSPORT_OPTIONS: Array<{ value: DeviceTransportValue, label: string }> = [
+  { value: 'http', label: 'HTTP（心跳/打卡）' },
+  { value: 'ws', label: 'WebSocket（下行控制）' },
+  { value: 'mqtt', label: 'MQTT（P2）' },
+  { value: 'local', label: '本地' },
+]
+
+/** 与 server/utils/automation/capabilities.ts 的默认白名单保持一致（仅用于勾选展示） */
+const KIND_CAPABILITIES: Record<DeviceKindValue, string[]> = {
+  terminal: ['face.verify', 'face.identify', 'relay.pulse'],
+  door: ['door.unlock', 'door.hold', 'door.state'],
+  lamp: ['lamp.on', 'lamp.off', 'lamp.toggle', 'lamp.set'],
+  speaker: ['speaker.tts', 'speaker.play'],
+  display: ['display.show'],
+  sensor: ['sensor.door', 'sensor.motion'],
+  gateway: ['gateway.bridge'],
+}
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  'face.verify': '人脸核验 1:1',
+  'face.identify': '人脸识别 1:N',
+  'relay.pulse': '继电器脉冲',
+  'door.unlock': '开锁脉冲',
+  'door.hold': '常开保持',
+  'door.state': '门磁/锁舌状态',
+  'lamp.on': '开灯',
+  'lamp.off': '关灯',
+  'lamp.toggle': '切换灯',
+  'lamp.set': '设置亮度',
+  'speaker.tts': '语音播报',
+  'speaker.play': '播放音效',
+  'display.show': '显示模板',
+  'sensor.door': '门磁',
+  'sensor.motion': '人体感应',
+  'gateway.bridge': '协议桥接',
+}
+
+function kindLabel(value: unknown) {
+  return KIND_OPTIONS.find(option => option.value === value)?.label ?? String(value ?? '识别终端')
+}
+
+function transportLabel(value: unknown) {
+  return TRANSPORT_OPTIONS.find(option => option.value === value)?.label ?? String(value ?? 'http')
+}
+
+function kindBadgeClass(value: unknown) {
+  if (value === 'door') return 'badge-warn'
+  if (value === 'terminal') return 'badge-muted'
+  return 'badge-ok'
+}
+
+function capabilityOptions(kind: unknown): string[] {
+  return KIND_CAPABILITIES[kind as DeviceKindValue] ?? []
+}
+
+function capabilityLabel(capability: string) {
+  return CAPABILITY_LABELS[capability] ?? capability
+}
+
+const form = reactive({
+  name: '',
+  publicId: '',
+  location: '',
+  kind: 'terminal' as DeviceKindValue,
+  transport: 'http' as DeviceTransportValue,
+  faceGroup: '',
+  faceMode: 'verify' as FaceMode,
+  securityLevel: 'L1' as SecurityLevel,
+  irMode: 'off' as IrMode,
+  frameMode: 'off' as FrameMode,
+  heartbeatIntervalSec: 60,
+})
 const creating = ref(false)
 const formError = ref('')
 
@@ -42,12 +204,23 @@ async function createDevice() {
 
   creating.value = true
   try {
+    const meta: Record<string, unknown> = {
+      faceMode: form.faceMode,
+      securityLevel: form.securityLevel,
+      irMode: form.irMode,
+      frameMode: form.frameMode,
+    }
+    if (form.faceGroup.trim()) meta.faceGroup = form.faceGroup.trim()
+
     const result = await $fetch<any>('/api/admin/devices', {
       method: 'POST',
       body: {
         name: form.name.trim(),
         publicId: form.publicId.trim() || undefined,
         location: form.location.trim() || undefined,
+        kind: form.kind,
+        transport: form.transport,
+        meta,
         heartbeatIntervalSec: Number(form.heartbeatIntervalSec) || undefined,
       },
     })
@@ -56,6 +229,13 @@ async function createDevice() {
     form.name = ''
     form.publicId = ''
     form.location = ''
+    form.kind = 'terminal'
+    form.transport = 'http'
+    form.faceGroup = ''
+    form.faceMode = 'verify'
+    form.securityLevel = 'L1'
+    form.irMode = 'off'
+    form.frameMode = 'off'
     page.value = 1
     await refresh()
   } catch (err) {
@@ -102,6 +282,151 @@ async function toggleStatus(device: any) {
     await refreshDetail(device.id)
   } catch (err) {
     actionError.value = apiErrorMessage(err, '操作失败')
+  }
+}
+
+async function editFaceGroup(device: any) {
+  const current = String(device.meta?.faceGroup ?? '')
+  const value = window.prompt('人脸分组（1:N 检索用，留空恢复默认）', current)
+  if (value === null) return
+
+  const meta = { ...(device.meta ?? {}) }
+  if (value.trim()) meta.faceGroup = value.trim()
+  else delete meta.faceGroup
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改人脸分组失败'))
+  }
+}
+
+/** 修改人脸模式时必须展开原 meta，避免把 faceGroup 等其它字段覆盖掉 */
+async function editFaceMode(device: any, event: Event) {
+  const mode = normalizeFaceMode((event.target as HTMLSelectElement).value)
+  const meta = { ...(device.meta ?? {}), faceMode: mode }
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改人脸模式失败'))
+    await refreshDetail(device.id)
+  }
+}
+
+/** 安全等级同样要保留 faceGroup/faceMode/irMode */
+async function editSecurityLevel(device: any, event: Event) {
+  const level = normalizeSecurityLevel((event.target as HTMLSelectElement).value)
+  const meta = { ...(device.meta ?? {}), securityLevel: level }
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改安全等级失败'))
+    await refreshDetail(device.id)
+  }
+}
+
+/** IR 模式：required 需要终端真实具备 IR provider，否则 L2 校验会 fail-closed */
+async function editIrMode(device: any, event: Event) {
+  const mode = normalizeIrMode((event.target as HTMLSelectElement).value)
+  const meta = { ...(device.meta ?? {}), irMode: mode }
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改 IR 活体模式失败'))
+    await refreshDetail(device.id)
+  }
+}
+
+/** 多帧策略：off/optional/required 都写回 meta，保留 faceGroup/faceMode/securityLevel/irMode */
+async function editFrameMode(device: any, event: Event) {
+  const mode = normalizeFrameMode((event.target as HTMLSelectElement).value)
+  const meta = { ...(device.meta ?? {}), frameMode: mode }
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改多帧策略失败'))
+    await refreshDetail(device.id)
+  }
+}
+
+function hasCapability(device: any, capability: string) {
+  const declared = Array.isArray(device.capabilities) ? device.capabilities : []
+  // 老设备 capabilities 为 NULL 时按 kind 默认能力（与执行引擎的宽松语义一致）
+  if (!declared.length) return capabilityOptions(device.kind).includes(capability)
+  return declared.includes(capability)
+}
+
+async function editKind(device: any, event: Event) {
+  const kind = (event.target as HTMLSelectElement).value as DeviceKindValue
+  if (kind === device.kind) return
+  if (!confirm(`把「${device.name}」改为「${kindLabel(kind)}」？能力会重置为该类型的默认值。`)) {
+    await refreshDetail(device.id)
+    return
+  }
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { kind } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改设备类型失败'))
+    await refreshDetail(device.id)
+  }
+}
+
+async function editTransport(device: any, event: Event) {
+  const transport = (event.target as HTMLSelectElement).value as DeviceTransportValue
+  if (transport === device.transport) return
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { transport } })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改下行通道失败'))
+    await refreshDetail(device.id)
+  }
+}
+
+async function toggleCapability(device: any, capability: string, event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  const current = new Set<string>()
+  for (const item of capabilityOptions(device.kind)) {
+    if (hasCapability(device, item)) current.add(item)
+  }
+  if (checked) current.add(capability)
+  else current.delete(capability)
+
+  if (!current.size) {
+    window.alert('至少保留一项能力；清空会恢复该类型的默认能力。')
+    await refreshDetail(device.id)
+    return
+  }
+
+  try {
+    await $fetch(`/api/admin/devices/${device.id}`, {
+      method: 'PATCH',
+      body: { capabilities: [...current] },
+    })
+    await refresh()
+    if (detailId.value === device.id) await refreshDetail(device.id)
+  } catch (err) {
+    window.alert(apiErrorMessage(err, '修改能力失败'))
+    await refreshDetail(device.id)
   }
 }
 
@@ -184,6 +509,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
   updated: '修改',
   credentials_rotated: '重置凭据',
   token_revoked: '吊销令牌',
+  manual_action: '手动联动',
+  kind_changed: '修改设备类型',
 }
 
 function closeReasonLabel(value?: string | null) {
@@ -202,6 +529,56 @@ function statusBadge(device: any) {
     ? { label: '在线', class: 'badge-ok' }
     : { label: '离线', class: 'badge-warn' }
 }
+
+// 深链：从场景编排双击节点跳到 /admin/devices?deviceId=… 时自动展开详情并滚到该行
+async function openDeviceFromQuery() {
+  const raw = route.query.deviceId
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const deviceId = Number(value)
+  if (!Number.isInteger(deviceId) || deviceId <= 0) return
+  await openDeviceById(deviceId)
+}
+
+async function openDeviceById(deviceId: number) {
+  let device = (data.value?.items ?? []).find((item: any) => Number(item.id) === deviceId)
+
+  if (!device) {
+    // 目标不在当前页：用 publicId 搜索把它拉到第一页，再展开
+    let record: any = null
+    try {
+      record = await $fetch(`/api/admin/devices/${deviceId}`)
+    } catch {
+      actionError.value = `未找到设备 #${deviceId}`
+      return
+    }
+    const detailRecord = record?.device ?? record
+    const publicId = String(detailRecord?.publicId ?? '').trim()
+    if (!publicId) {
+      actionError.value = `未找到设备 #${deviceId}`
+      return
+    }
+    qInput.value = publicId
+    q.value = publicId
+    page.value = 1
+    await refresh()
+    await nextTick()
+    device = (data.value?.items ?? []).find((item: any) => Number(item.id) === deviceId)
+  }
+
+  if (!device) {
+    actionError.value = `未找到设备 #${deviceId}`
+    return
+  }
+
+  if (detailId.value !== deviceId) await toggleDetail(device)
+  await nextTick()
+  const row = document.querySelector(`[data-device-row="${deviceId}"]`)
+  row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+
+onMounted(() => {
+  void openDeviceFromQuery().catch(() => {})
+})
 </script>
 
 <template>
@@ -230,6 +607,54 @@ function statusBadge(device: any) {
           <input v-model="form.location" class="input" placeholder="1F 大厅" />
         </label>
         <label class="field">
+          <span>设备类型</span>
+          <select v-model="form.kind" class="select">
+            <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <label class="field">
+          <span>下行通道</span>
+          <select v-model="form.transport" class="select">
+            <option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <label v-if="form.kind === 'terminal'" class="field">
+          <span>人脸模式</span>
+          <select v-model="form.faceMode" class="select">
+            <option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <label v-if="form.kind === 'terminal'" class="field">
+          <span>安全等级</span>
+          <select v-model="form.securityLevel" class="select">
+            <option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <label v-if="form.kind === 'terminal'" class="field">
+          <span>IR 活体</span>
+          <select v-model="form.irMode" class="select">
+            <option v-for="option in IR_MODE_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <label v-if="form.kind === 'terminal'" class="field">
+          <span>多帧策略</span>
+          <select v-model="form.frameMode" class="select">
+            <option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <label class="field">
           <span>心跳间隔（秒）</span>
           <input v-model.number="form.heartbeatIntervalSec" class="input" type="number" min="5" max="86400" />
         </label>
@@ -239,6 +664,10 @@ function statusBadge(device: any) {
           </button>
         </div>
       </form>
+      <p v-if="form.kind !== 'terminal'" class="muted" style="margin-top: 10px;">
+        被控设备默认能力：{{ capabilityOptions(form.kind).map(capabilityLabel).join('、') || '—' }}；
+        创建后可在设备详情里按需勾选。
+      </p>
       <p v-if="formError" class="error">{{ formError }}</p>
     </div>
 
@@ -275,6 +704,7 @@ function statusBadge(device: any) {
           <thead>
             <tr>
               <th>设备</th>
+              <th>类型</th>
               <th>状态</th>
               <th>凭据</th>
               <th>最后活跃</th>
@@ -284,11 +714,14 @@ function statusBadge(device: any) {
           </thead>
           <tbody>
             <template v-for="device in data?.items ?? []" :key="device.id">
-              <tr>
+              <tr :data-device-row="device.id">
                 <td>
                   <div class="strong">{{ device.name }}</div>
                   <div class="muted mono">{{ device.publicId }}</div>
                   <div v-if="device.location" class="muted">{{ device.location }}</div>
+                </td>
+                <td>
+                  <span class="badge" :class="kindBadgeClass(device.kind)">{{ kindLabel(device.kind) }}</span>
                 </td>
                 <td>
                   <span class="badge" :class="statusBadge(device).class">{{ statusBadge(device).label }}</span>
@@ -305,6 +738,12 @@ function statusBadge(device: any) {
                     <button class="btn btn-sm" type="button" @click="toggleDetail(device)">
                       {{ detailId === device.id ? '收起' : '详情' }}
                     </button>
+                    <NuxtLink
+                      class="btn btn-sm"
+                      :to="{ path: '/admin/automation/rules', query: { deviceId: device.id } }"
+                    >
+                      联动
+                    </NuxtLink>
                     <button class="btn btn-sm" type="button" @click="resetCredentials(device)">重置凭据</button>
                     <button class="btn btn-sm" :class="{ 'btn-danger': device.status === 'active' }" type="button" @click="toggleStatus(device)">
                       {{ device.status === 'active' ? '停用' : '启用' }}
@@ -314,13 +753,110 @@ function statusBadge(device: any) {
               </tr>
 
               <tr v-if="detailId === device.id" class="detail-row">
-                <td colspan="6">
+                <td colspan="7">
                   <div v-if="detail" class="detail">
                     <div class="detail-meta">
+                      <span>
+                        联动：
+                        <NuxtLink :to="{ path: '/admin/automation/rules', query: { deviceId: detail.device.id } }">
+                          查看相关规则
+                        </NuxtLink>
+                      </span>
+                      <span>
+                        类型：
+                        <span class="badge" :class="kindBadgeClass(detail.device.kind)">{{ kindLabel(detail.device.kind) }}</span>
+                        <select class="select" :value="detail.device.kind" @change="editKind(detail.device, $event)">
+                          <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </option>
+                        </select>
+                      </span>
+                      <span>
+                        通道：{{ transportLabel(detail.device.transport) }}
+                        <select class="select" :value="detail.device.transport" @change="editTransport(detail.device, $event)">
+                          <option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </option>
+                        </select>
+                      </span>
+                      <span v-if="detail.device.siteId">站点：#{{ detail.device.siteId }}</span>
+                      <span v-if="detail.device.parentId">父设备：#{{ detail.device.parentId }}</span>
                       <span>位置：{{ detail.device.location || '—' }}</span>
                       <span>最后 IP：{{ detail.device.lastIp || '—' }}</span>
                       <span>创建：{{ formatDateTime(detail.device.createdAt) }}</span>
                       <span>签名密钥：{{ detail.device.signingKeySet ? '已配置' : '缺失' }}</span>
+                      <span v-if="detail.device.kind === 'terminal'">
+                        人脸分组：{{ detail.device.meta?.faceGroup || '默认' }}
+                        <button class="btn btn-sm" type="button" @click="editFaceGroup(detail.device)">修改</button>
+                      </span>
+                      <span v-if="detail.device.kind === 'terminal'">
+                        人脸模式：{{ faceModeLabel(detail.device.meta?.faceMode) }}
+                        <select
+                          class="select"
+                          :value="faceModeSelectValue(detail.device.meta?.faceMode)"
+                          @change="editFaceMode(detail.device, $event)"
+                        >
+                          <option v-if="!detail.device.meta?.faceMode" value="" disabled>未配置（按全局开关）</option>
+                          <option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </option>
+                        </select>
+                      </span>
+                      <span v-if="detail.device.kind === 'terminal'">
+                        安全等级：{{ securityLevelLabel(detail.device.meta?.securityLevel) }}
+                        <select
+                          class="select"
+                          :value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
+                          @change="editSecurityLevel(detail.device, $event)"
+                        >
+                          <option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </option>
+                        </select>
+                      </span>
+                      <span v-if="detail.device.kind === 'terminal'">
+                        IR 活体：{{ irModeLabel(detail.device.meta?.irMode) }}
+                        <select
+                          class="select"
+                          :value="normalizeIrMode(detail.device.meta?.irMode)"
+                          @change="editIrMode(detail.device, $event)"
+                        >
+                          <option v-for="option in IR_MODE_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </option>
+                        </select>
+                      </span>
+                      <span v-if="detail.device.kind === 'terminal'">
+                        多帧策略：{{ frameModeLabel(detail.device.meta?.frameMode) }}
+                        <select
+                          class="select"
+                          :value="normalizeFrameMode(detail.device.meta?.frameMode)"
+                          @change="editFrameMode(detail.device, $event)"
+                        >
+                          <option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </option>
+                        </select>
+                      </span>
+                    </div>
+
+                    <div>
+                      <h3 class="detail-title">设备能力</h3>
+                      <div style="display: flex; flex-wrap: wrap; gap: 8px 16px;">
+                        <label
+                          v-for="capability in capabilityOptions(detail.device.kind)"
+                          :key="capability"
+                          class="checkbox"
+                        >
+                          <input
+                            type="checkbox"
+                            :checked="hasCapability(detail.device, capability)"
+                            @change="toggleCapability(detail.device, capability, $event)"
+                          />
+                          <span>{{ capabilityLabel(capability) }}</span>
+                        </label>
+                      </div>
+                      <div v-if="!capabilityOptions(detail.device.kind).length" class="muted">该类型没有可配置能力。</div>
                     </div>
 
                     <div v-if="history" class="history-block">

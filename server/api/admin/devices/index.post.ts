@@ -38,6 +38,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, message: `publicId 已存在: ${publicId}` })
   }
 
+  // 设备模型扩展（设计 §4.1）：老客户端不传时保持 terminal/http，行为不变
+  const kind = parseDeviceKind(body.kind)
+  const transport = parseDeviceTransport(body.transport)
+  const siteId = 'siteId' in body ? parseOptionalId(body.siteId, 'siteId') : null
+  const parentId = 'parentId' in body ? parseOptionalId(body.parentId, 'parentId') : null
+  await assertDeviceSiteExists(siteId)
+  await assertDeviceParentValid(parentId)
+  const capabilities = normalizeDeviceCapabilities(body.capabilities, kind) ?? defaultCapabilitiesFor(kind)
+
   const secret = generateHmacSecret()
   const hmacSecretEnc = encryptDeviceSecret(secret)
 
@@ -49,6 +58,11 @@ export default defineEventHandler(async (event) => {
     location: parseOptionalText(body.location, 'location', 128),
     firmware: parseOptionalText(body.firmware, 'firmware', 64),
     heartbeatIntervalSec,
+    kind,
+    transport,
+    siteId,
+    parentId,
+    capabilities,
     hmacSecretEnc,
     meta: parseJsonObject(body.meta, 'meta'),
     createdAt: now,
@@ -62,11 +76,18 @@ export default defineEventHandler(async (event) => {
     by: admin.dbId,
     deviceId: device.id,
     publicId: device.publicId,
+    kind,
+    transport,
   })
 
   await recordDeviceActivity(device.id, 'created', admin.dbId, {
     publicId: device.publicId,
     name: device.name,
+    kind,
+    transport,
+    siteId,
+    parentId,
+    capabilities,
   })
 
   return {
