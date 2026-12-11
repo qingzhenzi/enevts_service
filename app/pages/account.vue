@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'account' })
 useHead({ title: '账号安全 · Enevts' })
 
 const session = useUserSession()
@@ -12,6 +13,7 @@ interface SecurityStatus {
 }
 
 const status = ref<SecurityStatus | null>(null)
+const loading = ref(true)
 const error = ref('')
 const notice = ref('')
 
@@ -29,6 +31,12 @@ const busy = ref(false)
 const disableCode = ref('')
 const disablePassword = ref('')
 
+const roleLabel = computed(() => {
+  if (user.value?.role === 'superadmin') return '超级管理员'
+  if (user.value?.role === 'admin') return '管理员'
+  return '普通用户'
+})
+
 onMounted(async () => {
   // 先拉一次会话，避免刚登录跳转过来时 useState 还是空的。
   await session.fetch()
@@ -44,6 +52,8 @@ async function loadStatus() {
     status.value = await $fetch<SecurityStatus>('/api/auth/password/status')
   } catch (err) {
     error.value = apiErrorMessage(err, '加载账号状态失败')
+  } finally {
+    loading.value = false
   }
 }
 
@@ -138,143 +148,276 @@ async function copy(text: string) {
     error.value = '复制失败，请手动选择文本'
   }
 }
+
+function formatDate(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN')
+}
 </script>
 
 <template>
-  <section class="auth-card" style="max-width: 720px;">
-    <h1>账号安全</h1>
-    <p v-if="loggedIn" class="muted">
-      {{ user?.name || user?.username }} · {{ user?.email }}
-    </p>
+  <section>
+    <header class="page-head">
+      <div>
+        <h1>账号安全</h1>
+        <p class="muted">{{ user?.name || user?.username }} · {{ user?.email }}</p>
+      </div>
+      <span class="badge" :class="user?.role === 'user' ? '' : 'badge-ok'">{{ roleLabel }}</span>
+    </header>
 
     <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="notice" class="notice">{{ notice }}</p>
+    <p v-if="notice" class="ok-banner">{{ notice }}</p>
 
-    <template v-if="status">
-      <div class="card" style="margin-top: 16px;">
-        <h2>密码</h2>
-        <p class="muted">
-          {{ status.hasPassword ? '已设置密码，可用邮箱 + 密码登录。' : '当前账号还没有设置密码（例如只用 Microsoft 登录）。' }}
+    <p v-if="loading" class="muted">加载中…</p>
+
+    <div v-else-if="status" class="account-grid">
+      <article class="card">
+        <div class="card-title">
+          <h2>密码</h2>
+          <span class="badge" :class="status.hasPassword ? 'badge-ok' : 'badge-warn'">
+            {{ status.hasPassword ? '已设置' : '未设置' }}
+          </span>
+        </div>
+        <p class="card-desc">
+          {{ status.hasPassword
+            ? `使用邮箱 + 密码登录，上次修改：${formatDate(status.passwordChangedAt)}`
+            : '当前账号还没有密码（例如只用 Microsoft 登录），设置后即可用邮箱 + 密码登录。' }}
         </p>
-        <form class="form-grid" @submit.prevent="changePassword">
-          <label v-if="status.hasPassword">
-            <span>当前密码</span>
-            <input v-model="currentPassword" type="password" autocomplete="current-password">
-          </label>
-          <label>
-            <span>新密码（至少 10 位，含字母和数字）</span>
-            <input v-model="newPassword" type="password" autocomplete="new-password" required>
-          </label>
-          <label>
-            <span>确认新密码</span>
-            <input v-model="confirmPassword" type="password" autocomplete="new-password" required>
-          </label>
-          <button class="btn btn-primary" type="submit" :disabled="changingPassword">
-            {{ changingPassword ? '保存中…' : '保存密码' }}
-          </button>
-        </form>
-      </div>
 
-      <div class="card" style="margin-top: 16px;">
-        <h2>动态码（TOTP）</h2>
+        <form class="stack" @submit.prevent="changePassword">
+          <label v-if="status.hasPassword" class="field">
+            <span>当前密码</span>
+            <input v-model="currentPassword" class="input" type="password" autocomplete="current-password">
+          </label>
+          <label class="field">
+            <span>新密码</span>
+            <input v-model="newPassword" class="input" type="password" autocomplete="new-password" required>
+            <small>至少 10 位，同时包含字母和数字</small>
+          </label>
+          <label class="field">
+            <span>确认新密码</span>
+            <input v-model="confirmPassword" class="input" type="password" autocomplete="new-password" required>
+          </label>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit" :disabled="changingPassword">
+              {{ changingPassword ? '保存中…' : '保存密码' }}
+            </button>
+          </div>
+        </form>
+      </article>
+
+      <article class="card">
+        <div class="card-title">
+          <h2>动态码（TOTP）</h2>
+          <span class="badge" :class="status.totpEnabled ? 'badge-ok' : ''">
+            {{ status.totpEnabled ? '已开启' : '未开启' }}
+          </span>
+        </div>
 
         <template v-if="status.totpEnabled">
-          <p class="muted">
-            已开启。剩余恢复码 {{ status.recoveryCodesLeft }} 枚。
+          <p class="card-desc">
+            登录时需要密码 + 6 位动态码。剩余恢复码 {{ status.recoveryCodesLeft }} 枚。
           </p>
-          <form class="form-grid" @submit.prevent="disableTotp">
-            <label>
+          <form class="stack" @submit.prevent="disableTotp">
+            <label class="field">
               <span>动态码或恢复码</span>
-              <input v-model="disableCode" type="text" autocomplete="one-time-code" placeholder="6 位动态码或恢复码">
+              <input v-model="disableCode" class="input" type="text" autocomplete="one-time-code" placeholder="6 位动态码或恢复码">
             </label>
-            <label>
+            <label class="field">
               <span>或者输入当前密码</span>
-              <input v-model="disablePassword" type="password" autocomplete="current-password">
+              <input v-model="disablePassword" class="input" type="password" autocomplete="current-password">
             </label>
-            <button class="btn" type="submit" :disabled="busy">关闭动态码</button>
+            <div class="actions">
+              <button class="btn" type="submit" :disabled="busy">关闭动态码</button>
+            </div>
           </form>
         </template>
 
         <template v-else>
-          <p class="muted">
-            推荐开启。支持任意 TOTP 应用（Google Authenticator、1Password、Aegis 等），
-            开启后登录需要密码 + 6 位动态码。
+          <p class="card-desc">
+            支持任意 TOTP 应用（Google Authenticator、1Password、Aegis 等）。
+            开启后，登录需要密码 + 6 位动态码。
           </p>
 
-          <button v-if="!totpSecret" class="btn btn-primary" type="button" :disabled="busy" @click="startTotp">
-            {{ busy ? '生成中…' : '开始配置' }}
-          </button>
+          <div v-if="!totpSecret" class="actions">
+            <button class="btn btn-primary" type="button" :disabled="busy" @click="startTotp">
+              {{ busy ? '生成中…' : '开始配置' }}
+            </button>
+          </div>
 
-          <div v-if="totpSecret" style="margin-top: 14px;">
-            <p>1. 在验证器 App 里手动添加账号，密钥：</p>
-            <p>
-              <code class="mono" style="word-break: break-all;">{{ totpSecret }}</code>
-              <button class="btn btn-sm" type="button" style="margin-left: 8px;" @click="copy(totpSecret)">复制</button>
-            </p>
-            <p class="muted">
-              也可以直接打开：
-              <a :href="totpUrl">otpauth 链接</a>
-            </p>
-            <p>2. 输入 App 上显示的 6 位动态码完成开启：</p>
-            <form class="form-inline" @submit.prevent="enableTotp">
-              <input v-model="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位动态码" required>
-              <button class="btn btn-primary" type="submit" :disabled="busy">开启</button>
-            </form>
+          <div v-else class="totp-setup">
+            <ol class="steps">
+              <li>
+                <span>在验证器 App 里手动添加账号，密钥：</span>
+                <div class="secret-row">
+                  <code class="mono secret">{{ totpSecret }}</code>
+                  <button class="btn btn-sm" type="button" @click="copy(totpSecret)">复制</button>
+                </div>
+                <a class="otpauth" :href="totpUrl">或直接打开 otpauth 链接</a>
+              </li>
+              <li>
+                <span>输入 App 上显示的 6 位动态码：</span>
+                <div class="secret-row">
+                  <input
+                    v-model="totpCode"
+                    class="input"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    placeholder="6 位动态码"
+                  >
+                  <button class="btn btn-primary" type="button" :disabled="busy" @click="enableTotp">
+                    开启
+                  </button>
+                </div>
+              </li>
+            </ol>
           </div>
         </template>
-      </div>
+      </article>
 
-      <div v-if="recoveryCodes.length" class="card" style="margin-top: 16px;">
-        <h2>恢复码（只显示这一次）</h2>
-        <p class="muted">每枚只能使用一次。请离线保存，不要放在手机相册或聊天记录里。</p>
-        <ul class="recovery-list">
-          <li v-for="item in recoveryCodes" :key="item"><code class="mono">{{ item }}</code></li>
-        </ul>
-        <button class="btn btn-sm" type="button" @click="copy(recoveryCodes.join('\n'))">全部复制</button>
-      </div>
-    </template>
-
-    <p style="margin-top: 18px;">
-      <NuxtLink to="/">返回首页</NuxtLink>
-    </p>
+      <article v-if="recoveryCodes.length" class="card span-2 recovery-card">
+        <div class="card-title">
+          <h2>恢复码</h2>
+          <span class="badge badge-warn">只显示这一次</span>
+        </div>
+        <p class="card-desc">
+          每枚只能使用一次。请离线保存，不要放在手机相册或聊天记录里。
+        </p>
+        <div class="recovery-grid">
+          <code v-for="item in recoveryCodes" :key="item" class="mono recovery-code">{{ item }}</code>
+        </div>
+        <div class="actions">
+          <button class="btn btn-sm" type="button" @click="copy(recoveryCodes.join('\n'))">全部复制</button>
+        </div>
+      </article>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.form-grid {
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.account-grid > .card {
+  margin-bottom: 0;
+}
+
+.span-2 {
+  grid-column: 1 / -1;
+}
+
+.card-title {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  margin-top: 12px;
-  max-width: 420px;
+  margin-bottom: 8px;
 }
 
-.form-grid label {
+.card-title h2 {
+  margin-bottom: 0;
+}
+
+.card-desc {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
+.stack {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 14px;
+  gap: 14px;
 }
 
-.form-grid input,
-.form-inline input {
-  padding: 9px 11px;
-  border: 1px solid var(--border, #d0d5dd);
-  border-radius: 8px;
-  font-size: 15px;
+.field small {
+  color: var(--muted);
+  font-size: 12px;
 }
 
-.form-inline {
+.actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ok-banner {
+  color: #067647;
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-top: 12px;
+}
+
+.totp-setup {
+  border-top: 1px dashed var(--border);
+  padding-top: 14px;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.steps li > span {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.secret-row {
   display: flex;
   gap: 8px;
   align-items: center;
-  max-width: 420px;
+  flex-wrap: wrap;
 }
 
-.recovery-list {
+.secret {
+  flex: 1 1 220px;
+  padding: 8px 10px;
+  background: var(--bg, #f2f4f7);
+  border-radius: 8px;
+  word-break: break-all;
+  font-size: 13px;
+}
+
+.secret-row .input {
+  flex: 1 1 160px;
+}
+
+.otpauth {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.recovery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 6px;
-  padding-left: 18px;
+  gap: 8px;
+}
+
+.recovery-code {
+  padding: 8px 10px;
+  background: var(--bg, #f2f4f7);
+  border-radius: 8px;
+  text-align: center;
+  letter-spacing: 0.5px;
+}
+
+.recovery-card .actions {
+  margin-top: 14px;
 }
 </style>
