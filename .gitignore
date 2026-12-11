@@ -26,3 +26,6 @@ data/
 
 # Test output
 coverage
+
+# Playwright CLI page snapshots
+.playwright-cli/
