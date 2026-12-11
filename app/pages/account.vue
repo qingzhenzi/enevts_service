@@ -1,7 +1,8 @@
 <script setup lang="ts">
 useHead({ title: '账号安全 · Enevts' })
 
-const { loggedIn, user } = useUserSession()
+const session = useUserSession()
+const { loggedIn, user } = session
 
 interface SecurityStatus {
   hasPassword: boolean
@@ -29,6 +30,8 @@ const disableCode = ref('')
 const disablePassword = ref('')
 
 onMounted(async () => {
+  // 先拉一次会话，避免刚登录跳转过来时 useState 还是空的。
+  await session.fetch()
   if (!loggedIn.value) {
     await navigateTo('/login')
     return

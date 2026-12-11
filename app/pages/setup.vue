@@ -7,6 +7,7 @@ const password = ref('')
 const confirm = ref('')
 const setupToken = ref('')
 const pending = ref(false)
+const session = useUserSession()
 const error = ref('')
 const available = ref<boolean | null>(null)
 const tokenRequired = ref(false)
@@ -39,6 +40,8 @@ async function submit() {
         password: password.value,
       },
     })
+    // 先刷新客户端会话状态，否则 /account 的守卫会把刚登录的用户当成未登录。
+    await session.fetch()
     await navigateTo('/account')
   } catch (err) {
     error.value = apiErrorMessage(err, '初始化失败')

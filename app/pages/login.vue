@@ -2,7 +2,8 @@
 useHead({ title: '登录 · Enevts' })
 
 const route = useRoute()
-const { loggedIn, user, clear } = useUserSession()
+const session = useUserSession()
+const { loggedIn, user, clear } = session
 
 const errorMessages: Record<string, string> = {
   disabled: '账号已停用，请联系管理员',
@@ -57,6 +58,7 @@ async function submitPassword() {
       step.value = 'totp'
       return
     }
+    await session.fetch()
     await navigateTo('/admin')
   } catch (err) {
     error.value = apiErrorMessage(err, '登录失败')
@@ -78,6 +80,7 @@ async function submitTotp() {
       method: 'POST',
       body: { code: code.value.trim() },
     })
+    await session.fetch()
     await navigateTo('/admin')
   } catch (err) {
     error.value = apiErrorMessage(err, '动态码校验失败')
