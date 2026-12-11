@@ -37,6 +37,7 @@ docker compose -f compose.prod.yaml up -d --build
 
 ```bash
 HTTP_PORT=8080 HTTPS_PORT=8443 SITE_ADDRESS=localhost \
+FACE_DEVICE_URL=https://localhost:8443/face \
 SEETA_DIR=$HOME/.cache/enevts/seeta \
 docker compose -f compose.prod.yaml up -d --build
 curl -k https://localhost:8443/health

@@ -114,7 +114,8 @@ services:
       CLIENT_IP_HEADER: ""
       FACE_SERVICE_URL: http://face-service:3100
       # 终端走反代访问人脸服务，路径前缀在 Caddy 里剥掉。
-      FACE_DEVICE_URL: https://${SITE_ADDRESS:-localhost}/face
+      # 非 443 端口（本地验证）时用 FACE_DEVICE_URL 覆盖，例如 https://localhost:8443/face。
+      FACE_DEVICE_URL: ${FACE_DEVICE_URL:-https://${SITE_ADDRESS:-localhost}/face}
     volumes:
       - control-data:/app/data
       - control-logs:/app/logs
