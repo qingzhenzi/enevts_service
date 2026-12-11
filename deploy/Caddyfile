@@ -1,0 +1,15 @@
+# 生产入口反代：TLS + WebSocket + 人脸服务路径。
+# SITE_ADDRESS=example.com 时 Caddy 自动申请证书（80/443 需可达）；
+# SITE_ADDRESS=localhost 时使用 Caddy 本地 CA（自签，仅用于本机验证）。
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	# 终端直连人脸服务：https://<域名>/face/v1/*  → face-service:3100/v1/*
+	# 前缀在这里剥掉；X-Forwarded-For 会被 face-service 采信（FACE_TRUST_PROXY=true）。
+	handle_path /face/* {
+		reverse_proxy face-service:3100
+	}
+
+	# 控制面：页面、后台 API、设备 API，以及 /api/device/ws 的 WebSocket upgrade。
+	reverse_proxy control:3000
+}

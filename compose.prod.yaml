@@ -1,0 +1,157 @@
+# 生产编排：控制面 + 人脸服务 + 真实 SeetaFace6 引擎 + Caddy 反代。
+#
+# 启动前准备：
+#   1) .env                    控制面配置（NUXT_APP_SECRET、OAuth、ADMIN_EMAILS 等）
+#   2) data/face-control.env   pnpm face:keys 生成，给控制面
+#   3) data/face-service.env   pnpm face:keys 生成，给人脸服务（含 FACE_ENGINE_TOKEN）
+#   4) SeetaFace6 lib/models   例如 /opt/seeta/{lib,models}，用 SEETA_DIR 指定
+#
+# 启动（FACE_ENGINE_TOKEN 从 face-service.env 读入做引擎 token）：
+#   docker compose --env-file .env --env-file data/face-service.env \
+#     -f compose.prod.yaml up -d --build
+#
+# 本地验证（8080/8443、自签证书）：
+#   HTTP_PORT=8080 HTTPS_PORT=8443 SITE_ADDRESS=localhost \
+#   SEETA_DIR=$HOME/.cache/enevts/seeta \
+#   docker compose --env-file .env --env-file data/face-service.env \
+#     -f compose.prod.yaml up -d --build
+#   curl -k https://localhost:8443/health
+#
+# 注意：控制面是单实例架构（WebSocket、开锁去重、限流都在进程内），不要扩副本。
+name: enevts
+
+services:
+  engine:
+    build:
+      context: ./face-engine
+      dockerfile: Dockerfile
+    image: enevts-face-engine:0.2.0
+    restart: unless-stopped
+    environment:
+      # 写死 seeta：没有 mock 回退，库/模型缺失时直接启动失败。
+      FACE_ENGINE_PROVIDER: seeta
+      FACE_ENGINE_HOST: 0.0.0.0
+      FACE_ENGINE_PORT: "3200"
+      FACE_ENGINE_TOKEN: ${FACE_ENGINE_TOKEN:?FACE_ENGINE_TOKEN 未设置（应从 data/face-service.env 读入）}
+      FACE_ENGINE_SEETA_LIB_DIR: /opt/seeta/lib
+      FACE_ENGINE_SEETA_MODEL_DIR: /opt/seeta/models
+      FACE_ENGINE_SEETA_RUNTIME_DIR: /tmp/seeta-runtime
+      FACE_ENGINE_MODEL: seetaface6-resnet50-1024
+      FACE_ENGINE_MODEL_FAMILY: seetaface6
+      FACE_ENGINE_VERSION: "6.1.0"
+      FACE_ENGINE_WORKERS: ${FACE_ENGINE_WORKERS:-3}
+      FACE_ENGINE_QUEUE: ${FACE_ENGINE_QUEUE:-6}
+      FACE_ENGINE_TIMEOUT_MS: ${FACE_ENGINE_TIMEOUT_MS:-1500}
+      FACE_ENGINE_MAX_BODY_BYTES: "2097152"
+      LD_LIBRARY_PATH: /opt/seeta/lib
+    volumes:
+      - ${SEETA_DIR:-/opt/seeta}/lib:/opt/seeta/lib:ro
+      - ${SEETA_DIR:-/opt/seeta}/models:/opt/seeta/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:3200/healthz', timeout=2).read()
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+  face-service:
+    build:
+      context: .
+      dockerfile: face-service/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./data/face-service.env
+    environment:
+      FACE_HOST: 0.0.0.0
+      FACE_PORT: "3100"
+      FACE_DB_PATH: /data/face.db
+      FACE_ENGINE_URL: http://engine:3200
+      # 与引擎共用同一个 token；face-service.env 里该项可能是空，必须显式设置。
+      FACE_ENGINE_TOKEN: ${FACE_ENGINE_TOKEN:?FACE_ENGINE_TOKEN 未设置（应写入 .env 或 data/face-service.env）}
+      # 只有 Caddy 能访问该服务，采信 XFF 以保留终端真实 IP 的限流。
+      FACE_TRUST_PROXY: "true"
+    volumes:
+      - face-data:/data
+    depends_on:
+      engine:
+        condition: service_healthy
+    stop_grace_period: 10s
+
+  control:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      # 顺序：后者覆盖前者。.env 提供 NUXT_APP_SECRET/OAuth 等；
+      # face-control.env 提供人脸票据/回执密钥。
+      - ./.env
+      - ./data/face-control.env
+    environment:
+      DB_DIALECT: sqlite
+      DATABASE_URL: /app/data/control.db
+      DB_MIGRATIONS_DIR: /app/migrations
+      PORT: "3000"
+      HOST: 0.0.0.0
+      ACCESS_LOG_DIR: /app/logs
+      # 只信任本机与 Docker 网段（172.16/12）来的 XFF。
+      # 只信任本机与 compose 网络（下面固定为 10.89.0.0/16）来的 XFF。
+      TRUSTED_PROXIES: 127.0.0.1,::1,10.89.0.0/16
+      CLIENT_IP_HEADER: ""
+      FACE_SERVICE_URL: http://face-service:3100
+      # 终端走反代访问人脸服务，路径前缀在 Caddy 里剥掉。
+      FACE_DEVICE_URL: https://${SITE_ADDRESS:-localhost}/face
+    volumes:
+      - control-data:/app/data
+      - control-logs:/app/logs
+    depends_on:
+      face-service:
+        condition: service_healthy
+    stop_grace_period: 20s
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      control:
+        condition: service_started
+      face-service:
+        condition: service_started
+    stop_grace_period: 10s
+
+networks:
+  default:
+    ipam:
+      config:
+        # 固定网段，TRUSTED_PROXIES 才能精确到「只信任这个 compose 网络」。
+        - subnet: 10.89.0.0/16
+
+volumes:
+  control-data:
+  control-logs:
+  face-data:
+  caddy-data:
+  caddy-config:

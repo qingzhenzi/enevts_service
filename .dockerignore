@@ -1,0 +1,19 @@
+# 控制面镜像构建上下文不需要的东西（构建需要 app/server/shared/public/i18n/types/docs）。
+node_modules
+.nuxt
+.output
+.nitro
+.data
+.cache
+.git
+.gitignore
+data
+logs
+.playwright-cli
+tests
+face-engine
+terminal-sim
+*.log
+.env
+.env.*
+!.env.example

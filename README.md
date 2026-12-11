@@ -151,38 +151,19 @@ yarn dev
 bun run dev
 ```
 
-## Production
+## 生产部署（Docker Compose）
 
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
+控制面 + 人脸服务 + 真实 SeetaFace6 引擎 + Caddy 反代有一套完整编排，步骤、验证清单、备份和回滚见 [deploy/README.md](deploy/README.md)。
 
 ```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
+# 前置：.env、data/face-control.env、data/face-service.env、SeetaFace6 lib/models
+SITE_ADDRESS=events.example.com SEETA_DIR=/opt/seeta \
+  docker compose -f compose.prod.yaml up -d --build
 ```
 
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+- 只有 `proxy` 对外发布端口；`control`、`face-service`、`engine` 都在内部网络。
+- 引擎按 seeta 运行，`/healthz` 必须 `"mock": false`；库/模型缺失会直接启动失败，不回退 mock。
+- 控制面是单实例架构（WebSocket、开锁去重、限流都在进程内），不要扩副本。
+- 探活：`GET /health`（DB + 进程）。
+
+本地预览构建产物仍然是 `pnpm preview`。
