@@ -86,6 +86,8 @@ curl -k -i -N --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 - compose 网络固定为 `10.89.0.0/16`，`TRUSTED_PROXIES` 只信任该网段，避免伪造 XFF。
 - `face-service` 设置了 `FACE_TRUST_PROXY=true`（仅 Caddy 可达），保留终端真实 IP 的限流。
 - 引擎以 `read_only` + `cap_drop: ALL` + 只读卷运行；库/模型不进镜像。
+- 登录防爆破：第 3 次失败起图形验证码、第 5 次起指数锁定（上限 15 分钟）；动态码失败也计数。
+- 全 API 兜底限流 `API_RATE_LIMIT_PER_MIN`（默认 300 次/分钟/IP），设备与登录接口用自己的桶；反代层如需更硬的边缘限流，得用带 `caddy-ratelimit` 插件的自定义 Caddy 镜像。
 - **控制面只能单副本**：WebSocket、开锁去重、限流都在进程内存。不要 `replicas>1`，也不要在反代后做多实例负载均衡。
 
 ## 备份

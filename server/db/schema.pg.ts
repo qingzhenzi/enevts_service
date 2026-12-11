@@ -17,6 +17,11 @@ export const users = pgTable('users', {
   totpLastStep: integer('totp_last_step'),
   recoveryCodes: text('recovery_codes'),
   passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
+  // 连续失败计数 + 锁定时间：重启后仍然生效，慢速分布式试密也会被累计。
+  failedLoginCount: integer('failed_login_count').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  totpFailedCount: integer('totp_failed_count').notNull().default(0),
+  totpLockedUntil: timestamp('totp_locked_until', { withTimezone: true }),
   provider: text('provider').notNull().default('local'),
   externalId: text('external_id'),
   name: text('name'),

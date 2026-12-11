@@ -8,6 +8,13 @@ export default defineEventHandler(async (event) => {
   const currentPassword = String(body.currentPassword ?? '')
   const newPassword = String(body.newPassword ?? '')
 
+  // 改密是敏感操作：同一用户 5 次/10 分钟，正常操作完全够用。
+  enforceRateLimit(event, {
+    key: `auth:pwd:change:${user.dbId}`,
+    capacity: 5,
+    refillPerSec: 5 / 600,
+  })
+
   const issue = passwordIssue(newPassword)
   if (issue) throw createError({ statusCode: 400, message: issue })
 

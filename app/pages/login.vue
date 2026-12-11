@@ -20,6 +20,7 @@ const pending = ref(false)
 const error = ref('')
 const setupAvailable = ref(false)
 const setupTokenRequired = ref(false)
+const captcha = reactive({ required: false, id: '', svg: '', answer: '' })
 
 const errorMessage = computed(() => {
   if (error.value) return error.value
@@ -40,10 +41,33 @@ onMounted(async () => {
   }
 })
 
+async function refreshCaptcha() {
+  try {
+    const result = await $fetch<{ id: string, svg: string }>('/api/auth/captcha')
+    captcha.id = result.id
+    captcha.svg = result.svg
+    captcha.answer = ''
+  } catch {
+    error.value = '验证码加载失败，请重试'
+  }
+}
+
+function errorCode(err: unknown): { status: number, code: string } {
+  const e = err as any
+  return {
+    status: Number(e?.statusCode ?? e?.response?.status ?? 0),
+    code: String(e?.data?.code ?? ''),
+  }
+}
+
 async function submitPassword() {
   error.value = ''
   if (!email.value.trim() || !password.value) {
     error.value = '请输入邮箱和密码'
+    return
+  }
+  if (captcha.required && !captcha.answer.trim()) {
+    error.value = '请输入图形验证码'
     return
   }
 
@@ -51,7 +75,12 @@ async function submitPassword() {
   try {
     const result = await $fetch<{ totpRequired?: boolean }>('/api/auth/password/login', {
       method: 'POST',
-      body: { email: email.value.trim(), password: password.value },
+      body: {
+        email: email.value.trim(),
+        password: password.value,
+        captchaId: captcha.required ? captcha.id : undefined,
+        captchaAnswer: captcha.required ? captcha.answer.trim() : undefined,
+      },
     })
     password.value = ''
     if (result.totpRequired) {
@@ -61,7 +90,19 @@ async function submitPassword() {
     await session.fetch()
     await navigateTo('/admin')
   } catch (err) {
-    error.value = apiErrorMessage(err, '登录失败')
+    const { status, code } = errorCode(err)
+    if (status === 428 || code === 'captcha_required') {
+      captcha.required = true
+      await refreshCaptcha()
+      error.value = '失败次数较多，请输入图形验证码后重试'
+    } else if (status === 429) {
+      error.value = apiErrorMessage(err, '尝试过多，请稍后再试')
+    } else if (code === 'captcha_invalid') {
+      await refreshCaptcha()
+      error.value = '图形验证码不正确，请重试'
+    } else {
+      error.value = apiErrorMessage(err, '登录失败')
+    }
   } finally {
     pending.value = false
   }
@@ -123,6 +164,18 @@ async function logout() {
           <span>密码</span>
           <input v-model="password" type="password" autocomplete="current-password" required>
         </label>
+        <div v-if="captcha.required" class="captcha">
+          <img :src="captcha.svg" alt="图形验证码" @click="refreshCaptcha">
+          <input
+            v-model="captcha.answer"
+            type="text"
+            class="captcha-input"
+            placeholder="输入图中字符"
+            autocomplete="off"
+            required
+          >
+          <button class="btn btn-sm" type="button" @click="refreshCaptcha">换一张</button>
+        </div>
         <button class="btn btn-primary" type="submit" :disabled="pending">
           {{ pending ? '登录中…' : '登录' }}
         </button>
@@ -182,5 +235,25 @@ async function logout() {
   border: 1px solid var(--border, #d0d5dd);
   border-radius: 8px;
   font-size: 15px;
+}
+
+.captcha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.captcha img {
+  height: 44px;
+  border: 1px solid var(--border, #d0d5dd);
+  border-radius: 8px;
+  cursor: pointer;
+  background: #f2f4f7;
+}
+
+.captcha-input {
+  flex: 1 1 120px;
+  min-width: 100px;
 }
 </style>

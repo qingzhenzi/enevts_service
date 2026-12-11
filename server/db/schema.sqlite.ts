@@ -17,6 +17,11 @@ export const users = sqliteTable('users', {
   totpLastStep: integer('totp_last_step'),
   recoveryCodes: text('recovery_codes'),
   passwordChangedAt: integer('password_changed_at', { mode: 'timestamp' }),
+  // 连续失败计数 + 锁定时间：重启后仍然生效，慢速分布式试密也会被累计。
+  failedLoginCount: integer('failed_login_count').notNull().default(0),
+  lockedUntil: integer('locked_until', { mode: 'timestamp' }),
+  totpFailedCount: integer('totp_failed_count').notNull().default(0),
+  totpLockedUntil: integer('totp_locked_until', { mode: 'timestamp' }),
   provider: text('provider').notNull().default('local'),
   externalId: text('external_id'),
   name: text('name'),
