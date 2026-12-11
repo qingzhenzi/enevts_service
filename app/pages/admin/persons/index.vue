@@ -292,8 +292,8 @@ function statusClass(status: string) {
       <h2>新增人员</h2>
       <form class="form-grid" @submit.prevent="createPerson">
         <label class="field">
-          <span>uid（留空自动生成）</span>
-          <input v-model="form.uid" class="input" placeholder="留空由系统生成" />
+          <span>uid / 卡号（建议短，留空自动生成）</span>
+          <input v-model="form.uid" class="input" placeholder="例如 1001；留空由系统生成" />
         </label>
         <label class="field">
           <span>姓名 *</span>
@@ -331,7 +331,7 @@ function statusClass(status: string) {
 
       <p v-if="error" class="error">加载失败：{{ apiErrorMessage(error) }}</p>
 
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap person-table-wrap">
         <table class="table">
           <thead>
             <tr>
@@ -401,6 +401,60 @@ function statusClass(status: string) {
             </tr>
           </tbody>
         </table>
+      </div>
+
+
+      <div v-if="!error && (data?.items?.length)" class="mobile-cards person-cards">
+        <article v-for="person in data?.items ?? []" :key="person.id" class="mobile-card">
+          <div class="mobile-card-head">
+            <div class="mobile-card-title">
+              <span>{{ person.name }}</span>
+              <span class="badge" :class="statusClass(person.status)">{{ statusLabel(person.status) }}</span>
+              <span class="badge" :class="faceBadgeClass(person.face?.status)">{{ faceStatusLabel(person.face?.status) }}</span>
+            </div>
+            <span class="mono muted">{{ person.uid }}</span>
+          </div>
+          <div class="mobile-card-sub">
+            {{ person.code || '—' }} · {{ person.department || '未设置部门' }}
+          </div>
+
+          <template v-if="editingId === person.id">
+            <div class="mobile-card-form">
+              <input v-model="editForm.name" class="input" placeholder="姓名" />
+              <input v-model="editForm.department" class="input" placeholder="部门" />
+            </div>
+            <div class="mobile-card-actions">
+              <button class="btn btn-sm btn-primary" type="button" @click="saveEdit(person)">保存</button>
+              <button class="btn btn-sm" type="button" @click="cancelEdit">取消</button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="mobile-card-meta">创建 {{ formatDateTime(person.createdAt) }}</div>
+            <div class="mobile-card-actions">
+              <button class="btn btn-sm" type="button" @click="openFace(person)">人脸</button>
+              <NuxtLink class="btn btn-sm" :to="`/admin/persons/${person.id}`">打卡记录</NuxtLink>
+              <button class="btn btn-sm" type="button" @click="startEdit(person)">编辑</button>
+              <button
+                v-if="person.status !== 'archived'"
+                class="btn btn-sm"
+                :class="{ 'btn-danger': person.status === 'active' }"
+                type="button"
+                @click="toggleStatus(person)"
+              >
+                {{ person.status === 'active' ? '停用' : '启用' }}
+              </button>
+              <button
+                class="btn btn-sm"
+                :class="{ 'btn-danger': person.status !== 'archived' }"
+                type="button"
+                @click="toggleArchive(person)"
+              >
+                {{ person.status === 'archived' ? '恢复' : '归档' }}
+              </button>
+            </div>
+          </template>
+        </article>
       </div>
 
       <div v-if="!pending && !(data?.items?.length)" class="empty">

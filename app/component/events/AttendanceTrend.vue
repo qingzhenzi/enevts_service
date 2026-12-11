@@ -1,0 +1,88 @@
+<script setup lang="ts">
+const props = defineProps<{
+  trend: Array<{
+    date: string
+    persons: number
+    events: number
+    inCount: number
+    outCount: number
+  }>
+  loading?: boolean
+}>()
+
+const maxTotal = computed(() => Math.max(1, ...props.trend.map(day => day.inCount + day.outCount)))
+const totalPunches = computed(() => props.trend.reduce((sum, day) => sum + day.inCount + day.outCount, 0))
+const activeDays = computed(() => props.trend.filter(day => day.inCount + day.outCount > 0).length)
+
+function weekdayLabel(date: string) {
+  return ['日', '一', '二', '三', '四', '五', '六'][new Date(`${date}T00:00:00Z`).getUTCDay()] ?? ''
+}
+
+function isWeekend(date: string) {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay()
+  return day === 0 || day === 6
+}
+
+function dateLabel(date: string) {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
+}
+
+function barHeight(day: { inCount: number, outCount: number }) {
+  const total = day.inCount + day.outCount
+  return total > 0 ? `${(total / maxTotal.value) * 100}%` : '0%'
+}
+
+function segmentHeight(value: number, day: { inCount: number, outCount: number }) {
+  const total = day.inCount + day.outCount
+  return total > 0 ? `${(value / total) * 100}%` : '0%'
+}
+
+function tooltip(day: { date: string, persons: number, events: number, inCount: number, outCount: number }) {
+  const base = `${day.date} 周${weekdayLabel(day.date)}`
+  if (!day.events) return `${base}：没有打卡`
+  return `${base}：${day.persons} 人 · ${day.events} 次（进入 ${day.inCount} / 离开 ${day.outCount}）`
+}
+</script>
+
+<template>
+  <div class="trend" :class="{ 'is-loading': loading }">
+    <div v-if="trend.length" class="trend-plot">
+      <div
+        v-for="(day, index) in trend"
+        :key="day.date"
+        class="trend-col"
+        :class="{ 'is-weekend': isWeekend(day.date) }"
+        :title="tooltip(day)"
+      >
+        <div v-if="day.inCount + day.outCount" class="trend-bar" :style="{ height: barHeight(day) }">
+          <span
+            v-if="day.outCount"
+            class="trend-seg is-out"
+            :style="{ height: segmentHeight(day.outCount, day) }"
+          />
+          <span
+            v-if="day.inCount"
+            class="trend-seg is-in"
+            :style="{ height: segmentHeight(day.inCount, day) }"
+          />
+        </div>
+        <span v-else class="trend-empty-slot" />
+        <span class="trend-x">
+          {{ index % 5 === 0 || index === trend.length - 1 ? dateLabel(day.date) : '' }}
+        </span>
+      </div>
+    </div>
+
+    <div v-else class="empty trend-empty">
+      这个时间窗口内还没有打卡数据。
+    </div>
+
+    <div v-if="trend.length" class="trend-foot">
+      <span class="muted">{{ activeDays }} 天有记录 · 合计 {{ totalPunches }} 次</span>
+      <span class="trend-legend">
+        <span class="legend-item"><i class="dot is-in" /> 进入</span>
+        <span class="legend-item"><i class="dot is-out" /> 离开</span>
+      </span>
+    </div>
+  </div>
+</template>

@@ -1,0 +1,366 @@
+<script setup lang="ts">
+interface SheetSlot {
+  key: string
+  label: string
+  startTime: string
+  endTime: string
+  started: boolean
+}
+
+interface SheetSlotCell {
+  state: 'present' | 'absent' | 'future' | 'pending'
+  time: string | null
+  count: number
+}
+
+interface SheetRow {
+  person: {
+    id: number
+    uid: string
+    name: string
+    department: string | null
+  }
+  arrived: boolean
+  state: string
+  count: number
+  firstAtTime: string | null
+  lastAtTime: string | null
+  firstInTime: string | null
+  lastOutTime: string | null
+  slots: Record<string, SheetSlotCell>
+}
+
+interface SheetData {
+  date: string
+  weekday: number
+  generatedAt: string
+  slots: SheetSlot[]
+  summary: {
+    totalPersons: number
+    presentPersons: number
+    absentPersons: number
+    pendingPersons: number
+    inside: number
+    missingOut: number
+    perSlot: Record<string, { present: number, absent: number, future: number, pending: number }>
+  }
+  departments: string[]
+  rows: SheetRow[]
+  truncated: boolean
+}
+
+const props = defineProps<{
+  sheet: SheetData | null
+  date: string
+  department: string
+  workStart: string
+  today: string
+  loading?: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'update:date', value: string): void
+  (e: 'update:department', value: string): void
+  (e: 'update:work-start', value: string): void
+}>()
+
+type FilterMode = 'all' | 'absent' | 'pending' | 'incomplete'
+
+const query = ref('')
+const filterMode = ref<FilterMode>('all')
+
+const rows = computed(() => props.sheet?.rows ?? [])
+const slots = computed(() => props.sheet?.slots ?? [])
+
+const absentCount = computed(() => rows.value.filter(row => row.state === 'absent').length)
+const pendingCount = computed(() => rows.value.filter(row => row.state === 'pending').length)
+const incompleteCount = computed(() => rows.value.filter(row => {
+  return row.arrived && slots.value.some(slot => row.slots[slot.key]?.state === 'absent')
+}).length)
+
+const filteredRows = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  return rows.value.filter((row) => {
+    if (filterMode.value === 'absent' && row.state !== 'absent') return false
+    if (filterMode.value === 'pending' && row.state !== 'pending') return false
+    if (
+      filterMode.value === 'incomplete'
+      && (!row.arrived || !slots.value.some(slot => row.slots[slot.key]?.state === 'absent'))
+    ) {
+      return false
+    }
+    if (!keyword) return true
+    return [row.person.name, row.person.uid, row.person.department ?? '']
+      .some(value => value.toLowerCase().includes(keyword))
+  })
+})
+
+const slotStats = computed(() => props.sheet?.summary.perSlot ?? {})
+const canNext = computed(() => props.date < props.today)
+
+const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六']
+
+function weekdayLabel(date: string) {
+  return weekdayLabels[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? ''
+}
+
+function dateLabel(date: string) {
+  return `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`
+}
+
+function shiftDate(date: string, delta: number) {
+  return new Date(new Date(`${date}T00:00:00Z`).getTime() + delta * 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+}
+
+function goPrev() {
+  emit('update:date', shiftDate(props.date, -1))
+}
+
+function goNext() {
+  if (!canNext.value) return
+  emit('update:date', shiftDate(props.date, 1))
+}
+
+function goToday() {
+  emit('update:date', props.today)
+}
+
+function onDateChange(event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  if (!value) return
+  emit('update:date', value > props.today ? props.today : value)
+}
+
+function onDepartmentChange(event: Event) {
+  emit('update:department', (event.target as HTMLSelectElement).value)
+}
+
+function onWorkStartChange(event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  if (!value) return
+  emit('update:work-start', value)
+}
+
+function statusLabel(state: string) {
+  if (state === 'absent') return '未到'
+  if (state === 'pending') return '待打卡'
+  if (state === 'inside') return '在场'
+  if (state === 'missing-out') return '未签退'
+  if (state === 'left') return '已离开'
+  return '已到'
+}
+
+function statusClass(state: string) {
+  if (state === 'absent') return 'badge-danger'
+  if (state === 'pending') return 'badge-warn'
+  if (state === 'inside') return 'badge-ok'
+  if (state === 'missing-out') return 'badge-warn'
+  if (state === 'left') return 'badge-muted'
+  return 'badge-muted'
+}
+
+function slotText(cell?: SheetSlotCell) {
+  if (!cell) return '—'
+  if (cell.state === 'future') return '—'
+  if (cell.state === 'pending') return '待打卡'
+  if (cell.state === 'absent') return '未到'
+  return cell.time || '在'
+}
+
+function slotClass(cell?: SheetSlotCell) {
+  return cell ? `is-${cell.state}` : 'is-absent'
+}
+
+function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
+  if (!cell) return `${slot.label}：未到`
+  if (cell.state === 'future') return `${slot.label}：未开始`
+  if (cell.state === 'pending') return `${slot.label}：待打卡`
+  if (cell.state === 'absent') return `${slot.label}：未到`
+  return cell.time
+    ? `${slot.label}：${cell.time}（${cell.count} 次打卡）`
+    : `${slot.label}：在场（时段内无打卡）`
+}
+</script>
+
+<template>
+  <div class="sheet" :class="{ 'is-loading': loading }">
+    <div class="sheet-toolbar">
+      <div class="sheet-date-nav">
+        <button class="btn btn-sm" type="button" aria-label="前一天" @click="goPrev">‹</button>
+        <input
+          class="input sheet-date-input"
+          type="date"
+          :value="date"
+          :max="today"
+          aria-label="考勤日期"
+          @change="onDateChange"
+        />
+        <button class="btn btn-sm" type="button" aria-label="后一天" :disabled="!canNext" @click="goNext">›</button>
+        <button class="btn btn-sm" type="button" @click="goToday">今天</button>
+      </div>
+
+      <label class="field-inline sheet-workstart">
+        <span>上班时间</span>
+        <input class="input" type="time" :value="workStart" @change="onWorkStartChange" />
+      </label>
+
+      <label class="field-inline sheet-dept">
+        <span>部门</span>
+        <select class="select" :value="department" @change="onDepartmentChange">
+          <option value="">全部部门</option>
+          <option v-for="item in sheet?.departments ?? []" :key="item" :value="item">{{ item }}</option>
+        </select>
+      </label>
+
+      <input v-model="query" class="input sheet-search" placeholder="姓名 / uid / 部门" />
+
+      <div class="seg sheet-filter" role="group" aria-label="考勤筛选">
+        <button type="button" :class="{ active: filterMode === 'all' }" @click="filterMode = 'all'">全部</button>
+        <button type="button" :class="{ active: filterMode === 'absent' }" @click="filterMode = 'absent'">
+          未到 {{ absentCount }}
+        </button>
+        <button type="button" :class="{ active: filterMode === 'pending' }" @click="filterMode = 'pending'">
+          待打卡 {{ pendingCount }}
+        </button>
+        <button type="button" :class="{ active: filterMode === 'incomplete' }" @click="filterMode = 'incomplete'">
+          缺时段 {{ incompleteCount }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="sheet" class="sheet-summary">
+      <div class="sheet-stat">
+        <span>应到</span>
+        <strong>{{ sheet.summary.totalPersons }}</strong>
+      </div>
+      <div class="sheet-stat is-ok">
+        <span>已到</span>
+        <strong>{{ sheet.summary.presentPersons }}</strong>
+      </div>
+      <div class="sheet-stat is-danger">
+        <span>未到</span>
+        <strong>{{ sheet.summary.absentPersons }}</strong>
+      </div>
+      <div class="sheet-stat is-pending">
+        <span>待打卡</span>
+        <strong>{{ sheet.summary.pendingPersons }}</strong>
+      </div>
+      <div class="sheet-stat is-inside">
+        <span>在场</span>
+        <strong>{{ sheet.summary.inside }}</strong>
+      </div>
+      <div class="sheet-stat is-warn is-missing">
+        <span>未签退</span>
+        <strong>{{ sheet.summary.missingOut }}</strong>
+      </div>
+      <div v-for="slot in slots" :key="slot.key" class="sheet-stat is-slot">
+        <span>{{ slot.label }} <small>{{ slot.startTime }}–{{ slot.endTime }}</small></span>
+        <strong>{{ slotStats[slot.key]?.present ?? 0 }}</strong>
+        <small v-if="slotStats[slot.key]?.pending" class="sheet-stat-pending">
+          待打卡 {{ slotStats[slot.key]?.pending }}
+        </small>
+        <small v-else-if="slotStats[slot.key]?.absent" class="sheet-stat-absent">
+          未到 {{ slotStats[slot.key]?.absent }}
+        </small>
+        <small v-else-if="!slot.started">未开始</small>
+      </div>
+    </div>
+
+    <p v-if="sheet?.truncated" class="notice-inline">
+      人员或打卡数据超过单次统计上限，结果可能不完整。
+    </p>
+
+    <div v-if="filteredRows.length" class="table-wrap sheet-table-wrap">
+      <table class="table sheet-table">
+        <thead>
+          <tr>
+            <th>人员</th>
+            <th>部门</th>
+            <th v-for="slot in slots" :key="slot.key">
+              <span>{{ slot.label }}</span>
+              <small class="sheet-th-time">{{ slot.startTime }}–{{ slot.endTime }}</small>
+              <small v-if="slotStats[slot.key]?.absent" class="sheet-th-absent">
+                未到 {{ slotStats[slot.key]?.absent }}
+              </small>
+            </th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in filteredRows" :key="row.person.id" :class="{ 'is-absent': row.state === 'absent', 'is-pending': row.state === 'pending' }">
+            <td class="sheet-person">
+              <strong>{{ row.person.name }}</strong>
+              <span class="mono muted">{{ row.person.uid }}</span>
+              <small class="muted">{{ row.count }} 次</small>
+            </td>
+            <td class="muted">{{ row.person.department || '未分组' }}</td>
+            <td
+              v-for="slot in slots"
+              :key="slot.key"
+              class="sheet-slot-cell"
+              :title="slotTitle(slot, row.slots[slot.key])"
+            >
+              <span v-if="row.slots[slot.key]?.state === 'future'" class="sheet-future">—</span>
+              <span v-else-if="row.slots[slot.key]?.state === 'pending'" class="sheet-pending">待打卡</span>
+              <span v-else-if="row.slots[slot.key]?.state === 'absent'" class="sheet-absent">未到</span>
+              <span v-else class="sheet-present">
+                <i class="dot is-in" />{{ row.slots[slot.key]?.time || '在' }}
+              </span>
+            </td>
+            <td>
+              <span class="badge" :class="statusClass(row.state)">{{ statusLabel(row.state) }}</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-if="filteredRows.length" class="sheet-cards">
+      <article
+        v-for="row in filteredRows"
+        :key="row.person.id"
+        class="sheet-card"
+        :class="{ 'is-absent': row.state === 'absent', 'is-pending': row.state === 'pending' }"
+      >
+        <div class="sheet-card-head">
+          <div>
+            <div class="sheet-card-name">
+              <strong>{{ row.person.name }}</strong>
+              <span class="mono muted">{{ row.person.uid }}</span>
+            </div>
+            <div class="muted sheet-card-sub">
+              {{ row.person.department || '未分组' }} · {{ row.count }} 次
+            </div>
+          </div>
+          <span class="badge" :class="statusClass(row.state)">{{ statusLabel(row.state) }}</span>
+        </div>
+
+        <div class="sheet-card-slots">
+          <div
+            v-for="slot in slots"
+            :key="slot.key"
+            class="sheet-card-slot"
+            :class="slotClass(row.slots[slot.key])"
+          >
+            <span>{{ slot.label }}</span>
+            <strong>{{ slotText(row.slots[slot.key]) }}</strong>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div v-if="!filteredRows.length" class="empty">
+      <template v-if="loading && !sheet">加载中…</template>
+      <template v-else>
+        {{ filterMode === 'absent' ? '这个日期没有未到人员。' : filterMode === 'pending' ? '这个日期没有待打卡人员。' : filterMode === 'incomplete' ? '这个日期没有缺时段人员。' : '没有匹配的人员。' }}
+      </template>
+    </div>
+
+    <p v-if="sheet" class="sheet-foot muted">
+      {{ dateLabel(sheet.date) }} 周{{ weekdayLabel(sheet.date) }} ·
+      {{ sheet.summary.totalPersons }} 名在册人员 · 按打卡时间判断，跨时段在场按连续区间计算
+    </p>
+  </div>
+</template>

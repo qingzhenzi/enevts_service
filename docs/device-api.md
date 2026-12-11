@@ -177,7 +177,7 @@ X-Timestamp / X-Nonce / X-Signature ...
 | `/admin/devices` | 设备列表、创建（返回令牌+签名密钥）、重置凭据、停用、在线历史与操作记录 |
 | `/admin/persons` | 人员库新增、编辑、搜索、停用、归档；uid/编号自动生成 |
 | `/admin/persons/:id` | 单个人员的全部打卡记录、近 30 天分布和方向统计 |
-| `/admin/events` | 打卡记录按设备/人员/时间筛选 |
+| `/admin/events` | 出勤看板 + 考勤表：今日/昨日/本月概览、趋势图、人员×日期热力图、上午/中午/下午缺勤定位，以及按人员/设备/时间筛选的合并明细 |
 | `/admin/users` | 用户角色、封禁/解封 |
 | `/admin/settings` | 登录注册策略、设备与打卡默认值 |
 
@@ -204,7 +204,10 @@ X-Timestamp / X-Nonce / X-Signature ...
 | POST | `/api/admin/persons` | `{ name, uid?, department?, meta? }`；`uid` 留空自动生成 |
 | PATCH | `/api/admin/persons/:id` | 改人员；`uid` 不可修改；`status` 支持 `active/disabled/archived` |
 | GET | `/api/admin/persons/:id/summary?days=30` | 人员打卡分析：总量、方向、每日分布 |
-| GET | `/api/admin/events?deviceId=&personId=&personUid=&direction=&from=&to=&limit=&offset=` | 打卡记录；`direction` 可选 `in/out` |
+| GET | `/api/admin/events?deviceId=&personId=&personUid=&direction=&from=&to=&limit=&offset=` | 原始打卡记录；`direction` 可选 `in/out` |
+| GET | `/api/admin/events/insights?days=&deviceId=&personId=` | 出勤分析：今日/昨日/本月指标、逐日趋势、人员×日期矩阵（`days` 1–92） |
+| GET | `/api/admin/events/sessions?from=&to=&deviceId=&personId=&limit=&offset=` | 按「人员 + 东八区日期」合并的打卡明细；含原始打卡，时间范围上限 92 天 |
+| GET | `/api/admin/events/attendance-sheet?date=&department=&personId=&deviceId=&workStart=09:00` | 某天的考勤表：在册人员 × 上午/中午/下午，可筛选未到/待打卡/缺时段；上班时间前显示待打卡 |
 | GET | `/api/admin/settings` | 当前软件层设置 + tenant / 超管数量 |
 | PATCH | `/api/admin/settings` | 更新设置（域名白名单、自动建号、设备默认值） |
 

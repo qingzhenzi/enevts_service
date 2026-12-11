@@ -101,7 +101,7 @@ async function toggleStatus(target: any) {
 
       <p v-if="error" class="error">加载失败：{{ apiErrorMessage(error) }}</p>
 
-      <div v-else class="table-wrap">
+      <div v-else class="table-wrap user-table-wrap">
         <table class="table">
           <thead>
             <tr>
@@ -153,6 +153,58 @@ async function toggleStatus(target: any) {
             </tr>
           </tbody>
         </table>
+      </div>
+
+
+      <div v-if="!error && (data?.items?.length)" class="mobile-cards user-cards">
+        <article v-for="item in data?.items ?? []" :key="item.dbId" class="mobile-card">
+          <div class="mobile-card-head">
+            <div>
+              <div class="mobile-card-title">
+                <span>{{ item.name || item.username }}</span>
+                <span v-if="item.bootstrapAdmin" class="badge badge-warn">ADMIN_EMAILS</span>
+                <span class="badge" :class="item.status === 'active' ? 'badge-ok' : 'badge-danger'">
+                  {{ item.status === 'active' ? '正常' : '已封禁' }}
+                </span>
+              </div>
+              <div class="mobile-card-sub">{{ item.email || '—' }}</div>
+              <div class="mobile-card-sub mono">{{ item.username }}</div>
+            </div>
+          </div>
+
+          <div class="mobile-card-rows">
+            <div class="mobile-card-row">
+              <span class="muted">登录方式</span>
+              <span>{{ item.provider }}</span>
+            </div>
+            <div class="mobile-card-row">
+              <span class="muted">角色</span>
+              <span v-if="item.superadmin" class="badge badge-warn">超级管理员（系统保留）</span>
+              <span v-else-if="item.dbId === me?.dbId" class="badge badge-muted">{{ roleLabel(item.role) }}（本人）</span>
+              <select v-else class="select mobile-role-select" :value="item.role" @change="changeRole(item, $event)">
+                <option value="user">普通用户</option>
+                <option value="admin">管理员</option>
+              </select>
+            </div>
+            <div class="mobile-card-row">
+              <span class="muted">最近登录</span>
+              <span>{{ formatDateTime(item.lastLoginAt) }}</span>
+            </div>
+          </div>
+
+          <div class="mobile-card-actions">
+            <button
+              v-if="!item.superadmin && item.dbId !== me?.dbId"
+              class="btn btn-sm"
+              :class="{ 'btn-danger': item.status === 'active' }"
+              type="button"
+              @click="toggleStatus(item)"
+            >
+              {{ item.status === 'active' ? '封禁' : '解封' }}
+            </button>
+            <span v-else class="muted mobile-card-note">系统保留账号或当前登录账号，不能在此封禁。</span>
+          </div>
+        </article>
       </div>
 
       <div v-if="!pending && !(data?.items?.length)" class="empty">没有匹配的用户。</div>
