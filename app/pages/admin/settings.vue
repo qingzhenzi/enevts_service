@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
+
 definePageMeta({ layout: 'admin' })
 useHead({ title: '设置 · Enevts Admin' })
 
@@ -35,14 +37,9 @@ watch(data, (value) => {
 }, { immediate: true })
 
 const saving = ref(false)
-const saved = ref(false)
-const saveError = ref('')
 
 async function save() {
   saving.value = true
-  saved.value = false
-  saveError.value = ''
-
   try {
     const domains = form.domains
       .split(',')
@@ -60,10 +57,10 @@ async function save() {
       },
     })
 
-    saved.value = true
+    ElMessage.success('设置已保存')
     await refresh()
   } catch (err) {
-    saveError.value = apiErrorMessage(err, '保存失败')
+    ElMessage.error(apiErrorMessage(err, '保存失败'))
   } finally {
     saving.value = false
   }
@@ -80,116 +77,204 @@ async function save() {
       <span class="muted">仅管理员可见</span>
     </header>
 
-    <p v-if="error" class="error">加载失败：{{ apiErrorMessage(error) }}</p>
-    <p v-else-if="pending" class="muted">加载中…</p>
+    <el-alert
+      v-if="error"
+      type="error"
+      :closable="false"
+      show-icon
+      title="加载失败"
+      :description="apiErrorMessage(error)"
+      style="margin-bottom: 16px;"
+    />
+
+    <el-card v-else-if="pending" shadow="never">
+      <el-skeleton :rows="4" animated />
+    </el-card>
 
     <template v-else-if="data">
-      <div class="card">
-        <h2>登录与注册</h2>
-        <p class="muted" style="margin-bottom: 14px;">
-          当前 Microsoft tenant：<code class="mono">{{ data.tenant }}</code>；
-          超级管理员 {{ data.superAdminCount }} 个{{ data.superAdminFromEnv ? '（SUPER_ADMIN_EMAILS 已配置）' : '' }}
-        </p>
-
-        <form @submit.prevent="save">
-          <div class="form-grid">
-            <label class="field" style="grid-column: 1 / -1;">
-              <span>允许登录的邮箱域名（逗号分隔，留空表示不限制）</span>
-              <input v-model="form.domains" class="input" placeholder="example.com, subsidiary.example.com" />
-            </label>
-
-            <label class="checkbox">
-              <input v-model="form.autoProvision" type="checkbox" />
-              <span>首次登录时自动创建用户（关闭后仅已存在的用户能登录）</span>
-            </label>
+      <el-card shadow="never">
+        <template #header>
+          <div class="card-head">
+            <h2>登录与注册</h2>
+            <span class="muted">
+              Microsoft tenant <code class="mono">{{ data.tenant }}</code> · 超级管理员 {{ data.superAdminCount }} 个{{
+                data.superAdminFromEnv ? '（SUPER_ADMIN_EMAILS 已配置）' : ''
+              }}
+            </span>
           </div>
+        </template>
 
-          <h2 style="margin-top: 24px;">设备与打卡</h2>
-          <div class="form-grid">
-            <label class="field">
-              <span>新设备默认心跳间隔（秒）</span>
-              <input v-model.number="form.heartbeat" class="input" type="number" min="5" max="86400" />
-            </label>
-            <label class="field">
-              <span>occurredAt 允许超前（秒）</span>
-              <input v-model.number="form.maxFuture" class="input" type="number" min="0" max="86400" />
-            </label>
-            <label class="field">
-              <span>允许补录天数</span>
-              <input v-model.number="form.maxAge" class="input" type="number" min="1" max="3650" />
-            </label>
+        <el-form label-position="top" @submit.prevent="save">
+          <el-form-item label="允许登录的邮箱域名（逗号分隔，留空表示不限制）">
+            <el-input v-model="form.domains" placeholder="example.com, subsidiary.example.com" />
+          </el-form-item>
+
+          <el-form-item>
+            <el-switch
+              v-model="form.autoProvision"
+              active-text="首次登录时自动创建用户"
+              inactive-text="关闭后仅已存在的用户能登录"
+            />
+          </el-form-item>
+
+          <el-divider content-position="left">设备与打卡</el-divider>
+
+          <el-row :gutter="16">
+            <el-col :span="8">
+              <el-form-item label="新设备默认心跳间隔（秒）">
+                <el-input-number v-model="form.heartbeat" :min="5" :max="86400" controls-position="right" style="width: 100%;" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="occurredAt 允许超前（秒）">
+                <el-input-number v-model="form.maxFuture" :min="0" :max="86400" controls-position="right" style="width: 100%;" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="允许补录天数">
+                <el-input-number v-model="form.maxAge" :min="1" :max="3650" controls-position="right" style="width: 100%;" />
+              </el-form-item>
+            </el-col>
+          </el-row>
+
+          <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
+        </el-form>
+      </el-card>
+
+      <el-card shadow="never" style="margin-top: 16px;">
+        <template #header>
+          <div class="card-head">
+            <h2>人脸服务</h2>
+            <el-tag v-if="faceStatus?.enabled" :type="faceStatus.reachable ? 'success' : 'danger'" effect="light">
+              {{ faceStatus.reachable ? '可用' : '不可达' }}
+            </el-tag>
+            <el-tag v-else type="info" effect="light">未启用</el-tag>
           </div>
+        </template>
 
-          <p v-if="saveError" class="error">{{ saveError }}</p>
-          <p v-if="saved" class="muted" style="margin-top: 12px;">已保存。</p>
+        <el-alert
+          v-if="!faceStatus?.enabled"
+          type="info"
+          :closable="false"
+          show-icon
+          title="人脸服务未启用"
+          description="设置 FACE_ENABLED=true，并配置 FACE_SERVICE_URL、票据/回执密钥后重启控制面。"
+        />
 
-          <div style="margin-top: 16px;">
-            <button class="btn btn-primary" type="submit" :disabled="saving">
-              {{ saving ? '保存中…' : '保存设置' }}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      <div class="card">
-        <h2>人脸服务</h2>
-        <p v-if="!faceStatus?.enabled" class="muted">
-          人脸服务未启用。设置 <code class="mono">FACE_ENABLED=true</code> 并配置
-          <code class="mono">FACE_SERVICE_URL</code>、票据/回执密钥后重启控制面。
-        </p>
         <template v-else>
-          <div class="detail-meta" style="margin-bottom: 10px;">
-            <span>
-              状态：
-              <span class="badge" :class="faceStatus.reachable ? 'badge-ok' : 'badge-danger'">
-                {{ faceStatus.reachable ? '可用' : '不可达' }}
-              </span>
-            </span>
-            <span>
-              配置：
-              <span class="badge" :class="faceStatus.configured ? 'badge-ok' : 'badge-warn'">
+          <el-descriptions :column="2" size="small" border>
+            <el-descriptions-item label="配置">
+              <el-tag :type="faceStatus.configured ? 'success' : 'warning'" effect="light">
                 {{ faceStatus.configured ? '完整' : '不完整' }}
-              </span>
-            </span>
-            <span v-if="faceStatus.provider">分析引擎：<code class="mono">{{ faceStatus.provider }}</code></span>
-            <span v-if="faceStatus.version">版本 {{ faceStatus.version }}</span>
-            <span>
-              1:N：
-              <span class="badge" :class="faceStatus.identifyEnabled ? 'badge-warn' : 'badge-muted'">
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="分析引擎">{{ faceStatus.provider || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="版本">{{ faceStatus.version || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="1:N">
+              <el-tag :type="faceStatus.identifyEnabled ? 'warning' : 'info'" effect="light">
                 {{ faceStatus.identifyEnabled ? '已开启' : '关闭' }}
+              </el-tag>
+              <span v-if="faceStatus.identifyControlEnabled && !faceStatus.identifyServiceEnabled" class="muted" style="margin-left: 6px;">
+                控制面已开，人脸服务未开
               </span>
-              <span v-if="faceStatus.identifyControlEnabled && !faceStatus.identifyServiceEnabled" class="muted">
-                （控制面已开，人脸服务未开）
-              </span>
-            </span>
-            <span v-if="faceStatus.defaultGroup">默认分组 <code class="mono">{{ faceStatus.defaultGroup }}</code></span>
-            <span v-if="faceStatus.identifyGroups?.length" class="muted">
-              1:N 白名单 <code class="mono">{{ faceStatus.identifyGroups.join(', ') }}</code>
-            </span>
+            </el-descriptions-item>
+            <el-descriptions-item label="默认分组">{{ faceStatus.defaultGroup || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="1:N 白名单">{{ faceStatus.identifyGroups?.join(', ') || '—' }}</el-descriptions-item>
+          </el-descriptions>
+
+          <p v-if="faceStatus.serviceUrl" class="muted mono" style="font-size: 12px; margin-top: 10px;">
+            {{ faceStatus.serviceUrl }}
+          </p>
+          <el-alert
+            v-if="faceStatus.error"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="faceStatus.error"
+            style="margin-top: 10px;"
+          />
+
+          <div class="stat-grid">
+            <div class="stat">
+              <span>已启用</span>
+              <strong>{{ faceStatus.counts?.active ?? 0 }}</strong>
+            </div>
+            <div class="stat">
+              <span>待采集</span>
+              <strong>{{ faceStatus.counts?.pending ?? 0 }}</strong>
+            </div>
+            <div class="stat">
+              <span>删除中</span>
+              <strong>{{ faceStatus.counts?.delete_pending ?? 0 }}</strong>
+            </div>
+            <div class="stat">
+              <span>已删除</span>
+              <strong>{{ faceStatus.counts?.deleted ?? 0 }}</strong>
+            </div>
           </div>
-          <p v-if="faceStatus.serviceUrl" class="muted mono" style="font-size: 12px;">{{ faceStatus.serviceUrl }}</p>
-          <p v-if="faceStatus.error" class="error">{{ faceStatus.error }}</p>
-          <div class="history-summary" style="margin-top: 12px;">
-            <div class="stat"><span>已启用</span><strong>{{ faceStatus.counts?.active ?? 0 }}</strong></div>
-            <div class="stat"><span>待采集</span><strong>{{ faceStatus.counts?.pending ?? 0 }}</strong></div>
-            <div class="stat"><span>删除中</span><strong>{{ faceStatus.counts?.delete_pending ?? 0 }}</strong></div>
-            <div class="stat"><span>已删除</span><strong>{{ faceStatus.counts?.deleted ?? 0 }}</strong></div>
-          </div>
+
           <p class="muted" style="margin-top: 10px; font-size: 12px;">
             控制面只保存 subject 映射、同意和审计；图像与模板在独立人脸服务内加密存储。
             接入流程与密钥轮换见 <NuxtLink to="/docs/face">人脸服务文档</NuxtLink>。
           </p>
         </template>
-      </div>
+      </el-card>
 
-      <div class="card">
-        <h2>环境变量级设置</h2>
+      <el-card shadow="never" style="margin-top: 16px;">
+        <template #header>
+          <div class="card-head">
+            <h2>环境变量级设置</h2>
+          </div>
+        </template>
         <p class="muted">
           Microsoft tenant 与超级管理员由环境变量控制，改动需要重启服务：
           <code class="mono">NUXT_OAUTH_MICROSOFT_TENANT</code>、
           <code class="mono">SUPER_ADMIN_EMAILS</code>。
         </p>
-      </div>
+      </el-card>
     </template>
   </section>
 </template>
+
+<style scoped>
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
+.card-head .muted {
+  font-size: 12px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: var(--bg, #f7f8fa);
+  border-radius: 10px;
+}
+
+.stat span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat strong {
+  font-size: 20px;
+}
+</style>
