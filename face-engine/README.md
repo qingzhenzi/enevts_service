@@ -457,6 +457,20 @@ curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
 - 端口只绑定宿主机 `127.0.0.1:3200`；
 - Seeta 库/模型只读挂载与 `FACE_ENGINE_SEETA_*` 环境变量（默认注释，按需打开）。
 
+### 9.2.1 真实引擎专用编排（无 mock 回退）
+
+`compose.seeta.yaml` 给真实部署用：`FACE_ENGINE_PROVIDER` 写死为 `seeta`，不提供 mock 选项；库/模型缺失时引擎直接启动失败。
+
+```bash
+cd face-engine
+SEETA_DIR=/opt/seeta FACE_ENGINE_TOKEN='<至少16位随机串>' \
+  docker compose -f compose.seeta.yaml up -d --build
+curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
+# 期望："provider": "seeta"、"mock": false、"dim": 1024、ready: true
+```
+
+本机实测：资产缓存于 `~/.cache/enevts/seeta`（`lib/` 33M + `models/` 164M），`SEETA_DIR` 指过去即可；真实推理 `elapsedMs≈131`，`liveness.real=1.0`。上线检查直接看 `/healthz` 的 `mock` 字段，必须为 `false`。
+
 ### 9.3 本机 Docker 实测
 
 用同一套 `/tmp/seeta-py` 库/模型运行 `enevts-face-engine:0.2.0`：

@@ -1,0 +1,66 @@
+# 真实引擎（SeetaFace6）专用 compose：没有 mock 回退，库/模型缺失时引擎直接启动失败。
+#
+# 用法：
+#   SEETA_DIR=/path/to/seeta FACE_ENGINE_TOKEN='<至少16位随机串>' \
+#     docker compose -f compose.seeta.yaml up -d --build
+#   curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
+#   # 期望："provider":"seeta" 且 "mock":false
+#
+# SEETA_DIR 下需要 lib/ 与 models/ 两个子目录：
+#   lib/    libFaceAPI.so、libSeeta*600/610.so、libtennis*.so
+#   models/ face_detector.csta、face_recognizer.csta、fas_first.csta、
+#           fas_second.csta、face_landmarker_pts5.csta、quality_lbn.csta
+#
+# 本机资产缓存：~/.cache/enevts/seeta（lib 33M + models 164M）；
+# 服务器上通常放在 /opt/seeta，可用 SEETA_DIR 覆盖。
+services:
+  face-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: enevts-face-engine:0.2.0
+    restart: unless-stopped
+    environment:
+      # 显式 seeta：不提供 mock 选项，避免误配置成假识别。
+      FACE_ENGINE_PROVIDER: seeta
+      FACE_ENGINE_HOST: 0.0.0.0
+      FACE_ENGINE_PORT: "3200"
+      # 容器内监听 0.0.0.0，token 是强制项且至少 16 字符。
+      FACE_ENGINE_TOKEN: ${FACE_ENGINE_TOKEN:?FACE_ENGINE_TOKEN is required (>=16 chars)}
+      FACE_ENGINE_SEETA_LIB_DIR: /opt/seeta/lib
+      FACE_ENGINE_SEETA_MODEL_DIR: /opt/seeta/models
+      FACE_ENGINE_SEETA_RUNTIME_DIR: /tmp/seeta-runtime
+      FACE_ENGINE_MODEL: seetaface6-resnet50-1024
+      FACE_ENGINE_MODEL_FAMILY: seetaface6
+      FACE_ENGINE_VERSION: "6.1.0"
+      FACE_ENGINE_WORKERS: ${FACE_ENGINE_WORKERS:-3}
+      FACE_ENGINE_QUEUE: ${FACE_ENGINE_QUEUE:-6}
+      FACE_ENGINE_TIMEOUT_MS: ${FACE_ENGINE_TIMEOUT_MS:-1500}
+      FACE_ENGINE_MAX_BODY_BYTES: "2097152"
+      LD_LIBRARY_PATH: /opt/seeta/lib
+    volumes:
+      - ${SEETA_DIR:-/opt/seeta}/lib:/opt/seeta/lib:ro
+      - ${SEETA_DIR:-/opt/seeta}/models:/opt/seeta/models:ro
+    ports:
+      # 只映射宿主机 loopback；终端不应直连引擎。
+      - "127.0.0.1:3200:3200"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:3200/healthz', timeout=2).read()
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
