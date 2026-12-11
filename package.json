@@ -30,9 +30,11 @@
     "terminal:sim:check": "node --check terminal-sim/server.mjs && node --check terminal-sim/public/app.js"
   },
   "dependencies": {
+    "@element-plus/nuxt": "^1.2.1",
     "@nuxtjs/i18n": "^10.8.0",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
+    "element-plus": "^2.14.9",
     "marked": "^18.4.0",
     "nuxt": "^4.7.1",
     "nuxt-auth-utils": "0.6.2",

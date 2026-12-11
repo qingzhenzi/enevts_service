@@ -2307,3 +2307,16 @@ a:hover {
     display: none;
   }
 }
+
+/* ---------- Element Plus 主题桥接 ---------- */
+:root {
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #5b8def;
+  --el-color-primary-light-5: #8fb3f5;
+  --el-color-primary-light-7: #c3d6fa;
+  --el-color-primary-light-8: #d9e5fc;
+  --el-color-primary-light-9: #eef4ff;
+  --el-color-primary-dark-2: #1d4ed8;
+  --el-border-radius-base: 8px;
+  --el-font-family: inherit;
+}
