@@ -23,7 +23,8 @@ const { data, pending, error, refresh } = await useAsyncData(
 const total = computed(() => Number(data.value?.total ?? 0))
 
 function onPersonCommand(row: any, command: string) {
-  if (command === 'status') toggleStatus(row)
+  if (command === 'edit') startEdit(row)
+  else if (command === 'status') toggleStatus(row)
   else toggleArchive(row)
 }
 
@@ -409,7 +410,7 @@ async function deleteFace() {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="250" align="right" fixed="right">
+        <el-table-column label="操作" width="230" align="right">
           <template #default="{ row }">
             <template v-if="editingId === row.id">
               <el-button size="small" type="primary" @click="saveEdit(row)">保存</el-button>
@@ -417,22 +418,24 @@ async function deleteFace() {
             </template>
 
             <template v-else>
-              <el-button size="small" type="primary" plain @click="openFace(row)">人脸</el-button>
-              <el-button size="small" @click="navigateTo(`/admin/persons/${row.id}`)">记录</el-button>
-              <el-button size="small" link type="primary" @click="startEdit(row)">编辑</el-button>
-              <el-dropdown trigger="click" @command="command => onPersonCommand(row, command)">
-                <el-button size="small" link type="info">更多</el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item v-if="row.status !== 'archived'" command="status">
-                      {{ row.status === 'active' ? '停用' : '启用' }}
-                    </el-dropdown-item>
-                    <el-dropdown-item command="archive">
-                      {{ row.status === 'archived' ? '恢复' : '归档' }}
-                    </el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+              <div class="row-actions">
+                <el-button size="small" type="primary" plain @click="openFace(row)">人脸</el-button>
+                <el-button size="small" @click="navigateTo(`/admin/persons/${row.id}`)">记录</el-button>
+                <el-dropdown trigger="click" @command="command => onPersonCommand(row, command)">
+                  <el-button size="small" plain>更多</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="edit">编辑</el-dropdown-item>
+                      <el-dropdown-item v-if="row.status !== 'archived'" command="status">
+                        {{ row.status === 'active' ? '停用' : '启用' }}
+                      </el-dropdown-item>
+                      <el-dropdown-item command="archive" divided>
+                        {{ row.status === 'archived' ? '恢复' : '归档' }}
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
             </template>
           </template>
         </el-table-column>
@@ -622,6 +625,13 @@ async function deleteFace() {
   display: flex;
   justify-content: flex-end;
   margin-top: 14px;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
 }
 
 .face-actions {

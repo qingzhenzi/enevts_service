@@ -179,7 +179,7 @@ async function toggleStatus(target: any) {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="110" align="right" fixed="right">
+        <el-table-column label="操作" width="110" align="right">
           <template #default="{ row }">
             <el-button
               v-if="canToggle(row)"
