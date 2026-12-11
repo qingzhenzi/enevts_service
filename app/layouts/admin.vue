@@ -13,11 +13,11 @@ const nav = [
   { to: '/admin/events', label: '打卡记录' },
   { to: '/admin/users', label: '用户与角色' },
   { to: '/admin/settings', label: '设置' },
-  { to: '/account', label: '账号安全' },
   { to: '/docs', label: '文档' },
 ]
 
-// 移动端点完导航就收起，避免菜单挡住页面内容
+const activePath = computed(() => route.path)
+
 watch(() => route.fullPath, () => {
   mobileNavOpen.value = false
 })
@@ -26,6 +26,15 @@ async function logout() {
   await $fetch('/auth/logout', { method: 'POST' })
   await clear()
   await navigateTo('/login', { replace: true })
+}
+
+function onSelect(index: string) {
+  navigateTo(index)
+}
+
+function onCommand(command: string) {
+  if (command === 'account') navigateTo('/account')
+  if (command === 'logout') logout()
 }
 </script>
 
@@ -51,19 +60,34 @@ async function logout() {
       </div>
 
       <nav id="admin-nav" class="nav">
-        <NuxtLink v-for="item in nav" :key="item.to" :to="item.to">
-          {{ item.label }}
-        </NuxtLink>
+        <el-menu
+          :default-active="activePath"
+          class="admin-menu"
+          background-color="#101828"
+          text-color="#cbd5e1"
+          active-text-color="#ffffff"
+          @select="onSelect"
+        >
+          <el-menu-item v-for="item in nav" :key="item.to" :index="item.to">
+            {{ item.label }}
+          </el-menu-item>
+        </el-menu>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="who">
-          <strong>{{ user?.name || user?.username }}</strong>
-          <span>{{ user?.email }}</span>
-        </div>
-        <button class="btn btn-ghost btn-sm" type="button" @click="logout">
-          退出登录
-        </button>
+        <el-dropdown trigger="click" placement="top-start" @command="onCommand">
+          <div class="who">
+            <strong>{{ user?.name || user?.username }}</strong>
+            <span>{{ user?.email }}</span>
+          </div>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="account">账号安全</el-dropdown-item>
+              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button class="logout-btn" size="small" @click="logout">退出登录</el-button>
       </div>
     </aside>
 
@@ -72,3 +96,47 @@ async function logout() {
     </main>
   </div>
 </template>
+
+<style scoped>
+.admin-menu {
+  border-right: none;
+  background: transparent;
+}
+
+.admin-menu :deep(.el-menu-item) {
+  height: 40px;
+  line-height: 40px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  font-size: 14px;
+  padding-left: 14px !important;
+}
+
+.admin-menu :deep(.el-menu-item:hover) {
+  background: #1d2939;
+  color: #ffffff;
+}
+
+.admin-menu :deep(.el-menu-item.is-active) {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.who {
+  cursor: pointer;
+}
+
+.logout-btn {
+  width: 100%;
+  margin-top: 8px;
+  background: transparent;
+  color: #cbd5e1;
+  border-color: #344054;
+}
+
+.logout-btn:hover {
+  color: #ffffff;
+  border-color: #475467;
+  background: #1d2939;
+}
+</style>
