@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+# 真实模型/预编译库不入库（体积大、分发/许可单独管理）
+models/
+model/
+lib/
+*.csta
+*.so
+*.dll
+*.dylib

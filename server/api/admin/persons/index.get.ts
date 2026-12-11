@@ -23,8 +23,9 @@ export default defineEventHandler(async (event) => {
   const where = conditions.length ? and(...conditions) : undefined
 
   const rows = await db
-    .select()
+    .select({ person: tables.persons, face: tables.faceSubjects })
     .from(tables.persons)
+    .leftJoin(tables.faceSubjects, eq(tables.faceSubjects.personId, tables.persons.id))
     .where(where)
     .orderBy(asc(tables.persons.id))
     .limit(limit)
@@ -36,7 +37,10 @@ export default defineEventHandler(async (event) => {
     .where(where)
 
   return {
-    items: rows.map(toAdminPerson),
+    items: rows.map(row => ({
+      ...toAdminPerson(row.person),
+      face: toAdminFace(row.face),
+    })),
     total: Number(counted[0]?.count ?? 0),
     limit,
     offset,

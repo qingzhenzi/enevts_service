@@ -1,0 +1,17 @@
+{
+  "name": "enevts-face-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Enevts 独立人脸服务：只认 subject_id，不接触姓名/手机号/设备令牌",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.ts",
+    "start": "node src/server.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0"
+  }
+}

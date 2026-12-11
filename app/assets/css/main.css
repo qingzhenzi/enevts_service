@@ -864,3 +864,76 @@ a:hover {
   color: var(--muted);
   white-space: nowrap;
 }
+
+/* ---------- 人脸登记弹窗 ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(16, 24, 40, 0.55);
+}
+
+.modal {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(16, 24, 40, 0.25);
+  padding: 22px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.modal-head h2 {
+  font-size: 17px;
+  margin-bottom: 2px;
+}
+
+.face-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f9fafb;
+  font-size: 12px;
+}
+
+.face-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.consent-box {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #fedf89;
+  border-radius: 8px;
+  background: #fffcf5;
+}
+
+.consent-box h3 {
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.consent-box .muted {
+  font-size: 12px;
+  margin-bottom: 8px;
+}

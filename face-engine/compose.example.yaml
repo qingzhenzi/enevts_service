@@ -1,0 +1,59 @@
+# 单机 compose 示例：只把引擎映射到宿主机 loopback。
+# 用法：
+#   FACE_ENGINE_TOKEN='replace-with-long-random-token' docker compose -f compose.example.yaml up -d --build
+#
+# 注意：容器内必须监听 0.0.0.0，因此 token 是强制项；宿主机只映射 127.0.0.1。
+services:
+  face-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: enevts-face-engine:0.2.0
+    restart: unless-stopped
+    environment:
+      FACE_ENGINE_PROVIDER: ${FACE_ENGINE_PROVIDER:-mock}
+      FACE_ENGINE_HOST: 0.0.0.0
+      FACE_ENGINE_PORT: "3200"
+      FACE_ENGINE_TOKEN: ${FACE_ENGINE_TOKEN:?FACE_ENGINE_TOKEN is required}
+      FACE_ENGINE_WORKERS: ${FACE_ENGINE_WORKERS:-3}
+      FACE_ENGINE_QUEUE: ${FACE_ENGINE_QUEUE:-6}
+      FACE_ENGINE_TIMEOUT_MS: ${FACE_ENGINE_TIMEOUT_MS:-1500}
+      FACE_ENGINE_MAX_BODY_BYTES: "2097152"
+      # SeetaFace6 runtime 目录（只放 seetaface/model symlink，必须可写）。
+      FACE_ENGINE_SEETA_RUNTIME_DIR: /tmp/seeta-runtime
+      # SeetaFace6 模式示例（取消注释并挂载模型/库）：
+      # FACE_ENGINE_PROVIDER: seeta
+      # FACE_ENGINE_SEETA_LIB_DIR: /opt/seeta/lib
+      # FACE_ENGINE_SEETA_MODEL_DIR: /opt/seeta/models
+      # FACE_ENGINE_MODEL: seetaface6-resnet50-1024
+      # FACE_ENGINE_MODEL_FAMILY: seetaface6
+      # FACE_ENGINE_VERSION: 6.1.0
+      # LD_LIBRARY_PATH: /opt/seeta/lib
+    ports:
+      - "127.0.0.1:3200:3200"
+    # 可选：SeetaFace6 库/模型只读挂载（mock 模式不需要）。
+    # volumes:
+    #   - ./native/lib:/opt/seeta/lib:ro
+    #   - ./models/seetaface6:/opt/seeta/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - >-
+          import os,urllib.request;
+          urllib.request.urlopen(
+          'http://127.0.0.1:'+os.environ.get('FACE_ENGINE_PORT','3200')+'/healthz',
+          timeout=2).read()
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

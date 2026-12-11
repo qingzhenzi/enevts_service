@@ -257,3 +257,106 @@ SUPER_ADMIN_EMAILS=root@example.com
 
 重启服务并重新登录一次即可生效。也可以由运维直接在数据库里写
 `users.role='superadmin'`；一旦写入，系统内没有任何接口能改它。
+
+## 9. 人脸核验设备接口（可选）
+
+架构、密钥、合规和完整流程见 [face-service.md](face-service.md)。核心原则：**图像只走终端 → 人脸服务，不经过控制面**；控制面只发短期票据、验人脸服务签名回执。
+
+设备接口仍需令牌 + HMAC：
+
+| 方法 | 路径 | 请求体 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/device/face/enroll-ticket` | `{ personUid, code }` | 用管理员生成的一次性登记码换 enroll 票据 |
+| POST | `/api/device/face/enroll-result` | `{ receipt }` | 交回人脸服务签名的登记回执 |
+| POST | `/api/device/face/verify-challenge` | `{ personUid }` | 1:1 核验，换 verify 票据 |
+| POST | `/api/device/face/verify-result` | `{ receipt }` | 交回人脸服务签名的核验回执 |
+| POST | `/api/device/face/identify-challenge` | 无 body | 1:N 识别票据；需控制面 `FACE_IDENTIFY_ENABLED=true` |
+| POST | `/api/device/face/identify-result` | `{ receipt }` | 交回 1:N 识别回执 |
+
+换票据响应包含 `ticket`、`challengeId`、`faceServiceUrl`、`expiresAt`、`mode: "1:1"`（identify 为 `"1:N"` 并额外带 `groupId`）。终端拿 `ticket` 直接调：
+
+```
+POST {faceServiceUrl}/v1/enroll   或   /v1/verify   或   /v1/identify
+Authorization: Bearer <ticket>
+Content-Type: application/json
+
+{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."], "irImage": "data:image/jpeg;base64,..." }
+```
+
+`images` 为多帧 burst 数组；旧终端仍可只发单个 `image`（`off`/`optional` 下按单帧处理，`required` 需达到 `minFrames`）。帧策略不额外返回 JSON 字段，而是绑定在签名票据里，见 9.1。
+
+人脸服务只返回 `receipt`，终端把 `receipt` 原样交给控制面的 `*-result` 接口。**不要解码/修改 receipt，不要把分数当成本地判断依据。**
+
+### 9.1 多帧 burst/共识（可选）
+
+设备 `meta.frameMode` 控制多帧策略；旧设备不配置即 `off`，升级后不需要改固件也能继续单帧工作。
+
+| `frameMode` | 终端 | 服务端判定 |
+| --- | --- | --- |
+| `off` | 只接受单帧；兼容旧终端 | 多帧直接 400 `multi_frame_not_allowed`；不校验帧统计 |
+| `optional` | 可单帧，也可多帧 | 单帧放行；多帧必须 `consensus=true` |
+| `required` | 必须多帧 | 必须达到 `minFrames`、`minConsistent` 且 `consensus=true` |
+
+`off` 下不要发多帧：服务端会直接 400 `multi_frame_not_allowed`。终端要使用多帧加固时，应把设备切到 `optional` 或 `required`。
+
+- `minFrames`：最少总帧数，控制面 `FACE_BURST_MIN_FRAMES` 默认 6（2-12）。
+- `minConsistent`：最少一致帧数，控制面 `FACE_BURST_MIN_CONSISTENT` 默认 4，不得大于 `minFrames`。
+- 两个阈值会随 `frameMode` 一起签进票据；终端不需要解析票据，支持多帧时按约定帧数采集即可。`required` 帧数不足时人脸服务返回 `400 insufficient_frames`，票据未被消费，**同一张票补足帧后可以重试**。
+
+设备配置示例（`meta` 是整体覆盖，保留原有字段）：
+
+```http
+PATCH /api/admin/devices/:id
+{ "meta": { "faceGroup": "floor-3", "securityLevel": "L1", "irMode": "off", "frameMode": "optional" } }
+```
+
+请求：
+
+```json
+{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."], "irImage": "data:image/jpeg;base64,..." }
+```
+
+- `/v1/enroll`、`/v1/verify`、`/v1/identify` 都接受 `images`；旧字段 `image` 继续可用（`off`/`optional` 单帧放行，`required` 需 `images` 达到 `minFrames`）。两者同时出现时只按 `images` 处理。
+- 单帧默认上限 2 MB；`images` 为空 400 `missing_image`，不是数组 400 `invalid_images`，超过单请求上限 400 `too_many_frames`，某帧非法 400 `invalid_image`（这些 400 都不消费票据，可重采重试）。
+- `irImage` 仍只有一张；多帧只针对 RGB，face-service 只用第一帧调用 IR provider。
+
+回执 claim 会带 `frameCount`、`consistentFrames`、`consensus`，但回执对终端是不透明 JWS：**不要解析，更不要改写**。控制面按设备**当前** `frameMode` 校验：
+
+| 设备模式 | 回执要求 | 不满足 |
+| --- | --- | --- |
+| `off` | 忽略帧字段 | - |
+| `optional` | `frameCount<=1`，或 `consensus=true` | 403 `frame_consensus_required` |
+| `required` | `frameCount>=minFrames` 且 `consistentFrames>=minConsistent` 且 `consensus=true` | 403 `frame_consensus_required` |
+
+旧回执没有帧字段，按 `0/0/false` 解释，因此只能在 `off`/单帧 `optional` 下通过；`required` 会拒绝。控制面拒绝时不会消费挑战，但人脸服务的一次性票据已经用掉，实际做法是**重新换票、重新采集**，不要反复提交同一张回执。
+
+兼容与 fallback：
+
+| 终端能力 | `off` | `optional` | `required` |
+| --- | --- | --- | --- |
+| 旧终端只发单帧 | 通过 | 通过（单帧） | 400 `insufficient_frames` |
+| 支持多帧、发送达到 `minFrames` 的帧 | 通过 | 通过 | 需一致帧达标，否则 403 |
+| 支持多帧但帧间不一致 | 400 `multi_frame_not_allowed` | 403 `frame_consensus_required` | 403 `frame_consensus_required` |
+
+1:1 与 1:N 的差异：
+
+- 1:1 先用卡/工号/PIN 定位人员，多帧都与同一 `subject` 模板比对；不一致时直接 `no_match`，走卡/PIN/人工兜底。
+- 1:N 没有人员锚点，帧间候选不稳定会直接 `no_match`；阈值也更高（默认 0.55 vs 0.42）。1:N 多帧失败时**退回 1:1**（重新取卡/PIN 定位），不要在同一 1:N 票据上反复补帧。
+- L2 设备无论 `frameMode` 如何都关闭 1:N，只能卡/PIN + 1:1；多帧不能替代 IR。
+
+推荐默认值：`frameMode=optional` 用于支持多帧的新终端；旧终端/未配置保持 `off`；高安全点位用 `required`（必须确认终端能稳定采到帧，否则会直接 400）。注意：`optional` 允许终端只发单帧，因此它是兼容策略，不是安全边界；对不配合的终端等于 off。多帧只是增加单帧注入成本，不等于活体，也不能替代 IR/L2。
+
+多帧错误码见 [face-service.md](face-service.md) 第 6、7 节。
+
+### 9.2 后台管理接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/persons/:id/face` | 人脸状态、同意、最近审计 |
+| POST | `/api/admin/persons/:id/face/enroll-code` | 记录单独同意并生成一次性登记码；`{ consent: true, consentVersion, consentNote?, retentionDays?, groupId? }` |
+| DELETE | `/api/admin/persons/:id/face` | 删除模板：控制面签发 admin_delete，人脸服务删后签回执 |
+| GET | `/api/admin/face/status` | 人脸服务配置/可达性/模板数量（管理员） |
+
+1:N 分组由设备 `meta.faceGroup` 决定（`PATCH /api/admin/devices/:id { "meta": { "faceGroup": "floor-3" } }`），没配置时用控制面 `FACE_DEFAULT_GROUP`；登记时也要写同一个 group。1:N 默认关闭，开启前只建议用在小的分组库。
+
+人脸相关错误码见 [face-service.md](face-service.md) 第 6 节。`verified=false` 用 `200` 返回，终端走卡/PIN/人工兜底；`challenge_used`、`challenge_expired`、`consent_expired` 不应盲目重试。

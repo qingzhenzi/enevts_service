@@ -9,6 +9,11 @@ const { data, pending, error, refresh } = await useAsyncData(
   () => requestFetch<any>('/api/admin/settings'),
 )
 
+const { data: faceStatus } = await useAsyncData(
+  'admin-face-status',
+  () => requestFetch<any>('/api/admin/face/status'),
+)
+
 const form = reactive({
   domains: '',
   autoProvision: true,
@@ -124,6 +129,57 @@ async function save() {
             </button>
           </div>
         </form>
+      </div>
+
+      <div class="card">
+        <h2>人脸服务</h2>
+        <p v-if="!faceStatus?.enabled" class="muted">
+          人脸服务未启用。设置 <code class="mono">FACE_ENABLED=true</code> 并配置
+          <code class="mono">FACE_SERVICE_URL</code>、票据/回执密钥后重启控制面。
+        </p>
+        <template v-else>
+          <div class="detail-meta" style="margin-bottom: 10px;">
+            <span>
+              状态：
+              <span class="badge" :class="faceStatus.reachable ? 'badge-ok' : 'badge-danger'">
+                {{ faceStatus.reachable ? '可用' : '不可达' }}
+              </span>
+            </span>
+            <span>
+              配置：
+              <span class="badge" :class="faceStatus.configured ? 'badge-ok' : 'badge-warn'">
+                {{ faceStatus.configured ? '完整' : '不完整' }}
+              </span>
+            </span>
+            <span v-if="faceStatus.provider">分析引擎：<code class="mono">{{ faceStatus.provider }}</code></span>
+            <span v-if="faceStatus.version">版本 {{ faceStatus.version }}</span>
+            <span>
+              1:N：
+              <span class="badge" :class="faceStatus.identifyEnabled ? 'badge-warn' : 'badge-muted'">
+                {{ faceStatus.identifyEnabled ? '已开启' : '关闭' }}
+              </span>
+              <span v-if="faceStatus.identifyControlEnabled && !faceStatus.identifyServiceEnabled" class="muted">
+                （控制面已开，人脸服务未开）
+              </span>
+            </span>
+            <span v-if="faceStatus.defaultGroup">默认分组 <code class="mono">{{ faceStatus.defaultGroup }}</code></span>
+            <span v-if="faceStatus.identifyGroups?.length" class="muted">
+              1:N 白名单 <code class="mono">{{ faceStatus.identifyGroups.join(', ') }}</code>
+            </span>
+          </div>
+          <p v-if="faceStatus.serviceUrl" class="muted mono" style="font-size: 12px;">{{ faceStatus.serviceUrl }}</p>
+          <p v-if="faceStatus.error" class="error">{{ faceStatus.error }}</p>
+          <div class="history-summary" style="margin-top: 12px;">
+            <div class="stat"><span>已启用</span><strong>{{ faceStatus.counts?.active ?? 0 }}</strong></div>
+            <div class="stat"><span>待采集</span><strong>{{ faceStatus.counts?.pending ?? 0 }}</strong></div>
+            <div class="stat"><span>删除中</span><strong>{{ faceStatus.counts?.delete_pending ?? 0 }}</strong></div>
+            <div class="stat"><span>已删除</span><strong>{{ faceStatus.counts?.deleted ?? 0 }}</strong></div>
+          </div>
+          <p class="muted" style="margin-top: 10px; font-size: 12px;">
+            控制面只保存 subject 映射、同意和审计；图像与模板在独立人脸服务内加密存储。
+            接入流程与密钥轮换见 <NuxtLink to="/docs/face">人脸服务文档</NuxtLink>。
+          </p>
+        </template>
       </div>
 
       <div class="card">

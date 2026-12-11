@@ -18,7 +18,14 @@
     "test:unit": "vitest run tests/unit",
     "test:e2e": "vitest run tests/e2e",
     "device:sim": "node scripts/device-sim.mjs",
-    "demo:seed": "node scripts/seed-demo.mjs"
+    "demo:seed": "node scripts/seed-demo.mjs",
+    "face:dev": "node --watch face-service/src/server.ts",
+    "face:start": "node face-service/src/server.ts",
+    "face:keys": "node scripts/face-keys.mjs",
+    "face:test": "vitest run tests/unit/face-*.test.ts tests/e2e/face-service.test.ts tests/e2e/face-flow.test.ts tests/e2e/real-engine.test.ts",
+    "face:engine": "python3 face-engine/main.py",
+    "face:engine:check": "python3 face-engine/main.py --check",
+    "face:engine:test": "python3 -m unittest discover -s face-engine/tests -v"
   },
   "dependencies": {
     "@nuxtjs/i18n": "^10.8.0",

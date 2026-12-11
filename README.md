@@ -1,13 +1,116 @@
-# Nuxt Minimal Starter
+# Enevts 设备事件与人脸核验服务
 
 > 文档：
 > - 设备接入完整指南：[docs/device-integration.md](docs/device-integration.md)
 > - API 参考：[docs/device-api.md](docs/device-api.md)
+> - 人脸服务分离：[docs/face-service.md](docs/face-service.md)
+> - 独立人脸服务器完整设计：[docs/face-platform-design.md](docs/face-platform-design.md)
+> - 门禁联动与可视化编排设计：[docs/automation-linkage-design.md](docs/automation-linkage-design.md)
+> - L2（RGB+IR 双目）设计：[docs/face-l2-design.md](docs/face-l2-design.md)
+> - 多帧 burst/共识：[docs/face-service.md](docs/face-service.md) 第 4.7 节
 >
 > 本地演示：`pnpm demo:seed` 写入演示设备和 3 天历史，然后按 `data/demo-device.env` 运行 `pnpm device:sim`。
 > 测试：`pnpm test:unit`（纯逻辑）、`pnpm test:e2e`（真实 HTTP）、`pnpm test`（全部）。
 > 启动后访问 `/docs` 查看网页版文档。
 > 环境变量示例见 `.env.example`。
+
+## 人脸服务
+
+控制面（本 Nuxt 应用）负责人脸同意、subject 映射和审计；独立的 `face-service/` 负责活体、特征提取、1:1 比对和加密模板。**图像不经过控制面。**
+
+```bash
+pnpm face:keys
+# → data/face-control.env（只给控制面）、data/face-service.env（只给人脸服务）、
+#   data/face-keys.env（完整参考，不要整份同时注入两个服务）
+
+# 终端 0：真实引擎 face-engine（SeetaFace6）
+cd face-engine
+FACE_ENGINE_PROVIDER=seeta \
+FACE_ENGINE_SEETA_LIB_DIR=/path/to/seeta/lib \
+FACE_ENGINE_SEETA_MODEL_DIR=/path/to/seeta/model \
+python3 main.py
+# 或用 docker compose -f compose.example.yaml up -d
+
+# 终端 1：人脸服务
+cd ..
+set -a; . data/face-service.env; set +a
+pnpm face:start
+
+# 终端 2：控制面（把 data/face-control.env 的内容合并进 .env 后重启）
+pnpm dev
+```
+
+没有真实库/模型时只能显式 `FACE_PROVIDER=mock` 做协议联调，**不代表能识别人脸**。
+
+默认 `FACE_PROVIDER=http`，接独立 `face-engine`（真实 SeetaFace6 ResNet50-1024）；`mock` 只用于单测/协议联调，生产禁止。默认是 1:1；纯刷脸场景可开启分组 1:N（`FACE_IDENTIFY_ENABLED=true`，设备 `meta.faceGroup` 指定分组，默认关闭）。详见 [docs/face-service.md](docs/face-service.md) 和 [face-engine/README.md](face-engine/README.md)。
+
+## L2 与 IR 状态（2026-12-09）
+
+设备 `meta.securityLevel=L2` 时：卡/PIN 必选、只做 1:1、关闭 1:N；是否做 IR 活体由 `meta.irMode` 单独决定（`off / optional / required`）：
+
+| 配置 | 含义 | 能否宣称 IR 防伪 |
+| --- | --- | --- |
+| `L2 + irMode=off` | L2-Basic：卡/PIN + 1:1 + RGB 活体，1:N 关闭 | ❌ 不能，只是加固的 RGB 方案 |
+| `L2 + irMode=optional` | 有 IR 就做；provider 不可用/无图时回执 `irSkipped=true` 并按 RGB 结果 | ⚠️ 过渡期可用，审计会记录“未用 IR” |
+| `L2 + irMode=required` | 必须 IR 活体通过；缺图 400、无 provider 503，不降级 | ✅ L2-IR，但仍需真实攻击集验收 |
+
+**已实现（L2-A 协议部分）**：票据/回执带 `level/irMode/irLiveness/irSkipped`；face-service 的 `off/optional/required` 与 400/503 fail-closed；独立 IR provider（`FACE_IR_LIVENESS_URL`，`POST /v1/ir-liveness`）；控制面 L2 强校验（回执等级不一致 403、required 未通过 403）并关闭 L2 的 1:N；terminal-sim 支持 RGB+IR 采集和 `SIM_SECURITY_LEVEL/SIM_IR_MODE`。
+
+**尚未实现**：真实 IR 活体 SDK/摄像头模组与现场标定、mTLS/设备证书生命周期、室外攻击集与试点验收、ARM 交叉编译。没有真实 IR provider 时只能联调协议，**不能用 mock 验收 L2-IR**。
+
+卡方案按 CPU/DESFire 路线评估：室外优先非接触 DESFire EV3 + SAM；接触式 ISO7816 CPU 卡便宜，但插槽怕水/灰尘/触点磨损，不建议作为室外主方案。细节见 [docs/face-l2-design.md](docs/face-l2-design.md) 第 1.2–1.3 节；IR 请求/错误码和 `/v1/analyze` 的 L2 策略见 [docs/face-service.md](docs/face-service.md) 第 4.6、7、13 节。
+
+## 多帧 burst/共识（可选）
+
+设备 `meta.frameMode` 控制多帧策略，默认建议 `optional`；旧设备不配置即 `off`，升级后继续单帧工作：
+
+| `frameMode` | 含义 | 建议 |
+| --- | --- | --- |
+| `off` | 单帧，兼容旧终端 | 存量设备保持 |
+| `optional` | 能多帧就多帧；单帧也放行 | 新终端默认建议 |
+| `required` | 必须达到 `minFrames/minConsistent` 且共识通过 | 高安全点位，先实测采集帧率 |
+
+- 终端把连续多帧放进 `images[]` 发给人脸服务；旧字段 `image` 单帧在 `off`/`optional` 下仍兼容。`off` 发多帧会 400 `multi_frame_not_allowed`；`optional` 允许只发单帧，所以它是兼容策略，不是安全边界。
+- `minFrames` 默认 6、`minConsistent` 默认 4，由控制面 `FACE_BURST_MIN_FRAMES/FACE_BURST_MIN_CONSISTENT` 配置并签进票据。
+- 回执带 `frameCount/consistentFrames/consensus`，控制面按设备当前模式复核；不满足返回 `403 frame_consensus_required`。
+- `required` 帧数不足时人脸服务返回 `400 insufficient_frames`，票据未消费，可同票补帧；旧终端只发单帧不能用 `required`。
+- 1:1 多帧与同一模板比对，失败走卡/PIN/人工；1:N 多帧要求首位候选稳定，失败退回 1:1；L2 仍关闭 1:N。
+- 多帧只是增加单帧注入成本，**不等于活体，也不能替代 IR/L2**；`optional` / `required` 与 `irMode` 独立配置。高安全点位用 `required`，并先确认终端能稳定采到帧。
+
+协议、判定细节和错误码见 [docs/face-service.md](docs/face-service.md) 第 4.7、5、7 节；终端接入见 [docs/device-integration.md](docs/device-integration.md) 第 17.1 节。
+
+## 假打卡机（3 门试点）
+
+`terminal-sim/` 是一个零依赖的浏览器终端模拟器：本地 Node 进程持设备 token/secret，页面选摄像头或 scrcpy 窗口，完成“取票 → 图像直传 face-service → 回执交回控制面”，显示通过/拒绝。
+
+```bash
+# 每台模拟器一套设备凭据，对应控制面里的一个设备
+SIM_PORT=3210 SIM_LABEL='室内大厅门' \
+CONTROL_PLANE_URL='http://127.0.0.1:3001' \
+DEVICE_TOKEN='evt_...' DEVICE_HMAC_SECRET='evt_hmac_...' \
+PERSON_UID='E1001' SIM_MODE='both' \
+pnpm terminal:sim
+```
+
+打开 `http://127.0.0.1:3210`。
+
+![假打卡机页面](docs/images/terminal-sim.png)
+
+3 个门建议：
+
+| 门 | 端口 | 模式 |
+| --- | --- | --- |
+| 室内大厅 | 3210 | `both`（1:N + 1:1 兜底） |
+| 室外门 | 3211 | `verify`（1:1 + 卡/PIN） |
+| 第 3 个门 | 3212 | `verify` 或卡/PIN |
+
+摄像头来源：本机 webcam、Android USB webcam、scrcpy 窗口“屏幕捕获”、或 v4l2loopback 虚拟摄像头。scrcpy 摄像头示例：
+
+```bash
+scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-playback
+```
+
+然后在页面里选 `/dev/video2`。详见 [terminal-sim/README.md](terminal-sim/README.md)。
 
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.

@@ -6,4 +6,6 @@ interface DevicePrincipal {
   tokenId: number
   heartbeatIntervalSec: number
   lastSeenAt: Date | null
+  /** 设备级配置，faceGroup 决定 1:N 检索分组 */
+  meta?: Record<string, unknown> | null
 }

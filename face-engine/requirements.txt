@@ -1,0 +1,5 @@
+# SeetaFace6 适配层需要；mock 模式不导入这两个包。
+# 本机已验证：numpy 2.5.5 / opencv-python-headless 5.1.0.95（Python 3.14）。
+# Docker python:3.12-slim 实测也解析到 numpy 2.5.5 + opencv 5.1.0.95。
+numpy>=2.2,<3
+opencv-python-headless>=5.1,<6
