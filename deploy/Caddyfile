@@ -1,15 +1,92 @@
-# 生产入口反代：TLS + WebSocket + 人脸服务路径。
+# 生产入口反代：TLS + WebSocket + 人脸服务路径 + 边缘粗粒度限流。
+#
 # SITE_ADDRESS=example.com 时 Caddy 自动申请证书（80/443 需可达）；
 # SITE_ADDRESS=localhost 时使用 Caddy 本地 CA（自签，仅用于本机验证）。
+#
+# 边缘限流原则：宽松但始终生效，只挡洪水和扫描，账号级防爆破交给应用层。
+# - 静态资源、设备接口不参与边缘限流（设备共享出口 IP，单设备桶在应用层）；
+# - 登录接口 60/min，后台 API 600/min，其余 1200/min，人脸服务 600/min（均按来源 IP）。
 {$SITE_ADDRESS:localhost} {
 	encode zstd gzip
 
-	# 终端直连人脸服务：https://<域名>/face/v1/*  → face-service:3100/v1/*
+	# 常见扫描路径直接 404，不进入应用。
+	@scan path /.env* /.git/* /wp-admin* /wp-login* /xmlrpc.php /actuator* /phpmyadmin* /vendor/phpunit*
+	handle @scan {
+		respond 404
+	}
+
+	# 静态资源不计数。
+	@static path /_nuxt/* /favicon.ico /robots.txt /docs/images/*
+	handle @static {
+		reverse_proxy control:3000
+	}
+
+	# 设备接口：边缘不按 IP 限流，交给应用层的单设备桶。
+	@device path /api/device/*
+	handle @device {
+		reverse_proxy control:3000
+	}
+
+	# 终端直连人脸服务：https://<域名>/face/v1/* → face-service:3100/v1/*
 	# 前缀在这里剥掉；X-Forwarded-For 会被 face-service 采信（FACE_TRUST_PROXY=true）。
 	handle_path /face/* {
+		request_body {
+			max_size 2MB
+		}
+		rate_limit {
+			zone face {
+				key {remote_host}
+				window 1m
+				events 600
+			}
+		}
 		reverse_proxy face-service:3100
 	}
 
-	# 控制面：页面、后台 API、设备 API，以及 /api/device/ws 的 WebSocket upgrade。
-	reverse_proxy control:3000
+	# 登录/验证码/初始化：边缘 60/min，应用层还有 20/min 与锁定。
+	@auth path /api/auth/*
+	handle @auth {
+		request_body {
+			max_size 1MB
+		}
+		rate_limit {
+			zone auth {
+				key {remote_host}
+				window 1m
+				events 60
+			}
+		}
+		reverse_proxy control:3000
+	}
+
+	# 后台接口：边缘 600/min，应用层还有 300/min 的 per-IP 桶。
+	@admin path /api/admin/*
+	handle @admin {
+		request_body {
+			max_size 1MB
+		}
+		rate_limit {
+			zone admin {
+				key {remote_host}
+				window 1m
+				events 600
+			}
+		}
+		reverse_proxy control:3000
+	}
+
+	# 页面、登录页、/api/me、/api/_auth/session 等：1200/min。
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		rate_limit {
+			zone site {
+				key {remote_host}
+				window 1m
+				events 1200
+			}
+		}
+		reverse_proxy control:3000
+	}
 }

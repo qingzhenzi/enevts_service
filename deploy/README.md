@@ -87,7 +87,11 @@ curl -k -i -N --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 - `face-service` 设置了 `FACE_TRUST_PROXY=true`（仅 Caddy 可达），保留终端真实 IP 的限流。
 - 引擎以 `read_only` + `cap_drop: ALL` + 只读卷运行；库/模型不进镜像。
 - 登录防爆破：第 3 次失败起图形验证码、第 5 次起指数锁定（上限 15 分钟）；动态码失败也计数。
-- 全 API 兜底限流 `API_RATE_LIMIT_PER_MIN`（默认 300 次/分钟/IP），设备与登录接口用自己的桶；反代层如需更硬的边缘限流，得用带 `caddy-ratelimit` 插件的自定义 Caddy 镜像。
+- 全 API 兜底限流 `API_RATE_LIMIT_PER_MIN`（默认 300 次/分钟/IP），设备与登录接口用自己的桶。
+- **边缘限流**（`deploy/Caddyfile`，需要带 `caddy-ratelimit` 插件的自定义镜像 `deploy/Dockerfile.caddy`）：
+  登录 60/min、后台 API 600/min、人脸 600/min、其余页面 1200/min（按来源 IP，滑动窗口）；
+  静态资源与 `/api/device/*` 不参与边缘限流；`/.env`、`/.git/*`、`/wp-*` 等扫描路径直接 404。
+  请求体上限：人脸 2MB、其余 1MB。原则是“宽松但始终生效”，账号级防爆破仍在应用层。
 - **控制面只能单副本**：WebSocket、开锁去重、限流都在进程内存。不要 `replicas>1`，也不要在反代后做多实例负载均衡。
 
 ## 备份

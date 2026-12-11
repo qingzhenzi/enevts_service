@@ -1,0 +1,12 @@
+# 带 caddy-ratelimit 的 Caddy：官方 caddy:2 镜像没有 rate_limit 指令，需要 xcaddy 构建。
+# 版本固定，升级时同时改 Caddy 版本与插件版本并重新验证。
+FROM caddy:2.11.9-builder AS builder
+
+RUN xcaddy build v2.11.9 \
+    --with github.com/mholt/caddy-ratelimit@v0.1.0
+
+FROM caddy:2.11.9
+
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+
+RUN caddy version
