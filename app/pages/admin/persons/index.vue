@@ -365,51 +365,51 @@ async function deleteFace() {
         stripe
         empty-text="还没有人员，点右上角新增"
       >
-        <el-table-column label="编号" width="140">
+        <el-table-column label="编号" width="130">
           <template #default="{ row }">
             <span class="mono muted">{{ row.code || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="uid" width="150">
+        <el-table-column label="uid" width="140">
           <template #default="{ row }">
             <span class="mono">{{ row.uid }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="姓名" width="150">
+        <el-table-column label="姓名" min-width="110">
           <template #default="{ row }">
             <el-input v-if="editingId === row.id" v-model="editForm.name" size="small" />
             <span v-else class="strong">{{ row.name }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="部门" width="140">
+        <el-table-column label="部门" min-width="100">
           <template #default="{ row }">
             <el-input v-if="editingId === row.id" v-model="editForm.department" size="small" />
             <span v-else>{{ row.department || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.status)" effect="light">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="人脸" width="100">
+        <el-table-column label="人脸" width="90">
           <template #default="{ row }">
             <el-tag :type="faceTagType(row.face?.status)" effect="light">{{ faceStatusLabel(row.face?.status) }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="创建时间" width="180">
+        <el-table-column label="创建时间" width="165">
           <template #default="{ row }">
             <span class="muted">{{ formatDateTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" min-width="260" align="right">
+        <el-table-column label="操作" width="250" align="right" fixed="right">
           <template #default="{ row }">
             <template v-if="editingId === row.id">
               <el-button size="small" type="primary" @click="saveEdit(row)">保存</el-button>
