@@ -11,13 +11,80 @@ const errorMessages: Record<string, string> = {
   microsoft: 'Microsoft 登录失败，请重试',
 }
 
+const email = ref('')
+const password = ref('')
+const code = ref('')
+const step = ref<'password' | 'totp'>('password')
+const pending = ref(false)
+const error = ref('')
+const setupAvailable = ref(false)
+const setupTokenRequired = ref(false)
+
 const errorMessage = computed(() => {
-  const code = String(route.query.error || '')
-  if (!code) return ''
-  return errorMessages[code] || '登录失败，请重试'
+  if (error.value) return error.value
+  const codeValue = String(route.query.error || '')
+  if (!codeValue) return ''
+  return errorMessages[codeValue] || '登录失败，请重试'
 })
 
 const isAdmin = computed(() => user.value?.role === 'admin' || user.value?.role === 'superadmin')
+
+onMounted(async () => {
+  try {
+    const status = await $fetch<{ available: boolean, setupTokenRequired: boolean }>('/api/auth/setup/status')
+    setupAvailable.value = status.available
+    setupTokenRequired.value = status.setupTokenRequired
+  } catch {
+    setupAvailable.value = false
+  }
+})
+
+async function submitPassword() {
+  error.value = ''
+  if (!email.value.trim() || !password.value) {
+    error.value = '请输入邮箱和密码'
+    return
+  }
+
+  pending.value = true
+  try {
+    const result = await $fetch<{ totpRequired?: boolean }>('/api/auth/password/login', {
+      method: 'POST',
+      body: { email: email.value.trim(), password: password.value },
+    })
+    password.value = ''
+    if (result.totpRequired) {
+      step.value = 'totp'
+      return
+    }
+    await navigateTo('/admin')
+  } catch (err) {
+    error.value = apiErrorMessage(err, '登录失败')
+  } finally {
+    pending.value = false
+  }
+}
+
+async function submitTotp() {
+  error.value = ''
+  if (!code.value.trim()) {
+    error.value = '请输入动态码或恢复码'
+    return
+  }
+
+  pending.value = true
+  try {
+    await $fetch('/api/auth/password/totp', {
+      method: 'POST',
+      body: { code: code.value.trim() },
+    })
+    await navigateTo('/admin')
+  } catch (err) {
+    error.value = apiErrorMessage(err, '动态码校验失败')
+  } finally {
+    pending.value = false
+  }
+}
 
 async function logout() {
   await $fetch('/auth/logout', { method: 'POST' })
@@ -28,19 +95,89 @@ async function logout() {
 <template>
   <section class="auth-card">
     <h1>登录</h1>
-    <p>使用公司 Microsoft 账号登录；管理员登录后可进入后台。</p>
 
-    <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
+    <template v-if="loggedIn">
+      <p>已登录为 {{ user?.email }}</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
+        <NuxtLink v-if="isAdmin" class="btn btn-primary" to="/admin">进入后台</NuxtLink>
+        <NuxtLink class="btn" to="/account">账号安全</NuxtLink>
+        <button class="btn" type="button" @click="logout">退出</button>
+      </div>
+    </template>
 
-    <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
-      <a class="btn btn-primary" href="/auth/microsoft">使用 Microsoft 登录</a>
-      <NuxtLink class="btn" to="/">返回首页</NuxtLink>
-    </div>
+    <template v-else>
+      <p v-if="step === 'password'" class="muted">使用邮箱和密码登录。</p>
+      <p v-else class="muted">请输入身份验证器上的 6 位动态码，或一枚恢复码。</p>
 
-    <p v-if="loggedIn" class="muted" style="margin-top: 18px;">
-      已登录为 {{ user?.email }}
-      <template v-if="isAdmin">，<NuxtLink to="/admin/devices">进入后台</NuxtLink></template>
-      <button class="btn btn-sm" type="button" style="margin-left: 8px;" @click="logout">退出</button>
-    </p>
+      <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
+
+      <form v-if="step === 'password'" class="auth-form" @submit.prevent="submitPassword">
+        <label>
+          <span>邮箱或用户名</span>
+          <input v-model="email" type="text" autocomplete="username" required>
+        </label>
+        <label>
+          <span>密码</span>
+          <input v-model="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn btn-primary" type="submit" :disabled="pending">
+          {{ pending ? '登录中…' : '登录' }}
+        </button>
+      </form>
+
+      <form v-else class="auth-form" @submit.prevent="submitTotp">
+        <label>
+          <span>动态码 / 恢复码</span>
+          <input
+            v-model="code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="6 位动态码或恢复码"
+            required
+          >
+        </label>
+        <button class="btn btn-primary" type="submit" :disabled="pending">
+          {{ pending ? '校验中…' : '继续' }}
+        </button>
+        <button class="btn btn-sm" type="button" style="margin-left: 8px;" @click="step = 'password'">
+          返回
+        </button>
+      </form>
+
+      <p v-if="setupAvailable" class="muted" style="margin-top: 18px;">
+        首次使用？<NuxtLink to="/setup">初始化管理员账号</NuxtLink>
+      </p>
+
+      <p class="muted" style="margin-top: 18px;">或者</p>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
+        <a class="btn" href="/auth/microsoft">使用 Microsoft 登录</a>
+        <NuxtLink class="btn" to="/">返回首页</NuxtLink>
+      </div>
+    </template>
   </section>
 </template>
+
+<style scoped>
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  max-width: 360px;
+}
+
+.auth-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.auth-form input {
+  padding: 9px 11px;
+  border: 1px solid var(--border, #d0d5dd);
+  border-radius: 8px;
+  font-size: 15px;
+}
+</style>

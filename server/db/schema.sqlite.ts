@@ -11,6 +11,12 @@ export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   username: text('username').notNull().unique(),
   passwordHash: text('password_hash'),
+  // TOTP 二次认证：密钥用 NUXT_APP_SECRET 派生密钥加密后落库；恢复码只存 sha256。
+  totpSecretEnc: text('totp_secret_enc'),
+  totpEnabled: integer('totp_enabled', { mode: 'boolean' }).notNull().default(false),
+  totpLastStep: integer('totp_last_step'),
+  recoveryCodes: text('recovery_codes'),
+  passwordChangedAt: integer('password_changed_at', { mode: 'timestamp' }),
   provider: text('provider').notNull().default('local'),
   externalId: text('external_id'),
   name: text('name'),

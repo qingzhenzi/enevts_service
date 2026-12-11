@@ -13,6 +13,7 @@ const nav = [
   { to: '/admin/events', label: '打卡记录' },
   { to: '/admin/users', label: '用户与角色' },
   { to: '/admin/settings', label: '设置' },
+  { to: '/account', label: '账号安全' },
   { to: '/docs', label: '文档' },
 ]
 

@@ -11,6 +11,12 @@ export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   username: text('username').notNull().unique(),
   passwordHash: text('password_hash'),
+  // TOTP 二次认证：密钥用 NUXT_APP_SECRET 派生密钥加密后落库；恢复码只存 sha256。
+  totpSecretEnc: text('totp_secret_enc'),
+  totpEnabled: boolean('totp_enabled').notNull().default(false),
+  totpLastStep: integer('totp_last_step'),
+  recoveryCodes: text('recovery_codes'),
+  passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
   provider: text('provider').notNull().default('local'),
   externalId: text('external_id'),
   name: text('name'),

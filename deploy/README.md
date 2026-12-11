@@ -52,6 +52,16 @@ curl -k https://localhost:8443/health
 | `enevts_face-data` | 人脸服务加密模板库（`face.db`） |
 | `enevts_caddy-data` | Caddy 证书 |
 
+## 首次初始化管理员
+
+栈起来后访问 `https://<域名>/setup`（或本地 `https://localhost:8443/setup`）创建第一个管理员：
+
+- 只在 `users` 表为空时可用，创建成功后入口自动关闭；
+- 如果设置了 `SETUP_TOKEN`，页面会要求填写同一个值（放在 `.env` 或 compose 环境里）；
+- 创建后到 `/account` 开启动态码（TOTP），并把恢复码离线保存。
+
+之后登录走 `https://<域名>/login`：邮箱 + 密码（+ 动态码），不再依赖微软。
+
 ## 验证清单
 
 ```bash
