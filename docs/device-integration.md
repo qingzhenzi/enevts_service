@@ -306,5 +306,200 @@ E2E 会占用 `3199` 端口并构建一次应用；在开发机跑之前建议�
 - [ ] 每台设备独立凭据，已写入安全存储。
 - [ ] 设备能校准时间（NTP 或心跳 `serverTime`），偏差在 300 秒内。
 - [ ] 设备实现了 `clientEventId` 幂等和 429/5xx 退避重试。
+- [ ] 多帧终端已按现场帧率实测 6 帧采集；`optional` 单帧回退、`required` 补帧重试和 `403 frame_consensus_required` 兜底都验证过。
 - [ ] 后台已配置 `SUPER_ADMIN_EMAILS`，并确认封禁/降权保护生效。
 - [ ] 监控 401/422/429 比例；401 突增通常意味着凭据错误或时钟漂移。
+
+## 17. 人脸核验（可选）
+
+完整设计见 [face-service.md](face-service.md)。终端接入只需要记住三条：
+
+1. **人脸图像不发给控制面**。终端用设备令牌 + HMAC 向控制面换一个 60 秒票据，再把图像和票据直接发给人脸服务。
+2. **控制面只认人脸服务的签名回执**。终端拿到回执后原样交回 `/api/device/face/verify-result` 或 `/api/device/face/enroll-result`。
+3. **先定位人，再做 1:1**。门禁一体机先读卡/输入工号/PIN 得到 `personUid`，再请求验证票据；不要默认做全员 1:N。只有纯刷脸场景才使用分组 1:N（`FACE_IDENTIFY_ENABLED=true` + 设备 `meta.faceGroup`），且只在小库内检索。
+
+验证时序：
+
+```
+终端 → 控制面  POST /api/device/face/verify-challenge { personUid }   （HMAC）
+控制面 → 终端  { ticket, faceServiceUrl, challengeId, expiresAt }
+终端 → 人脸服务 POST {faceServiceUrl}/v1/verify  { images }            （Bearer ticket）
+人脸服务 → 终端 { receipt }
+终端 → 控制面  POST /api/device/face/verify-result { receipt }        （HMAC）
+控制面 → 终端  { verified: true/false, decision }
+```
+
+- `verified=false` 是正常结果，走备用验证；不要重试同一张回执。
+- 票据/回执都一次性；重试要重新申请 challenge。
+- 活体失败、超时、5xx 时按 5s/10s/30s 退避，但不要无限刷脸。
+- 分数不返回终端；阈值只配在人脸服务。
+- 删除人脸由管理员在后台操作，终端不需要保存模板。
+
+登记时序：
+
+```
+管理员后台 → 一次性登记码
+终端 → 控制面  /api/device/face/enroll-ticket { personUid, code }
+终端 → 人脸服务 /v1/enroll { images }
+终端 → 控制面  /api/device/face/enroll-result { receipt }
+```
+
+登记码只显示一次、默认 10 分钟有效；采集前管理员必须记录本人单独同意和保存期限。
+
+1:N 时序（可选）：
+
+```
+终端 → 控制面  POST /api/device/face/identify-challenge            （HMAC，无 personUid）
+控制面 → 终端  { ticket, faceServiceUrl, groupId, mode: "1:N" }
+终端 → 人脸服务 POST {faceServiceUrl}/v1/identify  { images }        （Bearer ticket）
+人脸服务 → 终端 { receipt }
+终端 → 控制面  POST /api/device/face/identify-result { receipt }
+控制面 → 终端  { verified, decision, person }
+```
+
+1:N 回执只带命中候选的 subject，不带分数；控制面负责映射人员、检查组和同意状态。分组由设备 `meta.faceGroup` 决定，没配置时用控制面默认分组。
+
+### 17.1 多帧 burst/共识（可选）
+
+多帧是终端侧的采集加固：在一次采集窗口内连续抓多张 RGB，放进 `images` 数组一起提交；人脸服务逐帧分析，再用“一致帧 + 分数稳定性”判定。它提高单帧注入/重放的成本，**不等于活体，也不能替代 IR/L2**。
+
+设备 `meta.frameMode` 三档，旧设备不配置即 `off`：
+
+| 模式 | 终端行为 | 结果 |
+| --- | --- | --- |
+| `off` | 只接受单帧，兼容旧终端 | 多帧会 400；按原有单帧逻辑 |
+| `optional` | 能多帧就多帧，网络差可退回单帧 | 单帧放行；多帧必须一致，否则不通过 |
+| `required` | 必须多帧 | 帧数/一致帧/共识不达标直接拒绝 |
+
+采集与请求：
+
+- 默认 `minFrames=6`、`minConsistent=4`：建议同一人、同一角度连续采 6 帧，间隔约 100-250 ms，在 1-2 秒内完成；不要混入不同人或中途切换摄像头。
+- 图像会送人脸服务，**不要发控制面**；请求体示例：
+
+```json
+{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."], "irImage": "data:image/jpeg;base64,..." }
+```
+
+- 旧终端继续发 `{ "image": "..." }` 在 `off`/`optional` 下也能用；`required` 会 400 `insufficient_frames`。`images` 和 `image` 同时出现时只按 `images` 处理。
+- `required` 下帧数不足会返回 `400 insufficient_frames`；这个 400 发生在消费票据之前，**同一张票补足帧后可以重发**，不用重新换票。
+- `images` 为空、不是数组、超过上限、某帧解码失败都会返回 400（单帧超过 2 MB 为 413），票据未被消费，重新采集即可（错误码见 [face-service.md](face-service.md) 第 7 节）。
+- `irImage` 仍然只传一张，多帧只针对 RGB；IR 只用第一帧配对。
+
+票据与回执：
+
+- 换票响应的 JSON 字段不变；`frameMode/minFrames/minConsistent` 签在票据里，终端不需要解析。
+- 人脸服务回执会带 `frameCount/consistentFrames/consensus`，但回执对终端不透明：原样交回控制面，不要解码或改写。
+- 控制面按设备**当前** `frameMode` 复核：只有正向结果（match/identified/enrolled）在 `optional` 多帧不一致、`required` 帧数或一致帧不足时才返回 `403 frame_consensus_required`；no_match 仍应作为 200 `verified=false` 处理。此时人脸服务的一次性票据已消费，应重新换票采集。
+- 旧回执没有帧字段，按单帧解释：`off`、`optional` 单帧可以通过，`required` 会被拒绝。
+
+1:1 与 1:N：
+
+- 1:1 已由卡/工号/PIN 锁定人员，多帧都与同一模板比对；不一致就是 `no_match`，走卡/PIN/人工兜底。
+- 1:N 没有人员锚点，帧间候选必须稳定；阈值更高（默认 0.55 vs 0.42），不一致时 `no_match`。1:N 多帧失败应**退回 1:1**（重新读卡/输入工号），不要在同一张 1:N 票据上补帧硬凑。
+- L2 设备关闭 1:N，只能卡/PIN + 1:1；`frameMode` 与 `irMode` 独立，多帧不能代替 IR 活体。
+
+默认建议：
+
+- 新部署、支持多帧的终端用 `optional`；旧终端/未配置设备保持 `off`，这样升级不会把存量设备挡住。
+- 高安全点位用 `required`，但上线前必须实测终端能在 1-2 秒内稳定采到 `minFrames` 帧；否则会频繁 400，反而降低通行率。
+- 高安全优先“卡/PIN + 1:1 + `required`”；纯刷脸 1:N 建议至少 `optional`，但 `required` 会增加每次识别等待时间。
+
+多帧相关错误与处理：
+
+| 现象 | 处理 |
+| --- | --- |
+| `400 insufficient_frames` | 同一张票补足帧后重发；不要重新申请 challenge |
+| `400 invalid_image` / `too_many_frames` / `invalid_images` | 重新采集并修正请求；票据未消费 |
+| `200` 但 `verified=false` | 1:1 不匹配或 1:N 未命中；走兜底，不要重试同一回执 |
+| `403 frame_consensus_required` | 重新换票采集；或改用 1:1 + 卡/PIN |
+| 5xx / 超时 | 按 5s/10s/30s 退避，失败后走备用验证；不要无限刷脸 |
+
+### 17.2 联动开锁确认（可选设备侧契约）
+
+完整设计见 [automation-linkage-design.md](automation-linkage-design.md) §6.7、§7.3。没有配置联动规则的终端就是纯打卡设备：`verify-result` / `identify-result` 响应**不带** `unlock` 字段，行为与现在完全一致。被控设备（门锁/灯/音响/屏）需要额外支持下行通道；下面只写设备侧必须实现的契约。
+
+#### 响应字段与状态机
+
+命中开锁规则时，`/api/device/face/verify-result`、`/api/device/face/identify-result`、以及刷卡/PIN 用的 `/api/device/events` 响应都会新增 `unlock`：
+
+```json
+{
+  "verified": true,
+  "decision": "match",
+  "unlock": {
+    "actionId": "3f0c2a4e-...",
+    "status": "unlocked",
+    "doorDeviceId": 7,
+    "durationMs": 3000,
+    "at": "2026-12-10T05:31:22.500Z",
+    "expiresAt": "2026-12-10T05:31:25.000Z",
+    "pollAfterMs": 500,
+    "reason": null
+  }
+}
+```
+
+| status | 含义 | 终端显示 |
+| --- | --- | --- |
+| `unlocked` | 门锁已 ack 且执行开锁脉冲 | 绿色“已解锁，请通行” |
+| `pending` | 命令已发出，窗口内没等到 ack | 黄色“正在开门…”并长轮询 |
+| `failed` | 门锁明确拒绝/执行失败 | 红色“开锁失败”，给重试/联系管理员 |
+| `unavailable` | 门锁不在线 | 红色“门锁离线”，提示物理手动开锁 |
+| `unknown` | 超过等待窗口仍未确认 | 灰色“未能确认，请手动确认门是否打开” |
+
+**严禁**把 `pending` 显示成“失败”或“成功”：门可能已经开了，只是 ack 没回来。`unlocked` 只代表门锁执行了脉冲，不代表门磁确认已开；没有门磁时文案用“已解锁，请通行”。语音只播“验证通过/请重试”，不要播“已解锁/门已开”。
+
+终端处理建议：
+
+```ts
+const r = await postSigned('/api/device/face/verify-result', { receipt })
+if (!r.unlock) return showPass()                    // 仅打卡，没有联动
+if (r.unlock.status === 'unlocked') return showUnlocked()
+if (r.unlock.status !== 'pending') return showUnlockError(r.unlock)  // failed / unavailable
+showOpening()
+const s = await getSigned(`/api/device/unlock-status?actionId=${r.unlock.actionId}&waitMs=3000`)
+showUnlockResult(s.status)                          // 到 expiresAt 仍无结果按 unknown
+```
+
+#### 下行 WebSocket：command / ack 帧
+
+被控设备（尤其门锁）与控制面保持一条 WS：`wss://<控制面>/api/device/ws`。连接后 **3 秒内**必须发首帧 `hello` 完成鉴权，超时关闭：
+
+```json
+{ "type": "hello", "v": 1, "token": "evt_...", "ts": 1796718178, "nonce": "abc123", "sig": "hex" }
+```
+
+待签名串复用 HTTP 的同一套格式：`METHOD=WS`、`PATH_WITH_QUERY=/api/device/ws`、`bodyHash=sha256("")`，其余字段取首帧里的 `ts/nonce`；服务端返回 `{ "type": "hello.ok", "serverTime": "..." }`。之后：
+
+| 帧 | 方向 | 说明 |
+| --- | --- | --- |
+| `command` | 服务端 → 设备 | `{id(即 actionId), cmd, params, issuedAt, expiresAt, traceId, requireAck, sig}` |
+| `ack` | 设备 → 服务端 | `{id, ok, at, durationMs?, result?, error?}` |
+| `state` | 设备 → 服务端 | 在线状态、灯/音响当前状态、门磁/锁舌（可选） |
+| `ping` / `pong` | 双向 | 应用层心跳，20s |
+
+- `ack.id` 必须是收到的 `command.id`；ack 只认该设备**已鉴权的同一条连接**，且 actionId 必须在服务端 in-flight 表里。
+- 门锁指令 `requireAck=true`，必须等 ack 才认为成功；灯/音响 `requireAck=false`，失败不影响通行。
+- 断线重连后只补状态类指令；**开锁指令不补发**，过期即丢弃。
+
+#### 长轮询结果查询
+
+```http
+GET /api/device/unlock-status?actionId=<actionId>&waitMs=3000
+Authorization: Bearer <设备令牌> + HMAC
+```
+
+- `waitMs` 0–5000，默认 0（立即返回）；>0 时服务端挂起，ack/nack/unknown 到达立刻返回。
+- HMAC 的 `PATH_WITH_QUERY` 必须包含 `?actionId=...&waitMs=...`。
+- 只允许发起该 action 的终端查询；响应 `Cache-Control: no-store`；`expiresAt + 30s` 后返回 `410 gone`。
+- 优先长轮询（3–5s）；不支持则 500ms 短轮询；只能同步等一次时，`pending` 可直接作为屏幕终态。
+- 反向代理读超时必须大于 `waitMs`（建议 ≥10s）。
+
+#### 门锁固件四条硬性要求
+
+1. **sig 校验**：`sig = HMAC-SHA256(deviceSecret, "{id}\n{cmd}\n{expiresAt}")`，其中 `cmd` 就是设计文档里的 `{type}`（动作类型，如 `door.unlock`），`expiresAt` 用帧里的字符串原值。签名不对直接 nack(`invalid`)，不执行。
+2. **actionId 去重 ≥30s**：收到重复 command 只补发 ack，不再脉冲；重连/重投都不会变成二次开门。
+3. **expiresAt 校验**：过期命令直接 nack(`expired`) 并丢弃；断网/重启后不得补执行旧命令。
+4. **脉冲看门狗**：`durationMs = min(指令值, 固件上限 10s)`；继电器/电机必须有硬件看门狗，固件挂死也不能常开。
+
+门磁/锁舌状态为可选项；没有门磁时 ack 即最终结果，ack 超时由服务端转 `unknown`，终端提示人工确认，不提供“重试开锁”作为默认动作。

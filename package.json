@@ -25,7 +25,9 @@
     "face:test": "vitest run tests/unit/face-*.test.ts tests/e2e/face-service.test.ts tests/e2e/face-flow.test.ts tests/e2e/real-engine.test.ts",
     "face:engine": "python3 face-engine/main.py",
     "face:engine:check": "python3 face-engine/main.py --check",
-    "face:engine:test": "python3 -m unittest discover -s face-engine/tests -v"
+    "face:engine:test": "python3 -m unittest discover -s face-engine/tests -v",
+    "terminal:sim": "node terminal-sim/server.mjs",
+    "terminal:sim:check": "node --check terminal-sim/server.mjs && node --check terminal-sim/public/app.js"
   },
   "dependencies": {
     "@nuxtjs/i18n": "^10.8.0",

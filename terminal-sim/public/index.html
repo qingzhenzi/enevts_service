@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>门禁终端模拟器</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>ENEVTS <span class="brand-sub">门禁终端</span></span>
+      </div>
+      <div class="top-meta">
+        <span id="labelText" class="device-label">门禁终端</span>
+        <span id="levelBadge" class="pill level">L1</span>
+        <span id="irBadge" class="pill ir">IR off</span>
+        <span id="modeBadge" class="pill mode">1:1</span>
+        <span id="connStatus" class="conn offline" title="控制面连接状态">未连接</span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="panel preview-panel" aria-label="采集源">
+        <div class="panel-head">
+          <h1>采集源</h1>
+          <span id="sourceState" class="pill">未打开</span>
+        </div>
+
+        <div class="source-controls">
+          <label class="field grow" for="deviceSelect">
+            <span>摄像头 / 视频源</span>
+            <select id="deviceSelect">
+              <option value="">默认摄像头</option>
+            </select>
+          </label>
+          <button id="refreshDevices" class="btn subtle" type="button">刷新设备</button>
+          <button id="startCamera" class="btn" type="button">打开摄像头</button>
+          <button id="startScreen" class="btn subtle" type="button" title="选择 scrcpy 窗口或整个屏幕">屏幕捕获</button>
+          <button id="stopStream" class="btn subtle danger" type="button" disabled>停止</button>
+        </div>
+
+        <div class="video-wrap">
+          <video id="video" autoplay muted playsinline></video>
+          <canvas id="faceOverlay" class="face-overlay" aria-hidden="true"></canvas>
+          <div id="videoPlaceholder" class="video-placeholder">
+            <strong>等待采集源</strong>
+            <span>选择摄像头后点“打开摄像头”，或点“屏幕捕获”选择 scrcpy 窗口。</span>
+          </div>
+        </div>
+
+        <div class="snapshot-row">
+          <div class="snapshot-head">
+            <span>最近抓拍</span>
+            <span id="snapshotMeta" class="muted">无</span>
+          </div>
+          <img id="snapshot" alt="最近抓拍预览" hidden>
+          <canvas id="canvas" hidden></canvas>
+        </div>
+
+        <section id="irSection" class="ir-section" aria-label="IR 采集源" hidden>
+          <div class="panel-head compact">
+            <h2>IR 摄像头</h2>
+            <span id="irState" class="pill">未打开</span>
+          </div>
+          <div class="source-controls">
+            <label class="field grow" for="irDeviceSelect">
+              <span>IR 摄像头 / 视频源</span>
+              <select id="irDeviceSelect">
+                <option value="">默认 IR 摄像头</option>
+              </select>
+            </label>
+            <button id="refreshIrDevices" class="btn subtle" type="button">刷新 IR</button>
+            <button id="startIrCamera" class="btn" type="button">打开 IR</button>
+            <button id="stopIrStream" class="btn subtle danger" type="button" disabled>关闭 IR</button>
+          </div>
+
+          <div class="video-wrap ir-video-wrap">
+            <video id="irVideo" autoplay muted playsinline></video>
+            <div id="irVideoPlaceholder" class="video-placeholder">
+              <strong>IR 未打开</strong>
+              <span>L2 下选择红外摄像头后点“打开 IR”；采集时会抓 RGB（按连拍 N 帧）+ 1 张 IR。</span>
+            </div>
+          </div>
+
+          <div class="snapshot-row">
+            <div class="snapshot-head">
+              <span>最近 IR 抓拍</span>
+              <span id="irSnapshotMeta" class="muted">无</span>
+            </div>
+            <img id="irSnapshot" alt="最近 IR 抓拍预览" hidden>
+            <canvas id="irCanvas" hidden></canvas>
+          </div>
+
+          <p class="help">
+            IR 只用于 L2 活体；没打开 IR 时页面不会发 irImage。IR 图与 RGB 一样只在内存转发、不写日志、不落盘。
+          </p>
+        </section>
+
+        <p class="help">
+          摄像头支持本机 webcam、Android USB webcam（UVC）和 v4l2loopback；
+          scrcpy 窗口用“屏幕捕获”选择。页面只把 RGB/IR JPEG 发给本地 Node，不写日志、不落盘。
+        </p>
+      </section>
+
+      <section class="panel control-panel" aria-label="操作">
+        <section class="live-panel" aria-label="自动核验">
+          <div class="panel-head compact">
+            <h2>自动核验</h2>
+            <span id="liveState" class="pill">初始化</span>
+          </div>
+          <div class="live-row">
+            <label class="field" for="liveMode">
+              <span>核验方式</span>
+              <select id="liveMode">
+                <option value="verify">1:1 卡/PIN + 人脸</option>
+                <option value="identify">1:N 人脸识别</option>
+              </select>
+            </label>
+            <label class="field grow" for="liveUid">
+              <span>卡号 / 工号 / PIN</span>
+              <input id="liveUid" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="例如 DEMO-1">
+            </label>
+            <button id="liveToggle" class="btn primary" type="button">暂停自动识别</button>
+            <button id="openEnrollMode" class="btn warn" type="button">进入录入模式</button>
+          </div>
+          <p id="liveHint" class="help">打开摄像头、填写卡号/工号后自动识别；失败不会中断，会继续尝试。</p>
+        </section>
+
+        <div class="info-grid">
+          <div class="info">
+            <span>设备</span>
+            <strong id="deviceInfo">—</strong>
+          </div>
+          <div class="info">
+            <span>模式</span>
+            <strong id="modeInfo">—</strong>
+          </div>
+          <div class="info">
+            <span>安全等级</span>
+            <strong id="securityInfo">—</strong>
+          </div>
+          <div class="info">
+            <span>IR 模式</span>
+            <strong id="irInfo">—</strong>
+          </div>
+          <div class="info">
+            <span>连拍</span>
+            <strong id="burstInfo">—</strong>
+          </div>
+          <div class="info">
+            <span>人员 UID</span>
+            <strong id="personUidInfo" class="mono">—</strong>
+          </div>
+          <div class="info">
+            <span>控制面</span>
+            <strong id="controlPlaneInfo" class="mono small">—</strong>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="heartbeat" class="btn subtle" type="button">心跳</button>
+          <button id="verify" class="btn primary" type="button">1:1 打卡</button>
+          <button id="identify" class="btn primary" type="button">1:N 识别</button>
+        </div>
+        <p id="autoNote" class="help auto-note" hidden></p>
+        <p id="irGuardNote" class="help ir-note" hidden></p>
+
+        <div class="enroll-box">
+          <div class="panel-head compact">
+            <h2>登记</h2>
+            <span class="muted">一次性登记码</span>
+          </div>
+          <div class="enroll-row">
+            <label class="field" for="enrollCode">
+              <span>登记码</span>
+              <input id="enrollCode" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="32" placeholder="例如 A1B2C3">
+            </label>
+            <label class="field" for="enrollPersonUid">
+              <span>人员 UID（可选）</span>
+              <input id="enrollPersonUid" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="默认使用 SIM 的 PERSON_UID">
+            </label>
+          </div>
+          <button id="enroll" class="btn warn" type="button">登记</button>
+        </div>
+
+        <div id="result" class="result idle" aria-live="polite">
+          <div class="result-head">
+            <strong id="resultTitle">等待操作</strong>
+            <span id="resultStage" class="pill">idle</span>
+          </div>
+          <p id="resultMessage" class="muted">打开采集源，抓拍后点“1:1 打卡”或“1:N 识别”。</p>
+          <dl id="resultDetails" class="details" hidden></dl>
+        </div>
+
+        <p class="help">
+          通过/拒绝以控制面回执为准，页面不显示分数；RGB/IR 图像只经过本机 Node → face-service。
+          连拍按 SIM_FRAME_MODE / SIM_BURST_FRAMES 采集，off 时只发送单帧 image 兼容旧终端。
+        </p>
+      </section>
+    </main>
+
+    <div id="enrollOverlay" class="enroll-overlay" hidden>
+      <div class="enroll-card">
+        <div class="panel-head">
+          <h2>录入模式</h2>
+          <button id="closeEnrollMode" class="btn subtle" type="button">退出</button>
+        </div>
+        <p id="enrollPrompt" class="enroll-prompt">填写登记码和卡号/工号，然后点“开始录入”。</p>
+        <div id="enrollSteps" class="enroll-steps"></div>
+        <div class="enroll-form">
+          <label class="field" for="liveEnrollCode">
+            <span>登记码</span>
+            <input id="liveEnrollCode" type="text" autocomplete="off" spellcheck="false" maxlength="32" placeholder="例如 PREVIEW-2">
+          </label>
+          <label class="field" for="liveEnrollUid">
+            <span>卡号 / 工号</span>
+            <input id="liveEnrollUid" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="例如 DEMO-1">
+          </label>
+        </div>
+        <div class="enroll-bar"><i id="enrollBar"></i></div>
+        <div class="enroll-actions">
+          <button id="startEnrollMode" class="btn primary" type="button">开始录入</button>
+          <span id="enrollMsg" class="muted"></span>
+        </div>
+        <p class="help">录入会引导：正对 → 左转 → 右转 → 微笑/张嘴。每一步自动判断，不需要手动抓拍。</p>
+      </div>
+    </div>
+
+    <footer class="footer">
+      终端模拟器只负责设备 HMAC、票据和回执，不做人脸分析；设备 token/secret 不下发浏览器。
+      L2 + IR 只模拟多帧 RGB + 1 张 IR 的采集与转发，真实 IR 活体由 face-service/IR provider 判定。
+    </footer>
+  </div>
+  <script type="module" src="/app.js"></script>
+  <script type="module" src="/live.js?v=20261210b"></script>
+</body>
+</html>
