@@ -113,6 +113,9 @@ services:
       TRUSTED_PROXIES: 127.0.0.1,::1,10.89.0.0/16
       CLIENT_IP_HEADER: ""
       FACE_SERVICE_URL: http://face-service:3100
+      # 多帧阈值：开发/模拟器按 3 帧起（required 也能过），生产可调回 6/4 增强防伪。
+      FACE_BURST_MIN_FRAMES: ${FACE_BURST_MIN_FRAMES:-3}
+      FACE_BURST_MIN_CONSISTENT: ${FACE_BURST_MIN_CONSISTENT:-2}
       # 终端走反代访问人脸服务，路径前缀在 Caddy 里剥掉。
       # 非 443 端口（本地验证）时用 FACE_DEVICE_URL 覆盖，例如 https://localhost:8443/face。
       FACE_DEVICE_URL: ${FACE_DEVICE_URL:-https://${SITE_ADDRESS:-localhost}/face}

@@ -87,6 +87,7 @@ curl -k -i -N --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 - `face-service` 设置了 `FACE_TRUST_PROXY=true`（仅 Caddy 可达），保留终端真实 IP 的限流。
 - 引擎以 `read_only` + `cap_drop: ALL` + 只读卷运行；库/模型不进镜像。
 - 登录防爆破：第 3 次失败起图形验证码、第 5 次起指数锁定（上限 15 分钟）；动态码失败也计数。
+- 多帧阈值默认 `FACE_BURST_MIN_FRAMES=3 / FACE_BURST_MIN_CONSISTENT=2`（模拟器 4 姿势各 1 帧也能过 `required`）；生产可调回 `6/4` 增强防伪。
 - 全 API 兜底限流 `API_RATE_LIMIT_PER_MIN`（默认 300 次/分钟/IP），设备与登录接口用自己的桶。
 - **边缘限流**（`deploy/Caddyfile`，需要带 `caddy-ratelimit` 插件的自定义镜像 `deploy/Dockerfile.caddy`）：
   登录 60/min、后台 API 600/min、人脸 600/min、其余页面 1200/min（按来源 IP，滑动窗口）；
