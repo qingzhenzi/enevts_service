@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ElMessage, ElMessageBox } from 'element-plus'
+
 definePageMeta({ layout: 'admin' })
 
 const route = useRoute()
@@ -31,18 +33,10 @@ const { data: events, pending, refresh: refreshEvents } = await useAsyncData(
 )
 
 const total = computed(() => Number(events.value?.total ?? 0))
-const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 const maxDaily = computed(() => Math.max(1, ...(summary.value?.daily ?? []).map((day: any) => day.count)))
 
-const expandedId = ref<number | null>(null)
-const actionError = ref('')
-
-function toggleMeta(eventId: number) {
-  expandedId.value = expandedId.value === eventId ? null : eventId
-}
-
 function goPage(next: number) {
-  page.value = Math.min(Math.max(1, next), pages.value)
+  page.value = next
 }
 
 function directionLabel(value?: string | null) {
@@ -51,10 +45,10 @@ function directionLabel(value?: string | null) {
   return '—'
 }
 
-function directionClass(value?: string | null) {
-  if (value === 'in') return 'badge-ok'
-  if (value === 'out') return 'badge-warn'
-  return 'badge-muted'
+function directionTagType(value?: string | null) {
+  if (value === 'in') return 'success'
+  if (value === 'out') return 'warning'
+  return 'info'
 }
 
 function statusLabel(status?: string | null) {
@@ -63,10 +57,10 @@ function statusLabel(status?: string | null) {
   return '在册'
 }
 
-function statusClass(status?: string | null) {
-  if (status === 'archived') return 'badge-warn'
-  if (status === 'disabled') return 'badge-muted'
-  return 'badge-ok'
+function statusTagType(status?: string | null) {
+  if (status === 'archived') return 'warning'
+  if (status === 'disabled') return 'info'
+  return 'success'
 }
 
 async function toggleArchive() {
@@ -75,18 +69,26 @@ async function toggleArchive() {
   const next = archived ? 'active' : 'archived'
   const verb = archived ? '恢复' : '归档'
 
-  if (!confirm(`${verb}人员「${person.value.name}」？归档后设备上报会被拒绝，但历史记录保留。`)) return
+  try {
+    await ElMessageBox.confirm(
+      `${verb}人员「${person.value.name}」？归档后设备上报会被拒绝，但历史记录保留。`,
+      `${verb}人员`,
+      { type: 'warning', confirmButtonText: verb, cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
 
-  actionError.value = ''
   try {
     await $fetch(`/api/admin/persons/${id}`, {
       method: 'PATCH',
       body: { status: next },
     })
+    ElMessage.success(`已${verb}`)
     await refreshSummary()
     await refreshEvents()
   } catch (err) {
-    actionError.value = apiErrorMessage(err, `${verb}失败`)
+    ElMessage.error(apiErrorMessage(err, `${verb}失败`))
   }
 }
 </script>
@@ -95,33 +97,40 @@ async function toggleArchive() {
   <section>
     <header class="page-head">
       <div>
-        <p class="muted"><NuxtLink to="/admin/persons">← 人员库</NuxtLink></p>
-        <h1>{{ person?.name || '人员' }}</h1>
-        <p class="muted" v-if="person">
+        <el-button link type="primary" @click="navigateTo('/admin/persons')">← 人员库</el-button>
+        <h1 style="margin-top: 6px;">{{ person?.name || '人员' }}</h1>
+        <p v-if="person" class="muted">
           <span class="mono">{{ person.code }}</span>
           ·
           <span class="mono">{{ person.uid }}</span>
           · {{ person.department || '未设置部门' }}
         </p>
       </div>
-      <div v-if="person" class="actions">
-        <span class="badge" :class="statusClass(person.status)">{{ statusLabel(person.status) }}</span>
-        <button
-          class="btn btn-sm"
-          :class="{ 'btn-danger': person.status !== 'archived' }"
-          type="button"
+      <div v-if="person" class="head-actions">
+        <el-tag :type="statusTagType(person.status)" effect="light">{{ statusLabel(person.status) }}</el-tag>
+        <el-button
+          size="small"
+          :type="person.status === 'archived' ? 'primary' : 'danger'"
+          plain
           @click="toggleArchive"
         >
           {{ person.status === 'archived' ? '恢复' : '归档' }}
-        </button>
+        </el-button>
       </div>
     </header>
 
-    <p v-if="summaryError" class="error">加载失败：{{ apiErrorMessage(summaryError) }}</p>
-    <p v-if="actionError" class="error">{{ actionError }}</p>
+    <el-alert
+      v-if="summaryError"
+      type="error"
+      :closable="false"
+      show-icon
+      title="加载失败"
+      :description="apiErrorMessage(summaryError)"
+      style="margin-bottom: 16px;"
+    />
 
     <template v-if="summary">
-      <div class="card">
+      <el-card shadow="never">
         <div class="stat-grid">
           <div class="stat">
             <span>全部打卡</span>
@@ -145,13 +154,15 @@ async function toggleArchive() {
           最近：{{ formatDateTime(summary.lastAt) }} ·
           创建：{{ formatDateTime(person?.createdAt) }}
         </p>
-      </div>
+      </el-card>
 
-      <div class="card">
-        <div class="toolbar">
-          <h2 style="margin: 0;">近 30 天打卡分布</h2>
-          <span class="muted">按东八区日期统计</span>
-        </div>
+      <el-card shadow="never" style="margin-top: 16px;">
+        <template #header>
+          <div class="card-head">
+            <h2>近 30 天打卡分布</h2>
+            <span class="muted">按东八区日期统计</span>
+          </div>
+        </template>
         <div class="person-chart">
           <div
             v-for="(day, index) in summary.daily"
@@ -165,67 +176,169 @@ async function toggleArchive() {
             </span>
           </div>
         </div>
-      </div>
+      </el-card>
 
-      <div class="card">
-        <div class="toolbar">
-          <h2 style="margin: 0;">打卡记录</h2>
-          <span class="muted">{{ total }} 条</span>
+      <el-card shadow="never" style="margin-top: 16px;">
+        <template #header>
+          <div class="card-head">
+            <h2>打卡记录</h2>
+            <span class="muted">共 {{ total }} 条</span>
+          </div>
+        </template>
+
+        <el-table
+          v-loading="pending"
+          :data="events?.items ?? []"
+          row-key="id"
+          stripe
+          empty-text="还没有打卡记录"
+        >
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <pre class="meta-json">{{ row.meta ? JSON.stringify(row.meta, null, 2) : '（没有 meta）' }}</pre>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="记录 ID" width="100">
+            <template #default="{ row }">
+              <span class="mono muted">{{ row.id }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="打卡时间" width="180">
+            <template #default="{ row }">
+              <span class="strong">{{ formatDateTime(row.occurredAt) }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="方向" width="90">
+            <template #default="{ row }">
+              <el-tag :type="directionTagType(row.direction)" effect="light">{{ directionLabel(row.direction) }}</el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="设备" min-width="160">
+            <template #default="{ row }">
+              <div>{{ row.device.name }}</div>
+              <div class="muted mono">{{ row.device.publicId }}</div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="clientEventId" min-width="150">
+            <template #default="{ row }">
+              <span class="mono muted">{{ row.clientEventId || '—' }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="接收时间" width="180">
+            <template #default="{ row }">
+              <span class="muted">{{ formatDateTime(row.receivedAt) }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pager">
+          <el-pagination
+            layout="total, prev, pager, next"
+            :total="total"
+            :page-size="limit"
+            :current-page="page"
+            background
+            @current-change="goPage"
+          />
         </div>
-
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>记录 ID</th>
-                <th>打卡时间</th>
-                <th>方向</th>
-                <th>设备</th>
-                <th>clientEventId</th>
-                <th>接收时间</th>
-                <th>Meta</th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="item in events?.items ?? []" :key="item.id">
-                <tr>
-                  <td class="mono muted">{{ item.id }}</td>
-                  <td><span class="strong">{{ formatDateTime(item.occurredAt) }}</span></td>
-                  <td>
-                    <span class="badge" :class="directionClass(item.direction)">
-                      {{ directionLabel(item.direction) }}
-                    </span>
-                  </td>
-                  <td>
-                    <div>{{ item.device.name }}</div>
-                    <div class="muted mono">{{ item.device.publicId }}</div>
-                  </td>
-                  <td class="mono muted">{{ item.clientEventId || '—' }}</td>
-                  <td class="muted">{{ formatDateTime(item.receivedAt) }}</td>
-                  <td>
-                    <button class="btn btn-sm" type="button" @click="toggleMeta(item.id)">
-                      {{ expandedId === item.id ? '收起' : '查看' }}
-                    </button>
-                  </td>
-                </tr>
-                <tr v-if="expandedId === item.id" class="detail-row">
-                  <td colspan="7">
-                    <pre class="meta-json">{{ item.meta ? JSON.stringify(item.meta, null, 2) : '（没有 meta）' }}</pre>
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-
-        <div v-if="!pending && !(events?.items?.length)" class="empty">还没有打卡记录。</div>
-
-        <div class="pagination">
-          <button class="btn btn-sm" type="button" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
-          <span class="muted">{{ page }} / {{ pages }}</span>
-          <button class="btn btn-sm" type="button" :disabled="page >= pages" @click="goPage(page + 1)">下一页</button>
-        </div>
-      </div>
+      </el-card>
     </template>
   </section>
 </template>
+
+<style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: var(--bg, #f7f8fa);
+  border-radius: 10px;
+}
+
+.stat span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat strong {
+  font-size: 20px;
+}
+
+.person-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 140px;
+  padding-top: 8px;
+}
+
+.chart-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chart-bar {
+  width: 100%;
+  background: var(--el-color-primary, #2563eb);
+  border-radius: 4px 4px 0 0;
+  min-height: 2px;
+}
+
+.chart-label {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.meta-json {
+  margin: 0;
+  padding: 12px;
+  background: #101828;
+  color: #e4e7ec;
+  border-radius: 8px;
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+</style>

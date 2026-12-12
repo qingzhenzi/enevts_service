@@ -579,6 +579,44 @@ async function openDeviceById(deviceId: number) {
 onMounted(() => {
   void openDeviceFromQuery().catch(() => {})
 })
+
+const tableRef = ref<any>(null)
+
+function tagType(badgeClass: string) {
+  if (badgeClass === 'badge-ok') return 'success'
+  if (badgeClass === 'badge-warn') return 'warning'
+  if (badgeClass === 'badge-danger') return 'danger'
+  return 'info'
+}
+
+/** 单行展开：展开新行时收起其它行，并加载详情。 */
+async function onExpandChange(row: any, rows: any[]) {
+  const expanded = rows.some((item: any) => item.id === row.id)
+
+  if (!expanded) {
+    if (detailId.value === row.id) {
+      detailId.value = null
+      detail.value = null
+      history.value = null
+    }
+    return
+  }
+
+  for (const other of rows) {
+    if (other.id !== row.id) tableRef.value?.toggleRowExpansion(other, false)
+  }
+
+  if (detailId.value === row.id) return
+  detailId.value = row.id
+  detail.value = null
+  history.value = null
+  try {
+    await loadDetailAndHistory(row.id)
+  } catch (err) {
+    actionError.value = apiErrorMessage(err, '加载详情失败')
+  }
+}
+
 </script>
 
 <template>
@@ -591,401 +629,439 @@ onMounted(() => {
       <span class="muted">{{ total }} 台</span>
     </header>
 
-    <div class="card">
-      <h2>新增设备</h2>
-      <form class="form-grid" @submit.prevent="createDevice">
-        <label class="field">
-          <span>名称 *</span>
-          <input v-model="form.name" class="input" placeholder="前台打卡机" />
-        </label>
-        <label class="field">
-          <span>publicId</span>
-          <input v-model="form.publicId" class="input" placeholder="留空自动生成" />
-        </label>
-        <label class="field">
-          <span>位置</span>
-          <input v-model="form.location" class="input" placeholder="1F 大厅" />
-        </label>
-        <label class="field">
-          <span>设备类型</span>
-          <select v-model="form.kind" class="select">
-            <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>下行通道</span>
-          <select v-model="form.transport" class="select">
-            <option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label v-if="form.kind === 'terminal'" class="field">
-          <span>人脸模式</span>
-          <select v-model="form.faceMode" class="select">
-            <option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label v-if="form.kind === 'terminal'" class="field">
-          <span>安全等级</span>
-          <select v-model="form.securityLevel" class="select">
-            <option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label v-if="form.kind === 'terminal'" class="field">
-          <span>IR 活体</span>
-          <select v-model="form.irMode" class="select">
-            <option v-for="option in IR_MODE_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label v-if="form.kind === 'terminal'" class="field">
-          <span>多帧策略</span>
-          <select v-model="form.frameMode" class="select">
-            <option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>心跳间隔（秒）</span>
-          <input v-model.number="form.heartbeatIntervalSec" class="input" type="number" min="5" max="86400" />
-        </label>
-        <div class="form-actions">
-          <button class="btn btn-primary" type="submit" :disabled="creating">
-            {{ creating ? '创建中…' : '创建设备' }}
-          </button>
-        </div>
-      </form>
-      <p v-if="form.kind !== 'terminal'" class="muted" style="margin-top: 10px;">
-        被控设备默认能力：{{ capabilityOptions(form.kind).map(capabilityLabel).join('、') || '—' }}；
-        创建后可在设备详情里按需勾选。
-      </p>
-      <p v-if="formError" class="error">{{ formError }}</p>
-    </div>
+    <el-card shadow="never">
+      <template #header>
+        <h2 class="card-title">新增设备</h2>
+      </template>
 
-    <div v-if="secretPanel" class="card notice">
-      <div class="notice-head">
+      <el-form label-position="top" @submit.prevent="createDevice">
+        <el-row :gutter="16">
+          <el-col :sm="12" :md="8">
+            <el-form-item label="名称">
+              <el-input v-model="form.name" placeholder="前台打卡机" />
+            </el-form-item>
+          </el-col>
+          <el-col :sm="12" :md="8">
+            <el-form-item label="publicId">
+              <el-input v-model="form.publicId" placeholder="留空自动生成" />
+            </el-form-item>
+          </el-col>
+          <el-col :sm="12" :md="8">
+            <el-form-item label="位置">
+              <el-input v-model="form.location" placeholder="1F 大厅" />
+            </el-form-item>
+          </el-col>
+          <el-col :sm="12" :md="8">
+            <el-form-item label="设备类型">
+              <el-select v-model="form.kind" style="width: 100%;">
+                <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :sm="12" :md="8">
+            <el-form-item label="下行通道">
+              <el-select v-model="form.transport" style="width: 100%;">
+                <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+            <el-form-item label="人脸模式">
+              <el-select v-model="form.faceMode" style="width: 100%;">
+                <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+            <el-form-item label="安全等级">
+              <el-select v-model="form.securityLevel" style="width: 100%;">
+                <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+            <el-form-item label="IR 活体">
+              <el-select v-model="form.irMode" style="width: 100%;">
+                <el-option v-for="option in IR_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+            <el-form-item label="多帧策略">
+              <el-select v-model="form.frameMode" style="width: 100%;">
+                <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :sm="12" :md="8">
+            <el-form-item label="心跳间隔（秒）">
+              <el-input-number v-model="form.heartbeatIntervalSec" :min="5" :max="86400" controls-position="right" style="width: 100%;" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-alert
+          v-if="formError"
+          type="error"
+          :closable="false"
+          show-icon
+          :title="formError"
+          style="margin-bottom: 12px;"
+        />
+        <p v-if="form.kind !== 'terminal'" class="muted" style="margin-bottom: 12px;">
+          被控设备默认能力：{{ capabilityOptions(form.kind).map(capabilityLabel).join('、') || '—' }}；创建后可在设备详情里按需勾选。
+        </p>
+
+        <el-button type="primary" :loading="creating" @click="createDevice">创建设备</el-button>
+      </el-form>
+    </el-card>
+
+    <el-card v-if="secretPanel" shadow="never" class="secret-card">
+      <div class="secret-head">
         <strong>{{ secretPanel.title }}</strong>
-        <button class="btn btn-ghost btn-sm" type="button" @click="secretPanel = null">关闭</button>
+        <el-button size="small" @click="secretPanel = null">关闭</el-button>
       </div>
       <p class="muted">令牌和签名密钥都只显示这一次，请立刻保存到设备或密钥管理系统。</p>
       <div v-for="entry in secretPanel.entries" :key="entry.label" class="secret-block">
         <div class="muted">{{ entry.label }}</div>
-        <code class="secret">{{ entry.value }}</code>
-        <button class="btn btn-sm" type="button" @click="copyValue(entry.value)">
-          {{ copiedValue === entry.value ? '已复制' : '复制' }}
-        </button>
+        <div class="secret-row">
+          <code class="secret">{{ entry.value }}</code>
+          <el-button size="small" @click="copyValue(entry.value)">
+            {{ copiedValue === entry.value ? '已复制' : '复制' }}
+          </el-button>
+        </div>
       </div>
-    </div>
+    </el-card>
 
-    <p v-if="actionError" class="error">{{ actionError }}</p>
+    <el-alert
+      v-if="actionError"
+      type="error"
+      :closable="false"
+      show-icon
+      :title="actionError"
+      style="margin-top: 16px;"
+    />
 
-    <div class="card">
+    <el-card shadow="never" style="margin-top: 16px;">
       <div class="toolbar">
-        <form class="search" @submit.prevent="applySearch">
-          <input v-model="qInput" class="input" placeholder="搜索名称或 publicId" />
-          <button class="btn" type="submit">搜索</button>
-        </form>
+        <el-form inline @submit.prevent="applySearch">
+          <el-form-item>
+            <el-input v-model="qInput" placeholder="搜索名称或 publicId" clearable style="width: 240px;" @keyup.enter="applySearch" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="applySearch">搜索</el-button>
+          </el-form-item>
+        </el-form>
         <span class="muted">每页 {{ limit }} 条</span>
       </div>
 
-      <p v-if="error" class="error">加载失败：{{ apiErrorMessage(error) }}</p>
+      <el-alert
+        v-if="error"
+        type="error"
+        :closable="false"
+        show-icon
+        title="加载失败"
+        :description="apiErrorMessage(error)"
+      />
 
-      <div v-else class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>设备</th>
-              <th>类型</th>
-              <th>状态</th>
-              <th>凭据</th>
-              <th>最后活跃</th>
-              <th>有效令牌</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-for="device in data?.items ?? []" :key="device.id">
-              <tr :data-device-row="device.id">
-                <td>
-                  <div class="strong">{{ device.name }}</div>
-                  <div class="muted mono">{{ device.publicId }}</div>
-                  <div v-if="device.location" class="muted">{{ device.location }}</div>
-                </td>
-                <td>
-                  <span class="badge" :class="kindBadgeClass(device.kind)">{{ kindLabel(device.kind) }}</span>
-                </td>
-                <td>
-                  <span class="badge" :class="statusBadge(device).class">{{ statusBadge(device).label }}</span>
-                </td>
-                <td>
-                  <span class="badge" :class="device.signingKeySet ? 'badge-ok' : 'badge-danger'">
-                    {{ device.signingKeySet ? '令牌 + HMAC' : '缺少签名密钥' }}
-                  </span>
-                </td>
-                <td class="muted">{{ formatDateTime(device.lastSeenAt) }}</td>
-                <td>{{ device.activeTokens }}</td>
-                <td>
-                  <div class="actions">
-                    <button class="btn btn-sm" type="button" @click="toggleDetail(device)">
-                      {{ detailId === device.id ? '收起' : '详情' }}
-                    </button>
-                    <NuxtLink
-                      class="btn btn-sm"
-                      :to="{ path: '/admin/automation/rules', query: { deviceId: device.id } }"
-                    >
-                      联动
-                    </NuxtLink>
-                    <button class="btn btn-sm" type="button" @click="resetCredentials(device)">重置凭据</button>
-                    <button class="btn btn-sm" :class="{ 'btn-danger': device.status === 'active' }" type="button" @click="toggleStatus(device)">
-                      {{ device.status === 'active' ? '停用' : '启用' }}
-                    </button>
-                  </div>
-                </td>
-              </tr>
+      <el-table
+        v-else
+        ref="tableRef"
+        v-loading="pending"
+        :data="data?.items ?? []"
+        row-key="id"
+        stripe
+        empty-text="还没有设备，先在上方创建一台"
+        @expand-change="onExpandChange"
+      >
+        <el-table-column type="expand">
+          <template #default="{ row: device }">
+            <div v-if="detail" class="detail">
+                                <div class="detail-meta">
+                                  <span>
+                                    联动：
+                                    <NuxtLink :to="{ path: '/admin/automation/rules', query: { deviceId: detail.device.id } }">
+                                      查看相关规则
+                                    </NuxtLink>
+                                  </span>
+                                  <span>
+                                    类型：
+                                    <span class="badge" :class="kindBadgeClass(detail.device.kind)">{{ kindLabel(detail.device.kind) }}</span>
+                                    <select class="select" :value="detail.device.kind" @change="editKind(detail.device, $event)">
+                                      <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                      </option>
+                                    </select>
+                                  </span>
+                                  <span>
+                                    通道：{{ transportLabel(detail.device.transport) }}
+                                    <select class="select" :value="detail.device.transport" @change="editTransport(detail.device, $event)">
+                                      <option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                      </option>
+                                    </select>
+                                  </span>
+                                  <span v-if="detail.device.siteId">站点：#{{ detail.device.siteId }}</span>
+                                  <span v-if="detail.device.parentId">父设备：#{{ detail.device.parentId }}</span>
+                                  <span>位置：{{ detail.device.location || '—' }}</span>
+                                  <span>最后 IP：{{ detail.device.lastIp || '—' }}</span>
+                                  <span>创建：{{ formatDateTime(detail.device.createdAt) }}</span>
+                                  <span>签名密钥：{{ detail.device.signingKeySet ? '已配置' : '缺失' }}</span>
+                                  <span v-if="detail.device.kind === 'terminal'">
+                                    人脸分组：{{ detail.device.meta?.faceGroup || '默认' }}
+                                    <button class="btn btn-sm" type="button" @click="editFaceGroup(detail.device)">修改</button>
+                                  </span>
+                                  <span v-if="detail.device.kind === 'terminal'">
+                                    人脸模式：{{ faceModeLabel(detail.device.meta?.faceMode) }}
+                                    <select
+                                      class="select"
+                                      :value="faceModeSelectValue(detail.device.meta?.faceMode)"
+                                      @change="editFaceMode(detail.device, $event)"
+                                    >
+                                      <option v-if="!detail.device.meta?.faceMode" value="" disabled>未配置（按全局开关）</option>
+                                      <option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                      </option>
+                                    </select>
+                                  </span>
+                                  <span v-if="detail.device.kind === 'terminal'">
+                                    安全等级：{{ securityLevelLabel(detail.device.meta?.securityLevel) }}
+                                    <select
+                                      class="select"
+                                      :value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
+                                      @change="editSecurityLevel(detail.device, $event)"
+                                    >
+                                      <option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                      </option>
+                                    </select>
+                                  </span>
+                                  <span v-if="detail.device.kind === 'terminal'">
+                                    IR 活体：{{ irModeLabel(detail.device.meta?.irMode) }}
+                                    <select
+                                      class="select"
+                                      :value="normalizeIrMode(detail.device.meta?.irMode)"
+                                      @change="editIrMode(detail.device, $event)"
+                                    >
+                                      <option v-for="option in IR_MODE_OPTIONS" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                      </option>
+                                    </select>
+                                  </span>
+                                  <span v-if="detail.device.kind === 'terminal'">
+                                    多帧策略：{{ frameModeLabel(detail.device.meta?.frameMode) }}
+                                    <select
+                                      class="select"
+                                      :value="normalizeFrameMode(detail.device.meta?.frameMode)"
+                                      @change="editFrameMode(detail.device, $event)"
+                                    >
+                                      <option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                      </option>
+                                    </select>
+                                  </span>
+                                </div>
 
-              <tr v-if="detailId === device.id" class="detail-row">
-                <td colspan="7">
-                  <div v-if="detail" class="detail">
-                    <div class="detail-meta">
-                      <span>
-                        联动：
-                        <NuxtLink :to="{ path: '/admin/automation/rules', query: { deviceId: detail.device.id } }">
-                          查看相关规则
-                        </NuxtLink>
-                      </span>
-                      <span>
-                        类型：
-                        <span class="badge" :class="kindBadgeClass(detail.device.kind)">{{ kindLabel(detail.device.kind) }}</span>
-                        <select class="select" :value="detail.device.kind" @change="editKind(detail.device, $event)">
-                          <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">
-                            {{ option.label }}
-                          </option>
-                        </select>
-                      </span>
-                      <span>
-                        通道：{{ transportLabel(detail.device.transport) }}
-                        <select class="select" :value="detail.device.transport" @change="editTransport(detail.device, $event)">
-                          <option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :value="option.value">
-                            {{ option.label }}
-                          </option>
-                        </select>
-                      </span>
-                      <span v-if="detail.device.siteId">站点：#{{ detail.device.siteId }}</span>
-                      <span v-if="detail.device.parentId">父设备：#{{ detail.device.parentId }}</span>
-                      <span>位置：{{ detail.device.location || '—' }}</span>
-                      <span>最后 IP：{{ detail.device.lastIp || '—' }}</span>
-                      <span>创建：{{ formatDateTime(detail.device.createdAt) }}</span>
-                      <span>签名密钥：{{ detail.device.signingKeySet ? '已配置' : '缺失' }}</span>
-                      <span v-if="detail.device.kind === 'terminal'">
-                        人脸分组：{{ detail.device.meta?.faceGroup || '默认' }}
-                        <button class="btn btn-sm" type="button" @click="editFaceGroup(detail.device)">修改</button>
-                      </span>
-                      <span v-if="detail.device.kind === 'terminal'">
-                        人脸模式：{{ faceModeLabel(detail.device.meta?.faceMode) }}
-                        <select
-                          class="select"
-                          :value="faceModeSelectValue(detail.device.meta?.faceMode)"
-                          @change="editFaceMode(detail.device, $event)"
-                        >
-                          <option v-if="!detail.device.meta?.faceMode" value="" disabled>未配置（按全局开关）</option>
-                          <option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :value="option.value">
-                            {{ option.label }}
-                          </option>
-                        </select>
-                      </span>
-                      <span v-if="detail.device.kind === 'terminal'">
-                        安全等级：{{ securityLevelLabel(detail.device.meta?.securityLevel) }}
-                        <select
-                          class="select"
-                          :value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
-                          @change="editSecurityLevel(detail.device, $event)"
-                        >
-                          <option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :value="option.value">
-                            {{ option.label }}
-                          </option>
-                        </select>
-                      </span>
-                      <span v-if="detail.device.kind === 'terminal'">
-                        IR 活体：{{ irModeLabel(detail.device.meta?.irMode) }}
-                        <select
-                          class="select"
-                          :value="normalizeIrMode(detail.device.meta?.irMode)"
-                          @change="editIrMode(detail.device, $event)"
-                        >
-                          <option v-for="option in IR_MODE_OPTIONS" :key="option.value" :value="option.value">
-                            {{ option.label }}
-                          </option>
-                        </select>
-                      </span>
-                      <span v-if="detail.device.kind === 'terminal'">
-                        多帧策略：{{ frameModeLabel(detail.device.meta?.frameMode) }}
-                        <select
-                          class="select"
-                          :value="normalizeFrameMode(detail.device.meta?.frameMode)"
-                          @change="editFrameMode(detail.device, $event)"
-                        >
-                          <option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :value="option.value">
-                            {{ option.label }}
-                          </option>
-                        </select>
-                      </span>
-                    </div>
+                                <div>
+                                  <h3 class="detail-title">设备能力</h3>
+                                  <div style="display: flex; flex-wrap: wrap; gap: 8px 16px;">
+                                    <label
+                                      v-for="capability in capabilityOptions(detail.device.kind)"
+                                      :key="capability"
+                                      class="checkbox"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        :checked="hasCapability(detail.device, capability)"
+                                        @change="toggleCapability(detail.device, capability, $event)"
+                                      />
+                                      <span>{{ capabilityLabel(capability) }}</span>
+                                    </label>
+                                  </div>
+                                  <div v-if="!capabilityOptions(detail.device.kind).length" class="muted">该类型没有可配置能力。</div>
+                                </div>
 
-                    <div>
-                      <h3 class="detail-title">设备能力</h3>
-                      <div style="display: flex; flex-wrap: wrap; gap: 8px 16px;">
-                        <label
-                          v-for="capability in capabilityOptions(detail.device.kind)"
-                          :key="capability"
-                          class="checkbox"
-                        >
-                          <input
-                            type="checkbox"
-                            :checked="hasCapability(detail.device, capability)"
-                            @change="toggleCapability(detail.device, capability, $event)"
-                          />
-                          <span>{{ capabilityLabel(capability) }}</span>
-                        </label>
-                      </div>
-                      <div v-if="!capabilityOptions(detail.device.kind).length" class="muted">该类型没有可配置能力。</div>
-                    </div>
+                                <div v-if="history" class="history-block">
+                                  <div class="history-head">
+                                    <h3 class="detail-title">在线历史</h3>
+                                    <select v-model.number="historyDays" class="select history-days" @change="refreshDetail(device.id)">
+                                      <option :value="1">近 1 天</option>
+                                      <option :value="7">近 7 天</option>
+                                      <option :value="30">近 30 天</option>
+                                      <option :value="90">近 90 天</option>
+                                    </select>
+                                  </div>
 
-                    <div v-if="history" class="history-block">
-                      <div class="history-head">
-                        <h3 class="detail-title">在线历史</h3>
-                        <select v-model.number="historyDays" class="select history-days" @change="refreshDetail(device.id)">
-                          <option :value="1">近 1 天</option>
-                          <option :value="7">近 7 天</option>
-                          <option :value="30">近 30 天</option>
-                          <option :value="90">近 90 天</option>
-                        </select>
-                      </div>
+                                  <div class="history-summary">
+                                    <div class="stat">
+                                      <span>当前状态</span>
+                                      <strong>{{ history.summary.currentOnline ? '在线' : '离线' }}</strong>
+                                    </div>
+                                    <div class="stat">
+                                      <span>在线时长</span>
+                                      <strong>{{ formatDuration(history.summary.onlineSeconds) }}</strong>
+                                    </div>
+                                    <div class="stat">
+                                      <span>在线率</span>
+                                      <strong>{{ Math.round(history.summary.uptimeRatio * 100) }}%</strong>
+                                    </div>
+                                    <div class="stat">
+                                      <span>会话数</span>
+                                      <strong>{{ history.summary.sessionCount }}</strong>
+                                    </div>
+                                  </div>
 
-                      <div class="history-summary">
-                        <div class="stat">
-                          <span>当前状态</span>
-                          <strong>{{ history.summary.currentOnline ? '在线' : '离线' }}</strong>
-                        </div>
-                        <div class="stat">
-                          <span>在线时长</span>
-                          <strong>{{ formatDuration(history.summary.onlineSeconds) }}</strong>
-                        </div>
-                        <div class="stat">
-                          <span>在线率</span>
-                          <strong>{{ Math.round(history.summary.uptimeRatio * 100) }}%</strong>
-                        </div>
-                        <div class="stat">
-                          <span>会话数</span>
-                          <strong>{{ history.summary.sessionCount }}</strong>
-                        </div>
-                      </div>
+                                  <table class="table table-sm">
+                                    <thead>
+                                      <tr>
+                                        <th>开始</th>
+                                        <th>结束</th>
+                                        <th>时长</th>
+                                        <th>结束原因</th>
+                                        <th>来源 IP</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      <tr v-for="session in history.sessions" :key="session.id">
+                                        <td>{{ formatDateTime(session.startedAt) }}</td>
+                                        <td>{{ session.endedAt ? formatDateTime(session.endedAt) : '在线中' }}</td>
+                                        <td>{{ formatDuration(session.durationSec) }}</td>
+                                        <td>{{ closeReasonLabel(session.closeReason) }}</td>
+                                        <td class="muted">{{ session.sourceIp || '—' }}</td>
+                                      </tr>
+                                    </tbody>
+                                  </table>
+                                  <div v-if="!history.sessions.length" class="muted">这段时间没有上线记录。</div>
 
-                      <table class="table table-sm">
-                        <thead>
-                          <tr>
-                            <th>开始</th>
-                            <th>结束</th>
-                            <th>时长</th>
-                            <th>结束原因</th>
-                            <th>来源 IP</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr v-for="session in history.sessions" :key="session.id">
-                            <td>{{ formatDateTime(session.startedAt) }}</td>
-                            <td>{{ session.endedAt ? formatDateTime(session.endedAt) : '在线中' }}</td>
-                            <td>{{ formatDuration(session.durationSec) }}</td>
-                            <td>{{ closeReasonLabel(session.closeReason) }}</td>
-                            <td class="muted">{{ session.sourceIp || '—' }}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                      <div v-if="!history.sessions.length" class="muted">这段时间没有上线记录。</div>
+                                  <div class="history-grid">
+                                    <div>
+                                      <h3 class="detail-title">操作记录</h3>
+                                      <ul class="activity-list">
+                                        <li v-for="activity in history.activities" :key="activity.id">
+                                          <span class="badge badge-muted">{{ activityLabel(activity.type) }}</span>
+                                          <span class="muted">{{ formatDateTime(activity.createdAt) }}</span>
+                                          <span class="muted">{{ activity.actor?.name || activity.actor?.email || '系统' }}</span>
+                                        </li>
+                                      </ul>
+                                      <div v-if="!history.activities.length" class="muted">暂无操作记录。</div>
+                                    </div>
+                                    <div>
+                                      <h3 class="detail-title">最近打卡</h3>
+                                      <ul class="activity-list">
+                                        <li v-for="item in history.recentEvents" :key="item.id">
+                                          <span class="strong">{{ item.person.name }}</span>
+                                          <span class="muted mono">{{ item.person.uid }}</span>
+                                          <span class="muted">{{ formatDateTime(item.occurredAt) }}</span>
+                                        </li>
+                                      </ul>
+                                      <div v-if="!history.recentEvents.length" class="muted">这段时间没有打卡。</div>
+                                    </div>
+                                  </div>
+                                </div>
 
-                      <div class="history-grid">
-                        <div>
-                          <h3 class="detail-title">操作记录</h3>
-                          <ul class="activity-list">
-                            <li v-for="activity in history.activities" :key="activity.id">
-                              <span class="badge badge-muted">{{ activityLabel(activity.type) }}</span>
-                              <span class="muted">{{ formatDateTime(activity.createdAt) }}</span>
-                              <span class="muted">{{ activity.actor?.name || activity.actor?.email || '系统' }}</span>
-                            </li>
-                          </ul>
-                          <div v-if="!history.activities.length" class="muted">暂无操作记录。</div>
-                        </div>
-                        <div>
-                          <h3 class="detail-title">最近打卡</h3>
-                          <ul class="activity-list">
-                            <li v-for="item in history.recentEvents" :key="item.id">
-                              <span class="strong">{{ item.person.name }}</span>
-                              <span class="muted mono">{{ item.person.uid }}</span>
-                              <span class="muted">{{ formatDateTime(item.occurredAt) }}</span>
-                            </li>
-                          </ul>
-                          <div v-if="!history.recentEvents.length" class="muted">这段时间没有打卡。</div>
-                        </div>
-                      </div>
-                    </div>
+                                <h3 class="detail-title">令牌</h3>
+                                <table class="table table-sm">
+                                  <thead>
+                                    <tr>
+                                      <th>令牌前缀</th>
+                                      <th>标签</th>
+                                      <th>状态</th>
+                                      <th>最后使用</th>
+                                      <th>过期</th>
+                                      <th></th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    <tr v-for="token in detail.tokens" :key="token.id">
+                                      <td class="mono">{{ token.tokenPrefix }}…</td>
+                                      <td>{{ token.label || '—' }}</td>
+                                      <td>
+                                        <span class="badge" :class="token.active ? 'badge-ok' : 'badge-muted'">
+                                          {{ token.active ? '有效' : (token.revokedAt ? '已吊销' : '已过期') }}
+                                        </span>
+                                      </td>
+                                      <td class="muted">{{ formatDateTime(token.lastUsedAt) }}</td>
+                                      <td class="muted">{{ token.expiresAt ? formatDateTime(token.expiresAt) : '永久' }}</td>
+                                      <td>
+                                        <button class="btn btn-sm btn-danger" type="button" :disabled="!token.active" @click="revokeToken(device, token)">
+                                          吊销
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  </tbody>
+                                </table>
+                              </div>
+            <div v-if="!detail" class="muted">加载中…</div>
+          </template>
+        </el-table-column>
 
-                    <h3 class="detail-title">令牌</h3>
-                    <table class="table table-sm">
-                      <thead>
-                        <tr>
-                          <th>令牌前缀</th>
-                          <th>标签</th>
-                          <th>状态</th>
-                          <th>最后使用</th>
-                          <th>过期</th>
-                          <th></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="token in detail.tokens" :key="token.id">
-                          <td class="mono">{{ token.tokenPrefix }}…</td>
-                          <td>{{ token.label || '—' }}</td>
-                          <td>
-                            <span class="badge" :class="token.active ? 'badge-ok' : 'badge-muted'">
-                              {{ token.active ? '有效' : (token.revokedAt ? '已吊销' : '已过期') }}
-                            </span>
-                          </td>
-                          <td class="muted">{{ formatDateTime(token.lastUsedAt) }}</td>
-                          <td class="muted">{{ token.expiresAt ? formatDateTime(token.expiresAt) : '永久' }}</td>
-                          <td>
-                            <button class="btn btn-sm btn-danger" type="button" :disabled="!token.active" @click="revokeToken(device, token)">
-                              吊销
-                            </button>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div v-else class="muted">加载中…</div>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
+        <el-table-column label="设备" min-width="200">
+          <template #default="{ row: device }">
+            <div class="strong">{{ device.name }}</div>
+            <div class="muted mono">{{ device.publicId }}</div>
+            <div v-if="device.location" class="muted">{{ device.location }}</div>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="类型" width="120">
+          <template #default="{ row: device }">
+            <el-tag :type="tagType(kindBadgeClass(device.kind))" effect="light">{{ kindLabel(device.kind) }}</el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="状态" width="100">
+          <template #default="{ row: device }">
+            <el-tag :type="tagType(statusBadge(device).class)" effect="light">{{ statusBadge(device).label }}</el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="凭据" width="130">
+          <template #default="{ row: device }">
+            <el-tag :type="device.signingKeySet ? 'success' : 'danger'" effect="light">
+              {{ device.signingKeySet ? '令牌 + HMAC' : '缺少签名密钥' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="最后活跃" width="170">
+          <template #default="{ row: device }">
+            <span class="muted">{{ formatDateTime(device.lastSeenAt) }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="有效令牌" width="90">
+          <template #default="{ row: device }">{{ device.activeTokens }}</template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="240" align="right">
+          <template #default="{ row: device }">
+            <div class="row-actions">
+              <el-button
+                size="small"
+                plain
+                @click="navigateTo({ path: '/admin/automation/rules', query: { deviceId: device.id } })"
+              >
+                联动
+              </el-button>
+              <el-button size="small" @click="resetCredentials(device)">重置凭据</el-button>
+              <el-button size="small" :type="device.status === 'active' ? 'danger' : 'primary'" plain @click="toggleStatus(device)">
+                {{ device.status === 'active' ? '停用' : '启用' }}
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pager">
+        <el-pagination
+          layout="total, prev, pager, next"
+          :total="total"
+          :page-size="limit"
+          :current-page="page"
+          background
+          @current-change="goPage"
+        />
       </div>
-
-      <div v-if="!pending && !(data?.items?.length)" class="empty">
-        还没有设备，先在上方创建一台。
-      </div>
-
-      <div class="pagination">
-        <button class="btn btn-sm" type="button" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
-        <span class="muted">{{ page }} / {{ pages }}</span>
-        <button class="btn btn-sm" type="button" :disabled="page >= pages" @click="goPage(page + 1)">下一页</button>
-      </div>
-    </div>
+    </el-card>
   </section>
 </template>
