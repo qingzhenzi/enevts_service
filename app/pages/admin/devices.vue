@@ -809,92 +809,102 @@ async function onExpandChange(row: any, rows: any[]) {
         <el-table-column type="expand">
           <template #default="{ row: device }">
             <div v-if="detail" class="detail">
-                                <div class="detail-meta">
-                                  <span>
-                                    联动：
-                                    <NuxtLink :to="{ path: '/admin/automation/rules', query: { deviceId: detail.device.id } }">
-                                      查看相关规则
-                                    </NuxtLink>
-                                  </span>
-                                  <span>
-                                    类型：
-                                    <span class="badge" :class="kindBadgeClass(detail.device.kind)">{{ kindLabel(detail.device.kind) }}</span>
-                                    <el-select
-                                      :model-value="detail.device.kind"
-                                      size="small"
-                                      style="width: 130px;"
-                                      @change="value => editKind(detail.device, value)"
-                                    >
-                                      <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                    </el-select>
-                                  </span>
-                                  <span>
-                                    通道：{{ transportLabel(detail.device.transport) }}
-                                    <el-select
-                                      :model-value="detail.device.transport"
-                                      size="small"
-                                      style="width: 120px;"
-                                      @change="value => editTransport(detail.device, value)"
-                                    >
-                                      <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                    </el-select>
-                                  </span>
-                                  <span v-if="detail.device.siteId">站点：#{{ detail.device.siteId }}</span>
-                                  <span v-if="detail.device.parentId">父设备：#{{ detail.device.parentId }}</span>
-                                  <span>位置：{{ detail.device.location || '—' }}</span>
-                                  <span>最后 IP：{{ detail.device.lastIp || '—' }}</span>
-                                  <span>创建：{{ formatDateTime(detail.device.createdAt) }}</span>
-                                  <span>签名密钥：{{ detail.device.signingKeySet ? '已配置' : '缺失' }}</span>
-                                  <span v-if="detail.device.kind === 'terminal'">
-                                    人脸分组：{{ detail.device.meta?.faceGroup || '默认' }}
-                                    <button class="btn btn-sm" type="button" @click="editFaceGroup(detail.device)">修改</button>
-                                  </span>
-                                  <span v-if="detail.device.kind === 'terminal'">
-                                    人脸模式：{{ faceModeLabel(detail.device.meta?.faceMode) }}
-                                    <el-select
-                                      :model-value="faceModeSelectValue(detail.device.meta?.faceMode)"
-                                      size="small"
-                                      style="width: 170px;"
-                                      @change="value => editFaceMode(detail.device, value)"
-                                    >
-                                      <el-option v-if="!detail.device.meta?.faceMode" label="未配置（按全局开关）" value="" disabled />
-                                      <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                    </el-select>
-                                  </span>
-                                  <span v-if="detail.device.kind === 'terminal'">
-                                    安全等级：{{ securityLevelLabel(detail.device.meta?.securityLevel) }}
-                                    <el-select
-                                      :model-value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
-                                      size="small"
-                                      style="width: 240px;"
-                                      @change="value => editSecurityLevel(detail.device, value)"
-                                    >
-                                      <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                    </el-select>
-                                  </span>
-                                  <span v-if="detail.device.kind === 'terminal'">
-                                    IR 活体：{{ irModeLabel(detail.device.meta?.irMode) }}
-                                    <el-select
-                                      :model-value="normalizeIrMode(detail.device.meta?.irMode)"
-                                      size="small"
-                                      style="width: 260px;"
-                                      @change="value => editIrMode(detail.device, value)"
-                                    >
-                                      <el-option v-for="option in IR_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                    </el-select>
-                                  </span>
-                                  <span v-if="detail.device.kind === 'terminal'">
-                                    多帧策略：{{ frameModeLabel(detail.device.meta?.frameMode) }}
-                                    <el-select
-                                      :model-value="normalizeFrameMode(detail.device.meta?.frameMode)"
-                                      size="small"
-                                      style="width: 190px;"
-                                      @change="value => editFrameMode(detail.device, value)"
-                                    >
-                                      <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                    </el-select>
-                                  </span>
-                                </div>
+                                                                <el-descriptions :column="3" size="small" border class="device-desc">
+                                  <el-descriptions-item label="位置">{{ detail.device.location || '—' }}</el-descriptions-item>
+                                  <el-descriptions-item label="最后 IP">{{ detail.device.lastIp || '—' }}</el-descriptions-item>
+                                  <el-descriptions-item label="创建时间">{{ formatDateTime(detail.device.createdAt) }}</el-descriptions-item>
+                                  <el-descriptions-item label="站点">
+                                    {{ detail.device.siteId ? `#${detail.device.siteId}` : '—' }}
+                                  </el-descriptions-item>
+                                  <el-descriptions-item label="父设备">
+                                    {{ detail.device.parentId ? `#${detail.device.parentId}` : '—' }}
+                                  </el-descriptions-item>
+                                  <el-descriptions-item label="签名密钥">
+                                    <el-tag size="small" :type="detail.device.signingKeySet ? 'success' : 'danger'" effect="light">
+                                      {{ detail.device.signingKeySet ? '已配置' : '缺失' }}
+                                    </el-tag>
+                                  </el-descriptions-item>
+                                </el-descriptions>
+
+                                <el-form label-position="top" class="device-config" @submit.prevent>
+                                  <el-row :gutter="12">
+                                    <el-col :span="8">
+                                      <el-form-item label="设备类型">
+                                        <el-select
+                                          :model-value="detail.device.kind"
+                                          style="width: 100%;"
+                                          @change="value => editKind(detail.device, value)"
+                                        >
+                                          <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                        </el-select>
+                                      </el-form-item>
+                                    </el-col>
+                                    <el-col :span="8">
+                                      <el-form-item label="下行通道">
+                                        <el-select
+                                          :model-value="detail.device.transport"
+                                          style="width: 100%;"
+                                          @change="value => editTransport(detail.device, value)"
+                                        >
+                                          <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                        </el-select>
+                                      </el-form-item>
+                                    </el-col>
+                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
+                                      <el-form-item label="人脸分组">
+                                        <div class="config-inline">
+                                          <el-input :model-value="detail.device.meta?.faceGroup || 'default'" disabled />
+                                          <el-button size="small" @click="editFaceGroup(detail.device)">修改</el-button>
+                                        </div>
+                                      </el-form-item>
+                                    </el-col>
+                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
+                                      <el-form-item label="人脸模式">
+                                        <el-select
+                                          :model-value="faceModeSelectValue(detail.device.meta?.faceMode)"
+                                          style="width: 100%;"
+                                          @change="value => editFaceMode(detail.device, value)"
+                                        >
+                                          <el-option v-if="!detail.device.meta?.faceMode" label="未配置（按全局开关）" value="" disabled />
+                                          <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                        </el-select>
+                                      </el-form-item>
+                                    </el-col>
+                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
+                                      <el-form-item label="安全等级">
+                                        <el-select
+                                          :model-value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
+                                          style="width: 100%;"
+                                          @change="value => editSecurityLevel(detail.device, value)"
+                                        >
+                                          <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                        </el-select>
+                                      </el-form-item>
+                                    </el-col>
+                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
+                                      <el-form-item label="IR 活体">
+                                        <el-select
+                                          :model-value="normalizeIrMode(detail.device.meta?.irMode)"
+                                          style="width: 100%;"
+                                          @change="value => editIrMode(detail.device, value)"
+                                        >
+                                          <el-option v-for="option in IR_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                        </el-select>
+                                      </el-form-item>
+                                    </el-col>
+                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
+                                      <el-form-item label="多帧策略">
+                                        <el-select
+                                          :model-value="normalizeFrameMode(detail.device.meta?.frameMode)"
+                                          style="width: 100%;"
+                                          @change="value => editFrameMode(detail.device, value)"
+                                        >
+                                          <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                        </el-select>
+                                      </el-form-item>
+                                    </el-col>
+                                  </el-row>
+                                </el-form>
 
                                 <div>
                                   <h3 class="detail-title">设备能力</h3>
