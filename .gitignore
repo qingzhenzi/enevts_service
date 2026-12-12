@@ -29,3 +29,7 @@ coverage
 
 # Playwright CLI page snapshots
 .playwright-cli/
+
+# 本地模拟器设备凭据
+.sim-device.env
+.preview/
