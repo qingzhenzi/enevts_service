@@ -2320,3 +2320,83 @@ a:hover {
   --el-border-radius-base: 8px;
   --el-font-family: inherit;
 }
+
+/* ---------- 旧页面与 Element Plus 对齐皮肤 ---------- */
+/* 还没逐页迁移的页面（打卡记录、联动规则、画布外壳、登录/账号）沿用这些类，
+   这里统一到 Element Plus 的边框、圆角、字重和间距，避免新旧视觉割裂。 */
+.btn {
+  border-radius: 6px;
+  border-color: #dcdfe6;
+  color: #303133;
+  font-weight: 500;
+}
+
+.btn:hover {
+  color: var(--accent);
+  border-color: #c6e2ff;
+  background: #ecf5ff;
+}
+
+.btn-primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.btn-primary:hover {
+  color: #fff;
+  background: var(--accent-dark);
+  border-color: var(--accent-dark);
+}
+
+.btn-danger {
+  color: #f56c6c;
+  border-color: #fbc4c4;
+  background: #fef0f0;
+}
+
+.btn-danger:hover {
+  color: #fff;
+  background: #f56c6c;
+  border-color: #f56c6c;
+}
+
+.input,
+.select {
+  height: 32px;
+  border-color: #dcdfe6;
+  border-radius: 6px;
+}
+
+.input:focus,
+.select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.card {
+  border-color: #ebeef5;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.table th {
+  background: #fafafa;
+  color: #606266;
+  font-weight: 600;
+  border-bottom-color: #ebeef5;
+}
+
+.table td {
+  border-bottom-color: #ebeef5;
+}
+
+.badge {
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.modal {
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.18);
+}

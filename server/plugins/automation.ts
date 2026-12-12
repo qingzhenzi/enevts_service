@@ -17,6 +17,7 @@ export default defineNitroPlugin((nitroApp) => {
     globalRef.__automationRecoveryStarted = true
     void (async () => {
       try {
+        await (globalThis as any).__dbReady
         await recoverAutomationRuns()
       } catch (err) {
         log.warn('automation.plugin.recover_failed', { message: (err as Error).message })

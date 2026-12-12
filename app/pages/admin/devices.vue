@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ElMessage, ElMessageBox } from 'element-plus'
+
 definePageMeta({ layout: 'admin' })
 useHead({ title: '设备 · Enevts Admin' })
 
@@ -287,8 +289,17 @@ async function toggleStatus(device: any) {
 
 async function editFaceGroup(device: any) {
   const current = String(device.meta?.faceGroup ?? '')
-  const value = window.prompt('人脸分组（1:N 检索用，留空恢复默认）', current)
-  if (value === null) return
+  let value: string
+  try {
+    const result = await ElMessageBox.prompt('人脸分组（1:N 检索用，留空恢复默认）', '修改人脸分组', {
+      inputValue: current,
+      confirmButtonText: '保存',
+      cancelButtonText: '取消',
+    })
+    value = result.value ?? ''
+  } catch {
+    return
+  }
 
   const meta = { ...(device.meta ?? {}) }
   if (value.trim()) meta.faceGroup = value.trim()
@@ -299,13 +310,13 @@ async function editFaceGroup(device: any) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改人脸分组失败'))
+    ElMessage.error(apiErrorMessage(err, '修改人脸分组失败'))
   }
 }
 
 /** 修改人脸模式时必须展开原 meta，避免把 faceGroup 等其它字段覆盖掉 */
-async function editFaceMode(device: any, event: Event) {
-  const mode = normalizeFaceMode((event.target as HTMLSelectElement).value)
+async function editFaceMode(device: any, value: string) {
+  const mode = normalizeFaceMode(value)
   const meta = { ...(device.meta ?? {}), faceMode: mode }
 
   try {
@@ -313,14 +324,14 @@ async function editFaceMode(device: any, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改人脸模式失败'))
+    ElMessage.error(apiErrorMessage(err, '修改人脸模式失败'))
     await refreshDetail(device.id)
   }
 }
 
 /** 安全等级同样要保留 faceGroup/faceMode/irMode */
-async function editSecurityLevel(device: any, event: Event) {
-  const level = normalizeSecurityLevel((event.target as HTMLSelectElement).value)
+async function editSecurityLevel(device: any, value: string) {
+  const level = normalizeSecurityLevel(value)
   const meta = { ...(device.meta ?? {}), securityLevel: level }
 
   try {
@@ -328,14 +339,14 @@ async function editSecurityLevel(device: any, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改安全等级失败'))
+    ElMessage.error(apiErrorMessage(err, '修改安全等级失败'))
     await refreshDetail(device.id)
   }
 }
 
 /** IR 模式：required 需要终端真实具备 IR provider，否则 L2 校验会 fail-closed */
-async function editIrMode(device: any, event: Event) {
-  const mode = normalizeIrMode((event.target as HTMLSelectElement).value)
+async function editIrMode(device: any, value: string) {
+  const mode = normalizeIrMode(value)
   const meta = { ...(device.meta ?? {}), irMode: mode }
 
   try {
@@ -343,14 +354,14 @@ async function editIrMode(device: any, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改 IR 活体模式失败'))
+    ElMessage.error(apiErrorMessage(err, '修改 IR 活体模式失败'))
     await refreshDetail(device.id)
   }
 }
 
 /** 多帧策略：off/optional/required 都写回 meta，保留 faceGroup/faceMode/securityLevel/irMode */
-async function editFrameMode(device: any, event: Event) {
-  const mode = normalizeFrameMode((event.target as HTMLSelectElement).value)
+async function editFrameMode(device: any, value: string) {
+  const mode = normalizeFrameMode(value)
   const meta = { ...(device.meta ?? {}), frameMode: mode }
 
   try {
@@ -358,7 +369,7 @@ async function editFrameMode(device: any, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改多帧策略失败'))
+    ElMessage.error(apiErrorMessage(err, '修改多帧策略失败'))
     await refreshDetail(device.id)
   }
 }
@@ -370,10 +381,16 @@ function hasCapability(device: any, capability: string) {
   return declared.includes(capability)
 }
 
-async function editKind(device: any, event: Event) {
-  const kind = (event.target as HTMLSelectElement).value as DeviceKindValue
+async function editKind(device: any, value: string) {
+  const kind = value as DeviceKindValue
   if (kind === device.kind) return
-  if (!confirm(`把「${device.name}」改为「${kindLabel(kind)}」？能力会重置为该类型的默认值。`)) {
+  try {
+    await ElMessageBox.confirm(
+      `把「${device.name}」改为「${kindLabel(kind)}」？能力会重置为该类型的默认值。`,
+      '修改设备类型',
+      { type: 'warning', confirmButtonText: '修改', cancelButtonText: '取消' },
+    )
+  } catch {
     await refreshDetail(device.id)
     return
   }
@@ -383,13 +400,13 @@ async function editKind(device: any, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改设备类型失败'))
+    ElMessage.error(apiErrorMessage(err, '修改设备类型失败'))
     await refreshDetail(device.id)
   }
 }
 
-async function editTransport(device: any, event: Event) {
-  const transport = (event.target as HTMLSelectElement).value as DeviceTransportValue
+async function editTransport(device: any, value: string) {
+  const transport = value as DeviceTransportValue
   if (transport === device.transport) return
 
   try {
@@ -397,13 +414,12 @@ async function editTransport(device: any, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改下行通道失败'))
+    ElMessage.error(apiErrorMessage(err, '修改下行通道失败'))
     await refreshDetail(device.id)
   }
 }
 
-async function toggleCapability(device: any, capability: string, event: Event) {
-  const checked = (event.target as HTMLInputElement).checked
+async function toggleCapability(device: any, capability: string, checked: boolean) {
   const current = new Set<string>()
   for (const item of capabilityOptions(device.kind)) {
     if (hasCapability(device, item)) current.add(item)
@@ -412,7 +428,7 @@ async function toggleCapability(device: any, capability: string, event: Event) {
   else current.delete(capability)
 
   if (!current.size) {
-    window.alert('至少保留一项能力；清空会恢复该类型的默认能力。')
+    ElMessage.error('至少保留一项能力；清空会恢复该类型的默认能力。')
     await refreshDetail(device.id)
     return
   }
@@ -425,14 +441,22 @@ async function toggleCapability(device: any, capability: string, event: Event) {
     await refresh()
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
-    window.alert(apiErrorMessage(err, '修改能力失败'))
+    ElMessage.error(apiErrorMessage(err, '修改能力失败'))
     await refreshDetail(device.id)
   }
 }
 
 async function resetCredentials(device: any) {
   actionError.value = ''
-  if (!confirm(`重置「${device.name}」的凭据？旧令牌立即失效，设备需要用新令牌和新签名密钥重新配置。`)) return
+  try {
+    await ElMessageBox.confirm(
+      `重置「${device.name}」的凭据？旧令牌立即失效，设备需要用新令牌和新签名密钥重新配置。`,
+      '重置凭据',
+      { type: 'warning', confirmButtonText: '重置', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
 
   try {
     const result = await $fetch<any>(`/api/admin/devices/${device.id}/credentials`, { method: 'POST' })
@@ -486,7 +510,15 @@ async function toggleDetail(device: any) {
 }
 
 async function revokeToken(device: any, token: any) {
-  if (!confirm(`吊销令牌 ${token.tokenPrefix}…？`)) return
+  try {
+    await ElMessageBox.confirm(`吊销令牌 ${token.tokenPrefix}…？`, '吊销令牌', {
+      type: 'warning',
+      confirmButtonText: '吊销',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
   try {
     await $fetch(`/api/admin/devices/${device.id}/tokens/${token.id}`, { method: 'DELETE' })
     await refresh()
@@ -787,19 +819,25 @@ async function onExpandChange(row: any, rows: any[]) {
                                   <span>
                                     类型：
                                     <span class="badge" :class="kindBadgeClass(detail.device.kind)">{{ kindLabel(detail.device.kind) }}</span>
-                                    <select class="select" :value="detail.device.kind" @change="editKind(detail.device, $event)">
-                                      <option v-for="option in KIND_OPTIONS" :key="option.value" :value="option.value">
-                                        {{ option.label }}
-                                      </option>
-                                    </select>
+                                    <el-select
+                                      :model-value="detail.device.kind"
+                                      size="small"
+                                      style="width: 130px;"
+                                      @change="value => editKind(detail.device, value)"
+                                    >
+                                      <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                    </el-select>
                                   </span>
                                   <span>
                                     通道：{{ transportLabel(detail.device.transport) }}
-                                    <select class="select" :value="detail.device.transport" @change="editTransport(detail.device, $event)">
-                                      <option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :value="option.value">
-                                        {{ option.label }}
-                                      </option>
-                                    </select>
+                                    <el-select
+                                      :model-value="detail.device.transport"
+                                      size="small"
+                                      style="width: 120px;"
+                                      @change="value => editTransport(detail.device, value)"
+                                    >
+                                      <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                    </el-select>
                                   </span>
                                   <span v-if="detail.device.siteId">站点：#{{ detail.device.siteId }}</span>
                                   <span v-if="detail.device.parentId">父设备：#{{ detail.device.parentId }}</span>
@@ -813,70 +851,62 @@ async function onExpandChange(row: any, rows: any[]) {
                                   </span>
                                   <span v-if="detail.device.kind === 'terminal'">
                                     人脸模式：{{ faceModeLabel(detail.device.meta?.faceMode) }}
-                                    <select
-                                      class="select"
-                                      :value="faceModeSelectValue(detail.device.meta?.faceMode)"
-                                      @change="editFaceMode(detail.device, $event)"
+                                    <el-select
+                                      :model-value="faceModeSelectValue(detail.device.meta?.faceMode)"
+                                      size="small"
+                                      style="width: 170px;"
+                                      @change="value => editFaceMode(detail.device, value)"
                                     >
-                                      <option v-if="!detail.device.meta?.faceMode" value="" disabled>未配置（按全局开关）</option>
-                                      <option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :value="option.value">
-                                        {{ option.label }}
-                                      </option>
-                                    </select>
+                                      <el-option v-if="!detail.device.meta?.faceMode" label="未配置（按全局开关）" value="" disabled />
+                                      <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                    </el-select>
                                   </span>
                                   <span v-if="detail.device.kind === 'terminal'">
                                     安全等级：{{ securityLevelLabel(detail.device.meta?.securityLevel) }}
-                                    <select
-                                      class="select"
-                                      :value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
-                                      @change="editSecurityLevel(detail.device, $event)"
+                                    <el-select
+                                      :model-value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
+                                      size="small"
+                                      style="width: 240px;"
+                                      @change="value => editSecurityLevel(detail.device, value)"
                                     >
-                                      <option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :value="option.value">
-                                        {{ option.label }}
-                                      </option>
-                                    </select>
+                                      <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                    </el-select>
                                   </span>
                                   <span v-if="detail.device.kind === 'terminal'">
                                     IR 活体：{{ irModeLabel(detail.device.meta?.irMode) }}
-                                    <select
-                                      class="select"
-                                      :value="normalizeIrMode(detail.device.meta?.irMode)"
-                                      @change="editIrMode(detail.device, $event)"
+                                    <el-select
+                                      :model-value="normalizeIrMode(detail.device.meta?.irMode)"
+                                      size="small"
+                                      style="width: 260px;"
+                                      @change="value => editIrMode(detail.device, value)"
                                     >
-                                      <option v-for="option in IR_MODE_OPTIONS" :key="option.value" :value="option.value">
-                                        {{ option.label }}
-                                      </option>
-                                    </select>
+                                      <el-option v-for="option in IR_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                    </el-select>
                                   </span>
                                   <span v-if="detail.device.kind === 'terminal'">
                                     多帧策略：{{ frameModeLabel(detail.device.meta?.frameMode) }}
-                                    <select
-                                      class="select"
-                                      :value="normalizeFrameMode(detail.device.meta?.frameMode)"
-                                      @change="editFrameMode(detail.device, $event)"
+                                    <el-select
+                                      :model-value="normalizeFrameMode(detail.device.meta?.frameMode)"
+                                      size="small"
+                                      style="width: 190px;"
+                                      @change="value => editFrameMode(detail.device, value)"
                                     >
-                                      <option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :value="option.value">
-                                        {{ option.label }}
-                                      </option>
-                                    </select>
+                                      <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                                    </el-select>
                                   </span>
                                 </div>
 
                                 <div>
                                   <h3 class="detail-title">设备能力</h3>
-                                  <div style="display: flex; flex-wrap: wrap; gap: 8px 16px;">
-                                    <label
+                                  <div style="display: flex; flex-wrap: wrap; gap: 4px 18px;">
+                                    <el-checkbox
                                       v-for="capability in capabilityOptions(detail.device.kind)"
                                       :key="capability"
-                                      class="checkbox"
+                                      :model-value="hasCapability(detail.device, capability)"
+                                      @change="checked => toggleCapability(detail.device, capability, Boolean(checked))"
                                     >
-                                      <input
-                                        type="checkbox"
-                                        :checked="hasCapability(detail.device, capability)"
-                                        @change="toggleCapability(detail.device, capability, $event)"
-                                      />
-                                      <span>{{ capabilityLabel(capability) }}</span>
-                                    </label>
+                                      {{ capabilityLabel(capability) }}
+                                    </el-checkbox>
                                   </div>
                                   <div v-if="!capabilityOptions(detail.device.kind).length" class="muted">该类型没有可配置能力。</div>
                                 </div>
@@ -884,12 +914,12 @@ async function onExpandChange(row: any, rows: any[]) {
                                 <div v-if="history" class="history-block">
                                   <div class="history-head">
                                     <h3 class="detail-title">在线历史</h3>
-                                    <select v-model.number="historyDays" class="select history-days" @change="refreshDetail(device.id)">
-                                      <option :value="1">近 1 天</option>
-                                      <option :value="7">近 7 天</option>
-                                      <option :value="30">近 30 天</option>
-                                      <option :value="90">近 90 天</option>
-                                    </select>
+                                    <el-select v-model.number="historyDays" size="small" style="width: 110px;" @change="refreshDetail(device.id)">
+                                      <el-option label="近 1 天" :value="1" />
+                                      <el-option label="近 7 天" :value="7" />
+                                      <el-option label="近 30 天" :value="30" />
+                                      <el-option label="近 90 天" :value="90" />
+                                    </el-select>
                                   </div>
 
                                   <div class="history-summary">
@@ -911,26 +941,25 @@ async function onExpandChange(row: any, rows: any[]) {
                                     </div>
                                   </div>
 
-                                  <table class="table table-sm">
-                                    <thead>
-                                      <tr>
-                                        <th>开始</th>
-                                        <th>结束</th>
-                                        <th>时长</th>
-                                        <th>结束原因</th>
-                                        <th>来源 IP</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      <tr v-for="session in history.sessions" :key="session.id">
-                                        <td>{{ formatDateTime(session.startedAt) }}</td>
-                                        <td>{{ session.endedAt ? formatDateTime(session.endedAt) : '在线中' }}</td>
-                                        <td>{{ formatDuration(session.durationSec) }}</td>
-                                        <td>{{ closeReasonLabel(session.closeReason) }}</td>
-                                        <td class="muted">{{ session.sourceIp || '—' }}</td>
-                                      </tr>
-                                    </tbody>
-                                  </table>
+                                  <el-table :data="history.sessions" size="small" border>
+                                    <el-table-column label="开始" min-width="150">
+                                      <template #default="{ row }">{{ formatDateTime(row.startedAt) }}</template>
+                                    </el-table-column>
+                                    <el-table-column label="结束" min-width="140">
+                                      <template #default="{ row }">{{ row.endedAt ? formatDateTime(row.endedAt) : '在线中' }}</template>
+                                    </el-table-column>
+                                    <el-table-column label="时长" width="110">
+                                      <template #default="{ row }">{{ formatDuration(row.durationSec) }}</template>
+                                    </el-table-column>
+                                    <el-table-column label="结束原因" width="120">
+                                      <template #default="{ row }">{{ closeReasonLabel(row.closeReason) }}</template>
+                                    </el-table-column>
+                                    <el-table-column label="来源 IP" min-width="130">
+                                      <template #default="{ row }">
+                                        <span class="muted">{{ row.sourceIp || '—' }}</span>
+                                      </template>
+                                    </el-table-column>
+                                  </el-table>
                                   <div v-if="!history.sessions.length" class="muted">这段时间没有上线记录。</div>
 
                                   <div class="history-grid">
@@ -960,36 +989,40 @@ async function onExpandChange(row: any, rows: any[]) {
                                 </div>
 
                                 <h3 class="detail-title">令牌</h3>
-                                <table class="table table-sm">
-                                  <thead>
-                                    <tr>
-                                      <th>令牌前缀</th>
-                                      <th>标签</th>
-                                      <th>状态</th>
-                                      <th>最后使用</th>
-                                      <th>过期</th>
-                                      <th></th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    <tr v-for="token in detail.tokens" :key="token.id">
-                                      <td class="mono">{{ token.tokenPrefix }}…</td>
-                                      <td>{{ token.label || '—' }}</td>
-                                      <td>
-                                        <span class="badge" :class="token.active ? 'badge-ok' : 'badge-muted'">
-                                          {{ token.active ? '有效' : (token.revokedAt ? '已吊销' : '已过期') }}
-                                        </span>
-                                      </td>
-                                      <td class="muted">{{ formatDateTime(token.lastUsedAt) }}</td>
-                                      <td class="muted">{{ token.expiresAt ? formatDateTime(token.expiresAt) : '永久' }}</td>
-                                      <td>
-                                        <button class="btn btn-sm btn-danger" type="button" :disabled="!token.active" @click="revokeToken(device, token)">
-                                          吊销
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  </tbody>
-                                </table>
+                                <el-table :data="detail.tokens" size="small" border>
+                                  <el-table-column label="令牌前缀" min-width="140">
+                                    <template #default="{ row }">
+                                      <span class="mono">{{ row.tokenPrefix }}…</span>
+                                    </template>
+                                  </el-table-column>
+                                  <el-table-column label="标签" min-width="110">
+                                    <template #default="{ row }">{{ row.label || '—' }}</template>
+                                  </el-table-column>
+                                  <el-table-column label="状态" width="100">
+                                    <template #default="{ row }">
+                                      <el-tag size="small" :type="row.active ? 'success' : 'info'" effect="light">
+                                        {{ row.active ? '有效' : (row.revokedAt ? '已吊销' : '已过期') }}
+                                      </el-tag>
+                                    </template>
+                                  </el-table-column>
+                                  <el-table-column label="最后使用" min-width="150">
+                                    <template #default="{ row }">
+                                      <span class="muted">{{ formatDateTime(row.lastUsedAt) }}</span>
+                                    </template>
+                                  </el-table-column>
+                                  <el-table-column label="过期" min-width="140">
+                                    <template #default="{ row }">
+                                      <span class="muted">{{ row.expiresAt ? formatDateTime(row.expiresAt) : '永久' }}</span>
+                                    </template>
+                                  </el-table-column>
+                                  <el-table-column label="" width="80">
+                                    <template #default="{ row }">
+                                      <el-button size="small" type="danger" plain :disabled="!row.active" @click="revokeToken(device, row)">
+                                        吊销
+                                      </el-button>
+                                    </template>
+                                  </el-table-column>
+                                </el-table>
                               </div>
             <div v-if="!detail" class="muted">加载中…</div>
           </template>
