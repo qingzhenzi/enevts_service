@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url))
 const PUBLIC_DIR = join(ROOT, 'public')
-// 多帧 burst：最多 12 帧 + 1 张 IR，单帧上限 4 MiB，整体请求体仍受 API_BODY_LIMIT 约束。
+// 多帧 burst：最多 12 帧，单帧上限 4 MiB，整体请求体仍受 API_BODY_LIMIT 约束。
 const MAX_BURST_FRAMES = 12
 const MAX_IMAGE_CHARS = 4 * 1024 * 1024
 const API_BODY_LIMIT = 24 * 1024 * 1024
@@ -154,14 +154,6 @@ const SIM_SECURITY_LEVEL = (() => {
   return level
 })()
 
-const SIM_IR_MODE_ENV = (() => {
-  const mode = envString('SIM_IR_MODE', 'off').toLowerCase()
-  if (!['off', 'optional', 'required'].includes(mode)) {
-    failStartup('SIM_IR_MODE 只能是 off、optional 或 required')
-  }
-  return mode
-})()
-
 const SIM_BURST_FRAMES = envInt('SIM_BURST_FRAMES', 6, 1, MAX_BURST_FRAMES)
 const SIM_BURST_INTERVAL_MS = envInt('SIM_BURST_INTERVAL_MS', 120, 0, 1000)
 const SIM_FRAME_MODE = (() => {
@@ -173,17 +165,6 @@ const SIM_FRAME_MODE = (() => {
 })()
 // off 强制单帧（兼容旧终端，发送 image）；optional/required 按 SIM_BURST_FRAMES 采集并发送 images。
 const BURST_FRAMES = SIM_FRAME_MODE === 'off' ? 1 : SIM_BURST_FRAMES
-
-// L1 只使用 RGB：IR 配置被忽略，服务端也不读取/转发 irImage。
-const IR_MODE = SIM_SECURITY_LEVEL === 'L1' ? 'off' : SIM_IR_MODE_ENV
-const IR_REQUIRED = IR_MODE === 'required'
-const IR_ENABLED = IR_MODE !== 'off'
-
-if (SIM_SECURITY_LEVEL === 'L1' && SIM_IR_MODE_ENV !== 'off') {
-  log('warning', 'sim.startup.warning', {
-    warning: `SIM_SECURITY_LEVEL=L1 会忽略 SIM_IR_MODE=${SIM_IR_MODE_ENV}`,
-  })
-}
 
 if (PERSON_UID.length > 64) failStartup('PERSON_UID 不能超过 64 个字符')
 if (!/^evt_/.test(DEVICE_TOKEN)) {
@@ -326,12 +307,11 @@ function normalizeFaceBase(value, stage = 'challenge') {
   return url.href.replace(/\/+$/, '')
 }
 
-async function faceRequest(base, path, ticket, frames, irImage, stage) {
-  // 原样转发：legacy 单帧 image、多帧 images 数组互不覆盖；IR 为可选项且未采集时不出现 irImage。
+async function faceRequest(base, path, ticket, frames, stage) {
+  // 原样转发：legacy 单帧 image、多帧 images 数组互不覆盖。
   const payload = {}
   if (frames.image) payload.image = frames.image
   if (frames.images) payload.images = frames.images
-  if (irImage) payload.irImage = irImage
   const rawBody = JSON.stringify(payload)
   const { response, data } = await fetchJson(
     normalizeFaceBase(base, stage) + path,
@@ -451,11 +431,10 @@ function extractFrameStats(result) {
   return { frameCount, consistentFrames, consensus }
 }
 
-async function runFaceFlow(kind, frames, irImage, options = {}) {
+async function runFaceFlow(kind, frames, options = {}) {
   const flow = FLOWS[kind]
   const started = performance.now()
   const timings = {}
-  const irUsed = Boolean(irImage)
   let stage = flow.challengeStage
   let stageKey = 'challengeMs'
   let stageStarted = performance.now()
@@ -488,7 +467,7 @@ async function runFaceFlow(kind, frames, irImage, options = {}) {
     stage = flow.faceStage
     stageKey = 'faceMs'
     stageStarted = performance.now()
-    const receipt = await faceRequest(faceBase, flow.facePath, ticket, frames, irImage, flow.faceStage)
+    const receipt = await faceRequest(faceBase, flow.facePath, ticket, frames, flow.faceStage)
     timings.faceMs = elapsed(stageStarted)
 
     stage = flow.resultStage
@@ -530,8 +509,6 @@ async function runFaceFlow(kind, frames, irImage, options = {}) {
               mode: kind,
               decision,
               securityLevel: SIM_SECURITY_LEVEL,
-              irMode: IR_MODE,
-              irUsed,
             },
           },
         })
@@ -567,8 +544,6 @@ async function runFaceFlow(kind, frames, irImage, options = {}) {
       upstreamStatus: null,
       checkin,
       securityLevel: SIM_SECURITY_LEVEL,
-      irMode: IR_MODE,
-      irUsed,
     }
     if (kind === 'enroll') outcome.enrolled = result.enrolled === true
 
@@ -585,7 +560,7 @@ async function runFaceFlow(kind, frames, irImage, options = {}) {
   }
 
   timings.totalMs = elapsed(started)
-  return { ...outcome, securityLevel: SIM_SECURITY_LEVEL, irMode: IR_MODE, irUsed, timings }
+  return { ...outcome, securityLevel: SIM_SECURITY_LEVEL, timings }
 }
 
 function elapsed(started) {
@@ -690,45 +665,6 @@ function resolveFrames(body) {
   return { images, image }
 }
 
-/**
- * irImage 的本地策略：
- * - L1 / off：完全忽略，连格式都不校验，也不转发；
- * - optional：有就透传，没有也放行；
- * - required：必须提供，缺失时在换票前直接 400，不浪费一次性票据。
- *
- * 只做字符串/长度校验，不解码、不落盘、不打印。
- */
-function resolveIrImage(body) {
-  if (!IR_ENABLED) return null
-
-  const raw = body.irImage
-  if (raw === undefined || raw === null || raw === '') {
-    if (IR_REQUIRED) {
-      throw new SimError(
-        'sim_ir_required',
-        '当前安全等级为 L2 且 IR 模式为 required，必须打开 IR 摄像头并上传 irImage',
-        400,
-        'guard',
-      )
-    }
-    return null
-  }
-  if (typeof raw !== 'string') {
-    throw new SimError('sim_bad_ir_image', 'irImage 必须是字符串', 400, 'guard')
-  }
-  const irImage = raw.trim()
-  if (!irImage) {
-    if (IR_REQUIRED) {
-      throw new SimError('sim_ir_required', 'IR required 模式下 irImage 不能为空', 400, 'guard')
-    }
-    return null
-  }
-  if (irImage.length > MAX_IMAGE_CHARS) {
-    throw new SimError('sim_ir_image_too_large', 'irImage 过大', 413, 'guard')
-  }
-  return irImage
-}
-
 function requireCode(body) {
   const code = typeof body.code === 'string' ? body.code.trim() : ''
   if (!code) throw new SimError('sim_missing_code', '登记码 code 必填', 400)
@@ -809,9 +745,6 @@ async function handleApi(req, res, path) {
     const faceMode = meta.faceMode === 'verify' || meta.faceMode === 'identify' || meta.faceMode === 'both'
       ? meta.faceMode
       : SIM_MODE
-    const irMode = meta.irMode === 'off' || meta.irMode === 'optional' || meta.irMode === 'required'
-      ? meta.irMode
-      : IR_MODE
     const frameMode = meta.frameMode === 'off' || meta.frameMode === 'optional' || meta.frameMode === 'required'
       ? meta.frameMode
       : SIM_FRAME_MODE
@@ -824,8 +757,6 @@ async function handleApi(req, res, path) {
       autoCaptureSec: AUTO_CAPTURE_SEC,
       direction: SIM_DIRECTION,
       securityLevel,
-      irMode,
-      irRequired: securityLevel === 'L2' && irMode === 'required',
       burstFrames: frameMode === 'off' ? 1 : BURST_FRAMES,
       burstIntervalMs: SIM_BURST_INTERVAL_MS,
       frameMode,
@@ -873,10 +804,9 @@ async function handleApi(req, res, path) {
 
     const body = await readJson(req)
     const frames = resolveFrames(body)
-    const irImage = resolveIrImage(body)
 
     if (path === '/api/verify') {
-      const result = await runFaceFlow('verify', frames, irImage, { personUid: optionalPersonUid(body) })
+      const result = await runFaceFlow('verify', frames, { personUid: optionalPersonUid(body) })
       log('info', 'sim.flow', {
         kind: 'verify',
         ok: result.ok,
@@ -884,8 +814,6 @@ async function handleApi(req, res, path) {
         code: result.code,
         verified: result.verified,
         decision: result.decision,
-        irUsed: result.irUsed,
-        irMode: result.irMode,
         frameMode: SIM_FRAME_MODE,
         frames: frames.images?.length ?? 1,
         durationMs: result.timings.totalMs,
@@ -895,7 +823,7 @@ async function handleApi(req, res, path) {
     }
 
     if (path === '/api/identify') {
-      const result = await runFaceFlow('identify', frames, irImage)
+      const result = await runFaceFlow('identify', frames)
       log('info', 'sim.flow', {
         kind: 'identify',
         ok: result.ok,
@@ -903,8 +831,6 @@ async function handleApi(req, res, path) {
         code: result.code,
         verified: result.verified,
         decision: result.decision,
-        irUsed: result.irUsed,
-        irMode: result.irMode,
         frameMode: SIM_FRAME_MODE,
         frames: frames.images?.length ?? 1,
         durationMs: result.timings.totalMs,
@@ -915,7 +841,7 @@ async function handleApi(req, res, path) {
 
     const code = requireCode(body)
     const personUid = optionalPersonUid(body)
-    const result = await runFaceFlow('enroll', frames, irImage, { code, personUid })
+    const result = await runFaceFlow('enroll', frames, { code, personUid })
     log('info', 'sim.flow', {
       kind: 'enroll',
       ok: result.ok,
@@ -923,8 +849,6 @@ async function handleApi(req, res, path) {
       code: result.code,
       verified: result.verified,
       decision: result.decision,
-      irUsed: result.irUsed,
-      irMode: result.irMode,
       frameMode: SIM_FRAME_MODE,
       frames: frames.images?.length ?? 1,
       durationMs: result.timings.totalMs,
@@ -1038,8 +962,6 @@ server.listen(SIM_PORT, '127.0.0.1', () => {
     faceService: FACE_SERVICE_OVERRIDE,
     autoCaptureSec: AUTO_CAPTURE_SEC,
     securityLevel: SIM_SECURITY_LEVEL,
-    irMode: IR_MODE,
-    irRequired: IR_REQUIRED,
     frameMode: SIM_FRAME_MODE,
     burstFrames: BURST_FRAMES,
     burstIntervalMs: SIM_BURST_INTERVAL_MS,

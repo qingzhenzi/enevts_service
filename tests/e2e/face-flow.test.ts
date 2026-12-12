@@ -189,7 +189,7 @@ beforeAll(async () => {
     insert into devices
       (public_id, name, status, hmac_secret_enc, heartbeat_interval_sec, meta, created_at, updated_at)
     values (?, ?, 'active', ?, 60, ?, ?, ?)
-  `).run('dev_face_flow', '人脸流程设备', encryptDeviceSecret(secret), JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'both', securityLevel: 'L1', irMode: 'off', frameMode: 'off' }), now, now)
+  `).run('dev_face_flow', '人脸流程设备', encryptDeviceSecret(secret), JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'both', securityLevel: 'L1', frameMode: 'off' }), now, now)
   deviceId = Number(device.lastInsertRowid)
 
   db.prepare(`
@@ -312,40 +312,39 @@ describe('cross-service face flow', () => {
     try {
       // L2 + faceMode=both：即使全局 FACE_IDENTIFY_ENABLED=true，也必须直接 403
       db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'both', securityLevel: 'L2', irMode: 'required' }), deviceId)
+        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'both', securityLevel: 'L2' }), deviceId)
       const identify = await post('/api/device/face/identify-challenge', '', authHeaders('/api/device/face/identify-challenge'))
       expect(identify.status).toBe(403)
       expect(identify.data.data.code).toBe('face_identify_disabled_for_l2')
 
       // L2 判断先于 faceMode=verify 的设备级拒绝
       db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L2', irMode: 'off' }), deviceId)
+        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L2' }), deviceId)
       const byFaceMode = await post('/api/device/face/identify-challenge', '', authHeaders('/api/device/face/identify-challenge'))
       expect(byFaceMode.status).toBe(403)
       expect(byFaceMode.data.data.code).toBe('face_identify_disabled_for_l2')
 
-      // 1:1 仍然可以签发，且票据带上设备当前 level/irMode
+      // 1:1 仍然可以签发，且票据带上设备当前 level
       db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'both', securityLevel: 'L2', irMode: 'required' }), deviceId)
+        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'both', securityLevel: 'L2' }), deviceId)
       const body = JSON.stringify({ personUid: 'FACE-1' })
       const challenge = await post('/api/device/face/verify-challenge', body, authHeaders('/api/device/face/verify-challenge', body))
       expect(challenge.status).toBe(200)
 
       const claims = verifyFaceTicket(challenge.data.ticket, ticketPublic, { kid: 'flow-ticket' })
       expect(claims.level).toBe('L2')
-      expect(claims.irMode).toBe('required')
-    } finally {
-      // 恢复种子设备的 L1/off，避免影响后续用例
+      } finally {
+      // 恢复种子设备的安全配置，避免影响后续用例
       db.prepare('update devices set meta = ? where id = ?').run(original.meta, deviceId)
     }
   })
 
-  it('accepts L2 + irMode=off 1:1 and rejects L2 required without IR', async () => {
+  it('accepts L2-Basic 1:1 (card/PIN + 1:1 + RGB liveness, no IR)', async () => {
     const original = db.prepare('select meta from devices where id = ?').get(deviceId) as { meta: string | null }
     try {
-      // L2-Basic：卡/PIN + 1:1 + RGB 活体；IR off 时不要求 irImage，回执带 level/irMode。
+      // L2-Basic：卡/PIN + 1:1 + RGB 活体；本系统不做 IR，回执只带 level。
       db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L2', irMode: 'off' }), deviceId)
+        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L2' }), deviceId)
 
       const body = JSON.stringify({ personUid: 'FACE-1' })
       const challenge = await post('/api/device/face/verify-challenge', body, authHeaders('/api/device/face/verify-challenge', body))
@@ -355,21 +354,11 @@ describe('cross-service face flow', () => {
       expect(face.status).toBe(200)
       const receipt = verifyFaceResult(face.data.receipt, resultPublic, { kid: 'flow-result' })
       expect(receipt.level).toBe('L2')
-      expect(receipt.irMode).toBe('off')
 
       const resultBody = JSON.stringify({ receipt: face.data.receipt })
       const result = await post('/api/device/face/verify-result', resultBody, authHeaders('/api/device/face/verify-result', resultBody))
       expect(result.status).toBe(200)
       expect(result.data.verified).toBe(true)
-
-      // L2 + required：没有 irImage，face-service 必须在消费票据前 400。
-      db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L2', irMode: 'required' }), deviceId)
-      const requiredChallenge = await post('/api/device/face/verify-challenge', body, authHeaders('/api/device/face/verify-challenge', body))
-      expect(requiredChallenge.status).toBe(200)
-      const required = await faceCall('/v1/verify', requiredChallenge.data.ticket, { image })
-      expect(required.status).toBe(400)
-      expect(required.data.error?.code ?? required.data.code).toBe('ir_required')
     } finally {
       db.prepare('update devices set meta = ? where id = ?').run(original.meta, deviceId)
     }
@@ -379,7 +368,7 @@ describe('cross-service face flow', () => {
     const original = db.prepare('select meta from devices where id = ?').get(deviceId) as { meta: string | null }
     try {
       db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L1', irMode: 'off', frameMode: 'required' }), deviceId)
+        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L1', frameMode: 'required' }), deviceId)
 
       const body = JSON.stringify({ personUid: 'FACE-1' })
       const challenge = await post('/api/device/face/verify-challenge', body, authHeaders('/api/device/face/verify-challenge', body))
@@ -405,7 +394,6 @@ describe('cross-service face flow', () => {
         exp: now + 60,
         ...(ticketClaims.group ? { group: ticketClaims.group } : {}),
         ...(ticketClaims.level ? { level: ticketClaims.level } : {}),
-        ...(ticketClaims.irMode ? { irMode: ticketClaims.irMode } : {}),
       }
 
       // 直接签一条帧数达标但缺 consensus 的回执：required 必须 403
@@ -440,7 +428,7 @@ describe('cross-service face flow', () => {
     const original = db.prepare('select meta from devices where id = ?').get(deviceId) as { meta: string | null }
     try {
       db.prepare('update devices set meta = ? where id = ?')
-        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L1', irMode: 'off', frameMode: 'optional' }), deviceId)
+        .run(JSON.stringify({ faceGroup: 'e2e-group', faceMode: 'verify', securityLevel: 'L1', frameMode: 'optional' }), deviceId)
       const body = JSON.stringify({ personUid: 'FACE-1' })
       const challenge = await post('/api/device/face/verify-challenge', body, authHeaders('/api/device/face/verify-challenge', body))
       expect(challenge.status).toBe(200)

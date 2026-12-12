@@ -5,7 +5,6 @@ import {
   FACE_DEFAULT_BURST_MIN_CONSISTENT,
   FACE_DEFAULT_BURST_MIN_FRAMES,
   FACE_NIL_SUBJECT,
-  faceIrModeOf,
   faceSecurityLevelOf,
   generateEnrollCode,
   hashEnrollCode,
@@ -16,7 +15,6 @@ import {
   verifyFaceDeletionReceipt,
   verifyFaceResult,
   type FaceFrameMode,
-  type FaceIrMode,
   type FaceResultClaims,
   type FaceSecurityLevel,
 } from '~~/shared/face-protocol'
@@ -65,12 +63,6 @@ export function normalizeSecurityLevel(value: unknown, fallback: FaceSecurityLev
   return text === 'L1' || text === 'L2' ? text : fallback
 }
 
-/** 设备 meta.irMode：非法值回退 fallback（默认 off，不宣称 IR 防护）；写入票据前统一成小写 */
-export function normalizeIrMode(value: unknown, fallback: FaceIrMode = 'off'): FaceIrMode {
-  const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
-  return text === 'off' || text === 'optional' || text === 'required' ? text : fallback
-}
-
 /** 设备 meta.frameMode：非法值回退 fallback（默认 off，兼容旧终端单帧）；写入票据前统一成小写 */
 export function normalizeFrameMode(value: unknown, fallback: FaceFrameMode = 'off'): FaceFrameMode {
   const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
@@ -81,7 +73,6 @@ export function normalizeFrameMode(value: unknown, fallback: FaceFrameMode = 'of
 export function deviceFaceSecurity(device: DevicePrincipal) {
   return {
     level: normalizeSecurityLevel(device.meta?.securityLevel),
-    irMode: normalizeIrMode(device.meta?.irMode),
   }
 }
 
@@ -309,9 +300,8 @@ interface ChallengeInput {
   device: DevicePrincipal
   purpose: 'enroll' | 'verify' | 'identify'
   groupId: string
-  /** 设备级安全配置；缺省按 L1/off，票据与回执必须一致 */
+  /** 设备级安全配置；缺省按 L1，票据与回执必须一致 */
   level?: FaceSecurityLevel
-  irMode?: FaceIrMode
   /** 多帧 burst/共识策略；缺省 off，票据带上供终端决定采集帧数 */
   frame?: DeviceFaceFramePolicy
   sourceIp: string | null
@@ -324,7 +314,6 @@ async function createChallenge(input: ChallengeInput) {
   const jti = token(18)
   const nonce = token(24)
   const level = normalizeSecurityLevel(input.level)
-  const irMode = normalizeIrMode(input.irMode)
   const frameMode = normalizeFrameMode(input.frame?.mode)
   const minFrames = input.frame?.minFrames ?? FACE_DEFAULT_BURST_MIN_FRAMES
   const minConsistent = Math.min(
@@ -359,7 +348,6 @@ async function createChallenge(input: ChallengeInput) {
     group: input.groupId,
     nonce,
     level,
-    irMode,
     frameMode,
     minFrames,
     minConsistent,
@@ -465,7 +453,6 @@ export async function issueFaceEnrollTicket(input: {
     purpose: 'enroll',
     groupId: normalizeFaceGroup(subject.groupId, config.defaultGroup),
     level: security.level,
-    irMode: security.irMode,
     frame,
     sourceIp: input.sourceIp ?? null,
   })
@@ -479,7 +466,6 @@ export async function issueFaceEnrollTicket(input: {
     meta: {
       challengeId: challenge.challengeId,
       level: security.level,
-      irMode: security.irMode,
       frameMode: frame.mode,
       minFrames: frame.minFrames,
       minConsistent: frame.minConsistent,
@@ -518,7 +504,6 @@ export async function issueFaceVerifyTicket(input: {
     purpose: 'verify',
     groupId: normalizeFaceGroup(subject.groupId, config.defaultGroup),
     level: security.level,
-    irMode: security.irMode,
     frame,
     sourceIp: input.sourceIp ?? null,
   })
@@ -586,7 +571,6 @@ export async function issueFaceIdentifyTicket(input: {
     purpose: 'identify',
     groupId,
     level: security.level,
-    irMode: security.irMode,
     frame,
     sourceIp: input.sourceIp ?? null,
   })
@@ -639,13 +623,9 @@ export async function consumeFaceReceipt(input: {
   const security = deviceFaceSecurity(input.device)
   const frame = deviceFaceFrames(input.device, config)
   const receiptLevel = faceSecurityLevelOf(claims)
-  const receiptIrMode = faceIrModeOf(claims)
-  // 审计统一记录 level/irMode/irLiveness/irSkipped 和帧统计；IR 图/分数一律不落审计。
+  // 审计统一记录 level 和帧统计。
   const securityMeta = {
     level: security.level,
-    irMode: security.irMode,
-    irLiveness: claims.irLiveness ?? null,
-    irSkipped: claims.irSkipped ?? null,
     frameMode: frame.mode,
     frameCount: claims.frameCount ?? null,
     consistentFrames: claims.consistentFrames ?? null,
@@ -705,9 +685,9 @@ export async function consumeFaceReceipt(input: {
     })
   }
 
-  // 回执的 level/irMode 必须与设备当前 meta 一致：防止 L1 回执被拿到 L2 设备上使用，
+  // 回执的 level 必须与设备当前 meta 一致：防止 L1 回执被拿到 L2 设备上使用，
   // 也防止设备从 L2 降级后继续消费 L2 回执。
-  if (receiptLevel !== security.level || receiptIrMode !== security.irMode) {
+  if (receiptLevel !== security.level) {
     await recordFaceAudit({
       personId: challenge.personId ?? null,
       subjectId: challenge.subjectId ?? null,
@@ -717,7 +697,6 @@ export async function consumeFaceReceipt(input: {
       meta: {
         ...securityMeta,
         receiptLevel,
-        receiptIrMode,
       },
     })
     throw createError({
@@ -755,7 +734,7 @@ export async function consumeFaceReceipt(input: {
     })
   }
 
-  // 活体/IR 是安全门禁，必须先于“正向结果”的帧共识检查；否则 no_match/活体失败
+  // 活体是安全门禁，必须先于“正向结果”的帧共识检查；否则 no_match/活体失败
   // 会被误报成 frame_consensus_required，且挑战已经被消费。
   if (security.level === 'L2' && claims.liveness !== true) {
     await recordFaceAudit({
@@ -772,24 +751,6 @@ export async function consumeFaceReceipt(input: {
       data: { code: 'liveness_required' },
     })
   }
-  // irMode=required 与 level 独立：L1 设备也不允许“配了 required 却不检查 IR”。
-  if (security.irMode === 'required'
-    && (claims.irLiveness !== true || claims.irSkipped === true)) {
-    await recordFaceAudit({
-      personId: challenge.personId ?? null,
-      subjectId: challenge.subjectId ?? null,
-      deviceId: input.device.id,
-      action: claims.purpose,
-      outcome: 'ir_liveness_required',
-      meta: securityMeta,
-    })
-    throw createError({
-      statusCode: 403,
-      message: 'L2 要求 IR 活体通过（IR 不可用或未通过）',
-      data: { code: 'ir_liveness_required' },
-    })
-  }
-
   const positiveOutcome = claims.outcome === 'match'
     || claims.outcome === 'identified'
     || claims.outcome === 'enrolled'

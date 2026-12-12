@@ -37,8 +37,8 @@ export type AutomationTriggerType =
 
 /**
  * 触发器参数。不同 type 只读取其中一部分字段（见 §5.1）：
- * - face.verified：terminalDeviceId, decision, personId, level, irMode
- * - face.rejected：terminalDeviceId, reason, personId, level, irMode
+ * - face.verified：terminalDeviceId, decision, personId, level
+ * - face.rejected：terminalDeviceId, reason, personId, level
  * - access.verified：method, direction, terminalDeviceId, personId
  * - door.opened / door.closed / door.held：durationMs（P2）
  * - device.online / device.offline：lastSeenAt（P2）
@@ -58,8 +58,6 @@ export interface AutomationTriggerParams {
   personId?: number
   /** 人脸安全等级，见 shared/face-protocol.ts（旧数据缺省按 L1） */
   level?: 'L1' | 'L2'
-  /** IR 活体模式，见 shared/face-protocol.ts（旧数据缺省按 off） */
-  irMode?: 'off' | 'optional' | 'required'
   /** access.verified 的验证方式 */
   method?: 'card' | 'pin' | 'face'
   /** 进入/离开；只对带方向的事件生效 */

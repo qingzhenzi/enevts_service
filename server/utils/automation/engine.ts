@@ -123,7 +123,6 @@ export interface TriggerAutomationInput {
   method?: string | null
   direction?: 'in' | 'out' | null
   level?: 'L1' | 'L2' | null
-  irMode?: 'off' | 'optional' | 'required' | null
   durationMs?: number | null
   actorId?: number | null
 }
@@ -1030,7 +1029,6 @@ function buildEvent(input: TriggerAutomationInput, receivedAt: Date): Automation
     method: input.method ?? null,
     direction: input.direction ?? null,
     level: input.level ?? null,
-    irMode: input.irMode ?? null,
     durationMs: input.durationMs ?? null,
     actorId: input.actorId ?? null,
   }
@@ -1241,8 +1239,7 @@ async function prepareRule(ctx: PrepareContext, rule: AutomationRule): Promise<P
       method: input.method ?? null,
       direction: input.direction ?? null,
       level: input.level ?? null,
-      irMode: input.irMode ?? null,
-      ...(input.payload ?? {}),
+        ...(input.payload ?? {}),
     }
 
     const inserted = await insertRunAndActions({

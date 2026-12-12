@@ -14,14 +14,6 @@ export interface FaceServiceConfig {
   engineToken: string | null
   engineTimeoutMs: number
 
-  /**
-   * IR 活体 provider。null 表示未配置：L2 + irMode=required 会 fail-closed（503），
-   * irMode=optional 会标记 irSkipped，绝不 mock 成“通过”。
-   */
-  irLivenessUrl: string | null
-  irLivenessToken: string | null
-  irLivenessTimeoutMs: number
-
   ticketPublicKey: KeyObject
   ticketKid: string | null
   resultPrivateKey: KeyObject
@@ -123,17 +115,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FaceServiceCon
     warnings.push('FACE_BURST_MIN_FRAMES/FACE_BURST_MIN_CONSISTENT 已按 FACE_BURST_MAX_FRAMES 收敛')
   }
 
-  // IR 是可选第二张图：body 要能同时装下 RGB + IR 两份 base64，否则 L2 请求会在
-  // 进入业务逻辑之前就被 413 拦掉。
-  const irLivenessUrl = (env.FACE_IR_LIVENESS_URL ?? '').trim().replace(/\/+$/, '') || null
-  if (irLivenessUrl && !/^https?:\/\//i.test(irLivenessUrl)) {
-    throw new Error('FACE_IR_LIVENESS_URL 必须是 http(s) URL')
-  }
-  const irLivenessToken = (env.FACE_IR_LIVENESS_TOKEN ?? '').trim() || null
-  if (irLivenessToken && !irLivenessUrl) {
-    warnings.push('FACE_IR_LIVENESS_TOKEN 已设置但 FACE_IR_LIVENESS_URL 为空：IR 活体不会启用')
-  }
-
   const tlsCert = (env.FACE_TLS_CERT ?? '').trim()
   const tlsKey = (env.FACE_TLS_KEY ?? '').trim()
   if (Boolean(tlsCert) !== Boolean(tlsKey)) {
@@ -170,10 +151,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FaceServiceCon
     engineToken: (env.FACE_ENGINE_TOKEN ?? '').trim() || null,
     engineTimeoutMs: intEnv(env.FACE_ENGINE_TIMEOUT_MS, 8_000, 500, 60_000),
 
-    irLivenessUrl,
-    irLivenessToken,
-    irLivenessTimeoutMs: intEnv(env.FACE_IR_LIVENESS_TIMEOUT_MS, 3_000, 200, 30_000),
-
     ticketPublicKey: loadFacePublicKey(env.FACE_TICKET_PUBLIC_KEY ?? '', 'FACE_TICKET_PUBLIC_KEY'),
     ticketKid: (env.FACE_TICKET_KID ?? '').trim() || null,
     resultPrivateKey: loadFacePrivateKey(env.FACE_RESULT_PRIVATE_KEY ?? '', 'FACE_RESULT_PRIVATE_KEY'),
@@ -202,10 +179,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FaceServiceCon
     burstMinPairwise: numberEnv(env.FACE_BURST_MIN_PAIRWISE, 0.45, 0.05, 0.99),
 
     maxImageBytes,
-    // 最多 burstMaxFrames 张 RGB + 1 张 IR，各自 maxImageBytes，base64 膨胀 4/3，再留 JSON 余量。
-    // 无论是否配置 IR provider 都按满帧放宽：optional 模式在 provider 临时不可用时
-    // 仍会收到 IR 图，不能因为配置缺失就把请求 413 掉。
-    maxBodyBytes: Math.ceil(maxImageBytes * (burstMaxFrames + 1) * 4 / 3) + 64 * 1024,
+    // 最多 burstMaxFrames 张 RGB，各自 maxImageBytes，base64 膨胀 4/3，再留 JSON 余量。
+    maxBodyBytes: Math.ceil(maxImageBytes * burstMaxFrames * 4 / 3) + 64 * 1024,
     rateLimitPerMinute: intEnv(env.FACE_RATE_LIMIT_PER_MIN, 120, 1, 100_000),
     rateLimitPerIpPerMinute: intEnv(env.FACE_RATE_LIMIT_PER_IP_PER_MIN, 300, 1, 100_000),
     trustProxy,

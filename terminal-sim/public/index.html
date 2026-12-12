@@ -16,7 +16,6 @@
       <div class="top-meta">
         <span id="labelText" class="device-label">门禁终端</span>
         <span id="levelBadge" class="pill level">L1</span>
-        <span id="irBadge" class="pill ir">IR off</span>
         <span id="modeBadge" class="pill mode">1:1</span>
         <span id="connStatus" class="conn offline" title="控制面连接状态">未连接</span>
       </div>
@@ -60,48 +59,9 @@
           <canvas id="canvas" hidden></canvas>
         </div>
 
-        <section id="irSection" class="ir-section" aria-label="IR 采集源" hidden>
-          <div class="panel-head compact">
-            <h2>IR 摄像头</h2>
-            <span id="irState" class="pill">未打开</span>
-          </div>
-          <div class="source-controls">
-            <label class="field grow" for="irDeviceSelect">
-              <span>IR 摄像头 / 视频源</span>
-              <select id="irDeviceSelect">
-                <option value="">默认 IR 摄像头</option>
-              </select>
-            </label>
-            <button id="refreshIrDevices" class="btn subtle" type="button">刷新 IR</button>
-            <button id="startIrCamera" class="btn" type="button">打开 IR</button>
-            <button id="stopIrStream" class="btn subtle danger" type="button" disabled>关闭 IR</button>
-          </div>
-
-          <div class="video-wrap ir-video-wrap">
-            <video id="irVideo" autoplay muted playsinline></video>
-            <div id="irVideoPlaceholder" class="video-placeholder">
-              <strong>IR 未打开</strong>
-              <span>L2 下选择红外摄像头后点“打开 IR”；采集时会抓 RGB（按连拍 N 帧）+ 1 张 IR。</span>
-            </div>
-          </div>
-
-          <div class="snapshot-row">
-            <div class="snapshot-head">
-              <span>最近 IR 抓拍</span>
-              <span id="irSnapshotMeta" class="muted">无</span>
-            </div>
-            <img id="irSnapshot" alt="最近 IR 抓拍预览" hidden>
-            <canvas id="irCanvas" hidden></canvas>
-          </div>
-
-          <p class="help">
-            IR 只用于 L2 活体；没打开 IR 时页面不会发 irImage。IR 图与 RGB 一样只在内存转发、不写日志、不落盘。
-          </p>
-        </section>
-
         <p class="help">
           摄像头支持本机 webcam、Android USB webcam（UVC）和 v4l2loopback；
-          scrcpy 窗口用“屏幕捕获”选择。页面只把 RGB/IR JPEG 发给本地 Node，不写日志、不落盘。
+          scrcpy 窗口用“屏幕捕获”选择。页面只把 RGB JPEG 发给本地 Node，不写日志、不落盘。
         </p>
       </section>
 
@@ -143,10 +103,6 @@
             <strong id="securityInfo">—</strong>
           </div>
           <div class="info">
-            <span>IR 模式</span>
-            <strong id="irInfo">—</strong>
-          </div>
-          <div class="info">
             <span>连拍</span>
             <strong id="burstInfo">—</strong>
           </div>
@@ -166,7 +122,6 @@
           <button id="identify" class="btn primary" type="button">1:N 识别</button>
         </div>
         <p id="autoNote" class="help auto-note" hidden></p>
-        <p id="irGuardNote" class="help ir-note" hidden></p>
 
         <div class="enroll-box">
           <div class="panel-head compact">
@@ -196,7 +151,7 @@
         </div>
 
         <p class="help">
-          通过/拒绝以控制面回执为准，页面不显示分数；RGB/IR 图像只经过本机 Node → face-service。
+          通过/拒绝以控制面回执为准，页面不显示分数；RGB 图像只经过本机 Node → face-service。
           连拍按 SIM_FRAME_MODE / SIM_BURST_FRAMES 采集，off 时只发送单帧 image 兼容旧终端。
         </p>
       </section>
@@ -231,7 +186,7 @@
 
     <footer class="footer">
       终端模拟器只负责设备 HMAC、票据和回执，不做人脸分析；设备 token/secret 不下发浏览器。
-      L2 + IR 只模拟多帧 RGB + 1 张 IR 的采集与转发，真实 IR 活体由 face-service/IR provider 判定。
+      L2-Basic：只模拟多帧 RGB 采集与转发 + RGB 活体。
     </footer>
   </div>
   <script type="module" src="/app.js"></script>

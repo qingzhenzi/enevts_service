@@ -318,7 +318,7 @@ Content-Type: application/json
   **不记录图像、base64、embedding、模板、token、Authorization、完整票据**；
 - runtime symlink 目录只含模型链接，不包含/复制模型文件；
 - 容器示例使用非 root、只读根文件系统、`cap_drop: ALL`、仅映射到宿主机 loopback；
-- 引擎本身不终止 TLS。生产应把它放在 loopback / 独立 Docker 网络 / mTLS 网关后面。
+- 引擎本身不终止 TLS。生产应把它放在 loopback / 独立 Docker 网络后面，只允许内网访问。
 
 ---
 

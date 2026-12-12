@@ -212,27 +212,9 @@ body {
   background: var(--amber-bg);
 }
 
-.pill.ir {
-  color: var(--faint);
-}
 
-.pill.ir.optional {
-  color: var(--blue);
-  border-color: rgba(56, 189, 248, 0.35);
-  background: var(--blue-bg);
-}
 
-.pill.ir.required {
-  color: var(--amber);
-  border-color: rgba(245, 158, 11, 0.45);
-  background: var(--amber-bg);
-}
 
-.pill.ir-on {
-  color: var(--green);
-  border-color: rgba(34, 197, 94, 0.4);
-  background: var(--green-bg);
-}
 
 .source-controls {
   display: flex;
@@ -408,8 +390,7 @@ input:focus {
   color: var(--muted);
 }
 
-#snapshot,
-#irSnapshot {
+#snapshot {
   width: 96px;
   height: 54px;
   border-radius: 7px;
@@ -418,58 +399,19 @@ input:focus {
   background: #000;
 }
 
-#snapshotMeta,
-#irSnapshotMeta {
+#snapshotMeta {
   font-family: var(--mono);
   font-size: 11px;
   justify-self: end;
 }
 
-.ir-section {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border);
-}
 
-.ir-section[hidden] {
-  display: none;
-}
 
-.ir-video-wrap {
-  flex: 0 0 auto;
-  min-height: 150px;
-}
 
-.ir-video-wrap video {
-  min-height: 150px;
-  max-height: 34vh;
-}
 
-.ir-note {
-  padding: 6px 9px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-}
 
-.ir-note.warn {
-  color: var(--amber);
-  border-color: rgba(245, 158, 11, 0.3);
-  background: var(--amber-bg);
-}
 
-.ir-note.danger {
-  color: var(--red);
-  border-color: rgba(239, 68, 68, 0.3);
-  background: var(--red-bg);
-}
 
-.ir-note.ok {
-  color: var(--green);
-  border-color: rgba(34, 197, 94, 0.25);
-  background: var(--green-bg);
-}
 
 .info-grid {
   display: grid;
@@ -679,8 +621,7 @@ input:focus {
     grid-template-columns: 72px 1fr auto;
   }
 
-  #snapshot,
-  #irSnapshot {
+  #snapshot {
     width: 72px;
     height: 42px;
   }

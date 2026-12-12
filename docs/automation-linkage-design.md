@@ -198,7 +198,7 @@
 
 | type | 来源 | 关键字段 |
 | --- | --- | --- |
-| `face.verified` | `verify-result` / `identify-result` | `terminalDeviceId`、`decision`、`personId`、`level`、`irMode` |
+| `face.verified` | `verify-result` / `identify-result` | `terminalDeviceId`、`decision`、`personId`、`level` |
 | `face.rejected` | 同上 | `reason`（no_match / liveness_failed / consent_expired） |
 | `access.verified` | `events.post` | `method`（card/pin/face）、`direction` |
 | `door.opened` / `door.closed` / `door.held` | 门磁上报 | `durationMs`（P2） |
@@ -584,7 +584,7 @@ SSE 适合“浏览器持续收事件”，不适合“终端等一次开锁结�
 | 维度 | WebSocket（自建） | MQTT（EMQX/Mosquitto） | 本项目权重 |
 | --- | --- | --- | --- |
 | 新增基础设施 | 无（Nitro 进程内） | broker + TLS 证书 + 监控 + ACL | 试点期高 |
-| 认证 | 复用设备令牌 + HMAC 握手 | 用户名/密码（令牌）或 mTLS + topic ACL | 平手 |
+| 认证 | 复用设备令牌 + HMAC 握手 | 用户名/密码（短期设备令牌）+ topic ACL | 平手 |
 | 投递可靠性 | 自己实现队列/重试/ack | QoS1 + PUBACK + 持久会话 | MQTT 优 |
 | 离线补发 | 自建 `device_commands` outbox | broker 会话队列（有上限/过期） | MQTT 优 |
 | 在线判定 | 自建 ping/pong | LWT + retained presence | MQTT 优 |
@@ -640,7 +640,7 @@ SSE 适合“浏览器持续收事件”，不适合“终端等一次开锁结�
 ### 7.4 MQTT 方案（P2）
 
 - Broker：EMQX 单节点起步（3–5 千设备够用），需要 HA 再上集群；TLS 8883。
-- 认证：`username={publicId}`，`password=` 控制面签发的短期设备令牌（24h，走现有 HTTP 续期）；后续可升级 mTLS。
+- 认证：`username={publicId}`，`password=` 控制面签发的短期设备令牌（24h，走现有 HTTP 续期）。
 - 主题（`siteKey` 为站点稳定 key）：
 
 | 主题 | QoS | Retain | 用途 |

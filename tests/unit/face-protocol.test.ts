@@ -6,7 +6,6 @@ import {
   FACE_DEFAULT_BURST_MIN_FRAMES,
   FACE_NIL_SUBJECT,
   faceFrameModeOf,
-  faceIrModeOf,
   faceMinConsistentOf,
   faceMinFramesOf,
   faceSecurityLevelOf,
@@ -130,7 +129,7 @@ describe('face protocol', () => {
     expect(claims.templateVersion).toBe(7)
   })
 
-  it('carries L2 level/irMode on tickets and receipts', () => {
+  it('carries L2 level on tickets and receipts', () => {
     const now = nowSec()
     const l2Ticket = issueFaceTicket({
       sub: subject,
@@ -140,14 +139,12 @@ describe('face protocol', () => {
       dev: 'dev_outdoor_01',
       nonce: 'nonce-l2-000000000001',
       level: 'L2',
-      irMode: 'required',
       iat: now,
       exp: now + 60,
     }, controlPrivate, 'test-ticket')
 
     const ticketClaims = verifyFaceTicket(l2Ticket, ticketPublic, { kid: 'test-ticket' })
     expect(ticketClaims.level).toBe('L2')
-    expect(ticketClaims.irMode).toBe('required')
 
     const receipt = issueFaceResult({
       sub: subject,
@@ -159,54 +156,21 @@ describe('face protocol', () => {
       outcome: 'match',
       liveness: true,
       level: 'L2',
-      irMode: 'required',
-      irLiveness: true,
-      irSkipped: false,
       iat: now,
       exp: now + 60,
     }, facePrivate, 'test-result')
 
     const receiptClaims = verifyFaceResult(receipt, resultPublic, { kid: 'test-result' })
     expect(receiptClaims.level).toBe('L2')
-    expect(receiptClaims.irMode).toBe('required')
-    expect(receiptClaims.irLiveness).toBe(true)
-    expect(receiptClaims.irSkipped).toBe(false)
   })
 
-  it('treats legacy claims without level/irMode as L1/off', () => {
+  it('treats legacy claims without level as L1', () => {
     const claims = verifyFaceTicket(ticket(), ticketPublic)
     expect(claims.level).toBeUndefined()
-    expect(claims.irMode).toBeUndefined()
     expect(faceSecurityLevelOf(claims)).toBe('L1')
-    expect(faceIrModeOf(claims)).toBe('off')
   })
 
-  it('accepts IR failure flags at protocol layer (control plane enforces semantics)', () => {
-    const now = nowSec()
-    // 协议只校验类型；irMode=required 下 irLiveness=false / irSkipped=true 是否放行由控制面判定。
-    const receipt = issueFaceResult({
-      sub: subject,
-      jti: 'ticket-jti-l2-0000002',
-      challenge: 'challenge-l2-0002',
-      purpose: 'verify',
-      dev: 'dev_outdoor_01',
-      nonce: 'nonce-l2-000000000002',
-      outcome: 'match',
-      liveness: true,
-      level: 'L2',
-      irMode: 'required',
-      irLiveness: false,
-      irSkipped: true,
-      iat: now,
-      exp: now + 60,
-    }, facePrivate, 'test-result')
-
-    const claims = verifyFaceResult(receipt, resultPublic, { kid: 'test-result' })
-    expect(claims.irLiveness).toBe(false)
-    expect(claims.irSkipped).toBe(true)
-  })
-
-  it('rejects invalid level/irMode values and non-boolean IR flags', () => {
+  it('rejects invalid level values', () => {
     const now = nowSec()
     const base = {
       iss: 'enevts-control-plane',
@@ -222,45 +186,8 @@ describe('face protocol', () => {
       v: 1,
     }
 
-    const badLevel = signJws({ ...base, level: 'L3', irMode: 'required' }, controlPrivate)
+    const badLevel = signJws({ ...base, level: 'L3' }, controlPrivate)
     expect(() => verifyFaceTicket(badLevel, ticketPublic)).toThrow(/level/)
-
-    const badIrMode = signJws({ ...base, level: 'L2', irMode: 'always' }, controlPrivate)
-    expect(() => verifyFaceTicket(badIrMode, ticketPublic)).toThrow(/irMode/)
-
-    const badIrLiveness = issueFaceResult({
-      sub: subject,
-      jti: 'ticket-jti-0000000001',
-      challenge: 'challenge-00000001',
-      purpose: 'verify',
-      dev: 'dev_front_01',
-      nonce: 'nonce-0000000000000001',
-      outcome: 'match',
-      liveness: true,
-      level: 'L2',
-      irMode: 'optional',
-      irLiveness: 'yes' as unknown as boolean,
-      iat: now,
-      exp: now + 60,
-    }, facePrivate)
-    expect(() => verifyFaceResult(badIrLiveness, resultPublic)).toThrow(/irLiveness/)
-
-    const badIrSkipped = issueFaceResult({
-      sub: subject,
-      jti: 'ticket-jti-0000000001',
-      challenge: 'challenge-00000001',
-      purpose: 'verify',
-      dev: 'dev_front_01',
-      nonce: 'nonce-0000000000000001',
-      outcome: 'match',
-      liveness: true,
-      level: 'L2',
-      irMode: 'optional',
-      irSkipped: 1 as unknown as boolean,
-      iat: now,
-      exp: now + 60,
-    }, facePrivate)
-    expect(() => verifyFaceResult(badIrSkipped, resultPublic)).toThrow(/irSkipped/)
   })
 
   it('round-trips a group-scoped identify ticket and result', () => {
@@ -400,7 +327,6 @@ describe('face protocol', () => {
       dev: 'dev_outdoor_01',
       nonce: 'nonce-burst-00000000001',
       level: 'L1',
-      irMode: 'off',
       frameMode: 'required',
       minFrames: 8,
       minConsistent: 5,
@@ -429,7 +355,6 @@ describe('face protocol', () => {
       outcome: 'match',
       liveness: true,
       level: 'L1',
-      irMode: 'off',
       frameCount: 6,
       consistentFrames: 4,
       consensus: true,

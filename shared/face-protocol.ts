@@ -38,19 +38,11 @@ export type FaceOutcome = 'enrolled' | 'match' | 'no_match' | 'identified'
 
 /**
  * 设备安全等级。
- * L1 = RGB + RGB 静默活体 + 卡/PIN 兜底；L2 = 卡/PIN 必选、1:N 关闭、可选 IR 活体。
+ * L1 = RGB + RGB 静默活体 + 卡/PIN 兜底；L2 = 卡/PIN 必选、1:N 关闭（L2-Basic，不做 IR 活体）。
  * 旧票据/回执不带 level 时按 L1 解释。
  */
 export const FACE_SECURITY_LEVELS = ['L1', 'L2'] as const
 export type FaceSecurityLevel = (typeof FACE_SECURITY_LEVELS)[number]
-
-/**
- * IR 活体模式。
- * off = 不要求 IR；optional = 有 IR 就做、不可用可跳过；required = 必须 IR 活体通过。
- * 旧票据/回执不带 irMode 时按 off 解释。
- */
-export const FACE_IR_MODES = ['off', 'optional', 'required'] as const
-export type FaceIrMode = (typeof FACE_IR_MODES)[number]
 
 /**
  * 多帧 burst/共识模式。
@@ -64,7 +56,6 @@ export type FaceFrameMode = (typeof FACE_FRAME_MODES)[number]
 export type FrameMode = FaceFrameMode
 
 export const FACE_DEFAULT_SECURITY_LEVEL: FaceSecurityLevel = 'L1'
-export const FACE_DEFAULT_IR_MODE: FaceIrMode = 'off'
 export const FACE_DEFAULT_FRAME_MODE: FaceFrameMode = 'off'
 
 /** burst 帧数下限/上限，和控制面 FACE_BURST_MIN_FRAMES 的范围保持一致 */
@@ -80,21 +71,13 @@ export function isFaceSecurityLevel(value: unknown): value is FaceSecurityLevel 
   return typeof value === 'string' && (FACE_SECURITY_LEVELS as readonly string[]).includes(value)
 }
 
-export function isFaceIrMode(value: unknown): value is FaceIrMode {
-  return typeof value === 'string' && (FACE_IR_MODES as readonly string[]).includes(value)
-}
-
 export function isFaceFrameMode(value: unknown): value is FaceFrameMode {
   return typeof value === 'string' && (FACE_FRAME_MODES as readonly string[]).includes(value)
 }
 
-/** 票据/回执 claim → 实际生效值；旧票据缺省按 L1/off，避免升级后把存量设备全部判为不一致 */
+/** 票据/回执 claim → 实际生效值；旧票据缺省按 L1，避免升级后把存量设备全部判为不一致 */
 export function faceSecurityLevelOf(claims: { level?: FaceSecurityLevel }): FaceSecurityLevel {
   return claims.level ?? FACE_DEFAULT_SECURITY_LEVEL
-}
-
-export function faceIrModeOf(claims: { irMode?: FaceIrMode }): FaceIrMode {
-  return claims.irMode ?? FACE_DEFAULT_IR_MODE
 }
 
 /** 旧票据缺省 frameMode=off，按单帧兼容 */
@@ -163,8 +146,6 @@ export interface FaceTicketClaims {
   nonce: string
   /** 安全等级；控制面按 device.meta.securityLevel 签发，旧票据缺省按 L1 */
   level?: FaceSecurityLevel
-  /** IR 活体模式；控制面按 device.meta.irMode 签发，旧票据缺省按 off */
-  irMode?: FaceIrMode
   /** 多帧 burst/共识模式；控制面按 device.meta.frameMode 签发，旧票据缺省按 off */
   frameMode?: FaceFrameMode
   /** 要求的最少帧数；仅 frameMode=required 时强制，旧票据缺省按单帧 */
@@ -204,12 +185,6 @@ export interface FaceResultClaims {
   liveness: boolean
   /** 回执沿用票据的安全等级；缺省按 L1 */
   level?: FaceSecurityLevel
-  /** 回执沿用票据的 IR 模式；缺省按 off */
-  irMode?: FaceIrMode
-  /** IR 活体是否通过；irMode=required 时必须为 true */
-  irLiveness?: boolean
-  /** IR 不可用而跳过（仅 irMode=optional 允许）；irMode=required 时为 true 直接拒绝 */
-  irSkipped?: boolean
   /** 本次采集的总帧数；旧回执缺省视为单帧（0） */
   frameCount?: number
   /** 通过一致性的帧数；不得大于 frameCount */
@@ -469,14 +444,10 @@ function assertGroup(value: unknown, required: boolean) {
   }
 }
 
-function assertFaceSecurityClaims(claims: { level?: unknown, irMode?: unknown }) {
-  // 只校验“出现即合法”：旧票据/回执可以不带 level/irMode（按 L1/off 解释）；
-  // L2 的 irMode 若显式出现，必须落在 off/optional/required 三者之一。
+function assertFaceSecurityClaims(claims: { level?: unknown }) {
+  // 只校验“出现即合法”：旧票据/回执可以不带 level（按 L1 解释）。
   if (claims.level !== undefined && !isFaceSecurityLevel(claims.level)) {
     throw new FaceProtocolError('bad_claims', 'level 必须是 L1 或 L2')
-  }
-  if (claims.irMode !== undefined && !isFaceIrMode(claims.irMode)) {
-    throw new FaceProtocolError('bad_claims', 'irMode 必须是 off/optional/required')
   }
 }
 
@@ -589,8 +560,6 @@ export function assertFaceResultClaims(claims: FaceResultClaims, expected: {
     throw new FaceProtocolError('bad_claims', 'liveness 必须是布尔值')
   }
   assertFaceSecurityClaims(claims)
-  assertOptionalBoolean(claims.irLiveness, 'irLiveness')
-  assertOptionalBoolean(claims.irSkipped, 'irSkipped')
   assertResultFrameClaims(claims)
 
   if (claims.purpose === 'identify') {

@@ -3,13 +3,11 @@ const $ = (id) => document.getElementById(id)
 const els = {
   labelText: $('labelText'),
   levelBadge: $('levelBadge'),
-  irBadge: $('irBadge'),
   modeBadge: $('modeBadge'),
   connStatus: $('connStatus'),
   deviceInfo: $('deviceInfo'),
   modeInfo: $('modeInfo'),
   securityInfo: $('securityInfo'),
-  irInfo: $('irInfo'),
   burstInfo: $('burstInfo'),
   personUidInfo: $('personUidInfo'),
   controlPlaneInfo: $('controlPlaneInfo'),
@@ -24,17 +22,6 @@ const els = {
   snapshot: $('snapshot'),
   snapshotMeta: $('snapshotMeta'),
   canvas: $('canvas'),
-  irSection: $('irSection'),
-  irState: $('irState'),
-  irDeviceSelect: $('irDeviceSelect'),
-  refreshIrDevices: $('refreshIrDevices'),
-  startIrCamera: $('startIrCamera'),
-  stopIrStream: $('stopIrStream'),
-  irVideo: $('irVideo'),
-  irVideoPlaceholder: $('irVideoPlaceholder'),
-  irSnapshot: $('irSnapshot'),
-  irSnapshotMeta: $('irSnapshotMeta'),
-  irCanvas: $('irCanvas'),
   heartbeat: $('heartbeat'),
   verify: $('verify'),
   identify: $('identify'),
@@ -42,7 +29,6 @@ const els = {
   enrollCode: $('enrollCode'),
   enrollPersonUid: $('enrollPersonUid'),
   autoNote: $('autoNote'),
-  irGuardNote: $('irGuardNote'),
   result: $('result'),
   resultTitle: $('resultTitle'),
   resultStage: $('resultStage'),
@@ -54,7 +40,6 @@ const state = {
   config: null,
   stream: null,
   source: 'none',
-  irStream: null,
   cameraCount: 0,
   busy: false,
   heartbeatBusy: false,
@@ -66,12 +51,6 @@ const MODE_LABELS = {
   verify: '1:1',
   identify: '1:N',
   both: '1:1 + 1:N',
-}
-
-const IR_MODE_LABELS = {
-  off: '关闭',
-  optional: '可选',
-  required: '必需',
 }
 
 const FRAME_MODE_LABELS = {
@@ -106,18 +85,6 @@ function securityLevel() {
   return state.config?.securityLevel === 'L2' ? 'L2' : 'L1'
 }
 
-function irMode() {
-  return state.config?.irMode ?? 'off'
-}
-
-function irEnabled() {
-  return irMode() !== 'off'
-}
-
-function irRequired() {
-  return securityLevel() === 'L2' && irMode() === 'required'
-}
-
 function frameMode() {
   return state.config?.frameMode ?? 'off'
 }
@@ -134,60 +101,16 @@ function burstIntervalMs() {
   return Number.isInteger(value) && value >= 0 && value <= 1000 ? value : 120
 }
 
-/** IR required 但未打开时，返回可展示的阻断原因；否则 null。 */
-function irBlockedReason() {
-  if (!irRequired() || state.irStream) return null
-  if (state.cameraCount === 0) {
-    return 'L2 + IR required：未检测到 IR 摄像头，1:1/1:N/登记已禁用。请接入 IR 摄像头，或改为 SIM_IR_MODE=optional 过渡。'
-  }
-  if (state.cameraCount < 2) {
-    return 'L2 + IR required：只检测到 1 路摄像头，无法同时采集 RGB + IR；打卡/识别/登记已禁用。请接入第二路 IR 摄像头。'
-  }
-  return 'L2 + IR required：IR 摄像头尚未打开，1:1/1:N/登记已禁用。请先点“打开 IR”。'
-}
-
-function updateIrGuard() {
-  const blocked = irBlockedReason()
-  if (!irEnabled()) {
-    els.irGuardNote.hidden = true
-    return
-  }
-  els.irGuardNote.hidden = false
-  if (blocked) {
-    els.irGuardNote.className = 'help ir-note danger'
-    els.irGuardNote.textContent = blocked
-    return
-  }
-  if (irRequired()) {
-    els.irGuardNote.className = 'help ir-note ok'
-    els.irGuardNote.textContent = 'L2 + IR required：IR 已打开，采集会同时上传 RGB + IR；缺少 IR 图像时 face-service 会拒绝。'
-    return
-  }
-  if (!state.irStream) {
-    els.irGuardNote.className = 'help ir-note warn'
-    els.irGuardNote.textContent = 'IR 可选：当前未使用 IR，仍按 RGB 活体放行；审计/结果会标记“未使用 IR”。'
-    return
-  }
-  els.irGuardNote.className = 'help ir-note ok'
-  els.irGuardNote.textContent = 'IR 可选：IR 已打开，采集会同时上传 RGB + IR。'
-}
-
 function updateButtons() {
   const currentMode = mode()
   const busy = state.busy
   const noStream = !state.stream
   const noCode = !els.enrollCode.value.trim()
-  const irBlocked = irBlockedReason() !== null
-
-  els.verify.disabled = busy || noStream || irBlocked || currentMode === 'identify'
-  els.identify.disabled = busy || noStream || irBlocked || currentMode === 'verify'
-  els.enroll.disabled = busy || noStream || irBlocked || noCode
+  els.verify.disabled = busy || noStream || currentMode === 'identify'
+  els.identify.disabled = busy || noStream || currentMode === 'verify'
+  els.enroll.disabled = busy || noStream || noCode
   els.heartbeat.disabled = state.heartbeatBusy
   els.stopStream.disabled = noStream
-  els.startIrCamera.disabled = !irEnabled() || Boolean(state.irStream)
-  els.stopIrStream.disabled = !state.irStream
-  els.refreshIrDevices.disabled = !irEnabled()
-  updateIrGuard()
 }
 
 function setConn(cls, text) {
@@ -204,7 +127,6 @@ function applyConfig() {
   if (!config) return
 
   const level = securityLevel()
-  const ir = irMode()
 
   els.labelText.textContent = config.label
   els.deviceInfo.textContent = config.label
@@ -220,13 +142,6 @@ function applyConfig() {
   els.securityInfo.textContent = level === 'L2'
     ? 'L2（卡/PIN + 人脸）'
     : 'L1（RGB + 卡/PIN）'
-
-  els.irBadge.textContent = `IR ${ir}`
-  els.irBadge.className = `pill ir ${ir}`
-  els.irInfo.textContent = ir === 'off'
-    ? 'off（不使用 IR）'
-    : `${ir}（${IR_MODE_LABELS[ir]}）`
-  els.irSection.hidden = !irEnabled()
 
   const burstMode = frameMode()
   const frames = burstFrames()
@@ -305,12 +220,6 @@ async function refreshDevices() {
 
     populateCameraSelect(els.deviceSelect, cameras, '默认摄像头')
 
-    if (irEnabled()) {
-      // IR 下拉排除当前 RGB 已选设备，避免误把同一路摄像头当双目。
-      const rgbDeviceId = els.deviceSelect.value
-      populateCameraSelect(els.irDeviceSelect, cameras, '默认 IR 摄像头', rgbDeviceId)
-    }
-
     updateButtons()
   } catch (error) {
     showResultError(`枚举摄像头失败：${friendlyMediaError(error)}`)
@@ -343,83 +252,6 @@ async function startCamera() {
   } catch (error) {
     setSourceState(state.stream ? (state.source === 'screen' ? '屏幕捕获' : '摄像头') : '未打开')
     showResultError(`摄像头打开失败：${friendlyMediaError(error)}`)
-  }
-}
-
-async function startIrCamera() {
-  if (!irEnabled()) {
-    showResultError('当前配置未启用 IR（SIM_IR_MODE=off 或 L1）。')
-    return
-  }
-  if (!navigator.mediaDevices?.getUserMedia) {
-    showResultError('当前浏览器不支持摄像头，请使用 https 或 localhost 访问。')
-    return
-  }
-
-  const deviceId = els.irDeviceSelect.value
-  els.irState.textContent = '打开中…'
-  try {
-    const video = deviceId
-      ? {
-          deviceId: { exact: deviceId },
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        }
-      : {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        }
-    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false })
-    await attachIrStream(stream)
-    // 授权后标签才会出现，刷新一次设备列表。
-    await refreshDevices()
-  } catch (error) {
-    els.irState.textContent = state.irStream ? '已打开' : '未打开'
-    showResultError(`IR 摄像头打开失败：${friendlyMediaError(error)}`)
-    updateButtons()
-  }
-}
-
-async function attachIrStream(stream) {
-  stopIrStream(false)
-  state.irStream = stream
-
-  els.irVideo.srcObject = stream
-  els.irVideoPlaceholder.hidden = true
-  els.irState.textContent = '已打开'
-  els.irState.className = 'pill ir-on'
-
-  try {
-    await els.irVideo.play()
-  } catch {
-    // 与 RGB 预览一致：autoplay 失败时保留流，用户点一下页面通常可恢复。
-  }
-
-  const track = stream.getVideoTracks()[0]
-  if (track) {
-    track.addEventListener('ended', () => {
-      if (state.irStream === stream) stopIrStream(true)
-    }, { once: true })
-  }
-
-  updateButtons()
-}
-
-function stopIrStream(notify = true) {
-  const stream = state.irStream
-  state.irStream = null
-  if (stream) {
-    for (const track of stream.getTracks()) {
-      try { track.stop() } catch { /* 忽略已停止的轨道 */ }
-    }
-  }
-  els.irVideo.srcObject = null
-  els.irVideoPlaceholder.hidden = false
-  els.irState.textContent = '未打开'
-  els.irState.className = 'pill'
-  updateButtons()
-  if (notify) {
-    els.resultMessage.textContent = 'IR 采集源已停止。'
   }
 }
 
@@ -503,7 +335,7 @@ function scheduleAuto() {
   const autoKind = state.config.mode === 'identify' ? 'identify' : 'verify'
   els.autoNote.textContent = `自动抓拍：每 ${seconds} 秒执行 ${autoKind === 'identify' ? '1:N' : '1:1'}；手动按钮仍可用。`
   state.autoTimer = setInterval(() => {
-    if (state.stream && !state.busy && !irBlockedReason() && document.visibilityState === 'visible') {
+    if (state.stream && !state.busy && document.visibilityState === 'visible') {
       runAction(autoKind, { auto: true })
     }
   }, seconds * 1000)
@@ -541,8 +373,7 @@ function captureFrame(video, canvas, label) {
 }
 
 /**
- * 按配置连拍 N 帧 RGB（off 时 N=1）。IR 只在第一帧抓一张，作为本次的 irImage，
- * 不随 RGB 连拍重复采集。required 模式未打开 IR 应在按钮层被拦截，这里再兜底一次。
+ * 按配置连拍 N 帧 RGB（off 时 N=1）。
  */
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -550,22 +381,13 @@ function sleep(ms) {
 
 async function captureBurst(onProgress) {
   if (!state.stream) throw new Error('请先打开摄像头或屏幕捕获')
-  if (irRequired() && !state.irStream) {
-    throw new Error('L2 + IR required：请先打开 IR 摄像头再采集')
-  }
-
   const total = burstFrames()
   const interval = burstIntervalMs()
   const images = []
-  let irImage = null
-
   for (let index = 0; index < total; index += 1) {
     if (index > 0) {
       await sleep(interval)
       if (!state.stream) throw new Error('采集源已停止，连拍中断')
-      if (irRequired() && !state.irStream) {
-        throw new Error('L2 + IR required：IR 采集已停止，连拍中断')
-      }
     }
 
     const rgb = captureFrame(els.video, els.canvas, 'RGB ')
@@ -576,18 +398,10 @@ async function captureBurst(onProgress) {
       : rgb.meta
     images.push(rgb.dataUrl)
 
-    if (index === 0 && irEnabled() && state.irStream) {
-      const ir = captureFrame(els.irVideo, els.irCanvas, 'IR ')
-      els.irSnapshot.src = ir.dataUrl
-      els.irSnapshot.hidden = false
-      els.irSnapshotMeta.textContent = ir.meta
-      irImage = ir.dataUrl
-    }
-
     onProgress?.(index + 1, total)
   }
 
-  return { images, irImage }
+  return { images }
 }
 
 function setBurstProgress(done, total) {
@@ -692,11 +506,8 @@ function renderDetails(data) {
     }
   }
   if (data.decision) addDetail('判定', decisionLabel(data.decision))
-  if (data.securityLevel || data.irMode) {
-    addDetail('安全/IR', `${data.securityLevel ?? '—'} / ${data.irMode ?? '—'}`)
-  }
-  if (data.irMode && data.irMode !== 'off') {
-    addDetail('IR 采集', data.irUsed ? '已使用' : data.irMode === 'required' ? '缺失' : '未使用（optional）')
+  if (data.securityLevel) {
+    addDetail('安全等级', data.securityLevel)
   }
 
   const frames = frameStats(data)
@@ -778,10 +589,7 @@ function renderResult(data, kind) {
     title = verified ? '通过' : '拒绝'
   }
 
-  let message = data.message || (verified ? '操作完成' : '未通过，请走卡/PIN 或人工')
-  if (data.irMode === 'optional' && data.irUsed === false) {
-    message += '（本次未使用 IR）'
-  }
+  const message = data.message || (verified ? '操作完成' : '未通过，请走卡/PIN 或人工')
 
   setResult(
     verified ? 'pass' : 'fail',
@@ -806,12 +614,6 @@ async function runAction(kind, options = {}) {
     return
   }
 
-  const blocked = irBlockedReason()
-  if (blocked) {
-    showResultError(blocked)
-    return
-  }
-
   state.busy = true
   updateButtons()
   setResultRunning(kind)
@@ -830,7 +632,6 @@ async function runAction(kind, options = {}) {
     } else {
       body.images = captured.images
     }
-    if (captured.irImage) body.irImage = captured.irImage
     if (kind === 'enroll') {
       body.code = els.enrollCode.value.trim()
       const personUid = els.enrollPersonUid.value.trim()
@@ -876,10 +677,7 @@ async function heartbeat() {
 
 function bind() {
   els.refreshDevices.addEventListener('click', refreshDevices)
-  els.refreshIrDevices.addEventListener('click', refreshDevices)
   els.startCamera.addEventListener('click', startCamera)
-  els.startIrCamera.addEventListener('click', startIrCamera)
-  els.stopIrStream.addEventListener('click', () => stopIrStream(true))
   els.startScreen.addEventListener('click', startScreen)
   els.stopStream.addEventListener('click', () => stopStream(true))
   els.deviceSelect.addEventListener('change', refreshDevices)
@@ -896,7 +694,6 @@ function bind() {
   navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices)
   window.addEventListener('pagehide', () => {
     stopStream(false)
-    stopIrStream(false)
   })
 }
 

@@ -37,7 +37,6 @@ export interface AutomationEvent {
   method?: string | null
   direction?: 'in' | 'out' | null
   level?: 'L1' | 'L2' | null
-  irMode?: 'off' | 'optional' | 'required' | null
   durationMs?: number | null
   actorId?: number | null
   /** schedule.tick 用（P2） */
@@ -301,7 +300,6 @@ export function isTriggerMatched(trigger: AutomationTrigger, event: AutomationEv
     [params.method, event.method],
     [params.direction, event.direction],
     [params.level, event.level],
-    [params.irMode, event.irMode],
     [params.durationMs, event.durationMs],
     [params.actorId, event.actorId],
     [params.cron, event.cron],

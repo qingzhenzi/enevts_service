@@ -6,11 +6,6 @@ import type { FaceServiceConfig } from './config.ts'
 import { FaceStore } from './db.ts'
 import { createProvider, FaceProviderError, type AnalyzeResult, type FaceProvider } from './provider.ts'
 import {
-  createIrLivenessProvider,
-  IrLivenessError,
-  type IrLivenessProvider,
-} from './ir-liveness.ts'
-import {
   decryptTemplate,
   deriveKek,
   encryptTemplate,
@@ -21,7 +16,6 @@ import { cosineSimilarity, decideMatch, VectorError } from './vector.ts'
 import {
   FaceProtocolError,
   faceFrameModeOf,
-  faceIrModeOf,
   faceSecurityLevelOf,
   issueFaceDeletionReceipt,
   issueFaceResult,
@@ -30,8 +24,6 @@ import {
   type FaceAdminClaims,
   type FaceAdminPurpose,
   type FaceFrameMode,
-  type FaceIrMode,
-  type FaceSecurityLevel,
   type FaceTicketClaims,
   type FacePurpose,
 } from '../../shared/face-protocol.ts'
@@ -42,8 +34,6 @@ export interface FaceAppDeps {
   config: FaceServiceConfig
   store: FaceStore
   provider?: FaceProvider
-  /** 测试/私有部署可注入；默认按 config 构造 HTTP provider，未配置时 configured=false */
-  irProvider?: IrLivenessProvider
   startedAt?: number
 }
 
@@ -200,28 +190,6 @@ function decodeImage(value: unknown, maxBytes: number): { image: Buffer, mime: s
   return { image, mime }
 }
 
-/**
- * IR 图复用 decodeImage 的解析/限长逻辑，但错误码必须指向 irImage：
- * 否则终端只看到“image 无效”，会把 RGB 重新采集一遍。
- */
-function decodeIrImage(value: unknown, maxBytes: number): { image: Buffer, mime: string } {
-  try {
-    return decodeImage(value, maxBytes)
-  } catch (err) {
-    if (err instanceof HttpError) {
-      if (err.code === 'image_too_large') {
-        throw new HttpError(413, 'ir_image_too_large', `IR 图片不能超过 ${maxBytes} 字节`)
-      }
-      throw new HttpError(400, 'invalid_ir_image', 'irImage 不是有效的 base64 图片')
-    }
-    throw err
-  }
-}
-
-function hasUsableImage(value: unknown) {
-  return typeof value === 'string' && value.trim().length > 0
-}
-
 export interface DecodedFrame {
   image: Buffer
   mime: string
@@ -357,7 +325,6 @@ function errorPayload(err: unknown): { status: number, code: string, message: st
 export function createFaceApp(deps: FaceAppDeps) {
   const { config, store } = deps
   const provider = deps.provider ?? createProvider(config)
-  const irProvider = deps.irProvider ?? createIrLivenessProvider(config)
   const startedAt = deps.startedAt ?? Date.now()
   const limiter = new RateLimiter()
 
@@ -475,146 +442,9 @@ export function createFaceApp(deps: FaceAppDeps) {
     return input.consistentFrames >= Math.min(policy.minConsistent, input.frameCount) && stable
   }
 
-  /**
-   * IR 请求的“计划”：在验票之后、消费 jti 之前把 body 解析完。
-   * required 下缺图/无 provider 属于请求前置条件不满足，直接 400/503，
-   * 不浪费一次性票据，也不调用引擎。
-   */
-  interface IrPlan {
-    level: FaceSecurityLevel
-    irMode: FaceIrMode
-    rgbMime: string
-    /** 解码后的 IR 图；null 表示本次请求没有可用的 IR */
-    irImage: Buffer | null
-    providerConfigured: boolean
-  }
-
-  interface IrOutcome {
-    attempted: boolean
-    passed: boolean
-    skipped: boolean
-    score: number | null
-    reason: string | null
-    provider?: string
-  }
-
-  function planIr(ticket: FaceTicketClaims, body: Record<string, unknown>, rgbMime: string): IrPlan {
-    const level = faceSecurityLevelOf(ticket)
-    const irMode = faceIrModeOf(ticket)
-    const plan: IrPlan = {
-      level,
-      irMode,
-      rgbMime,
-      irImage: null,
-      providerConfigured: irProvider.configured,
-    }
-
-    // off：完全不看 irImage，连格式都不校验；避免把“忽略”做成“悄悄处理”。
-    if (irMode === 'off') return plan
-
-    if (body.irImage !== undefined && body.irImage !== null && body.irImage !== '' && !hasUsableImage(body.irImage)) {
-      throw new HttpError(400, 'invalid_ir_image', 'irImage 必须是图片字符串')
-    }
-
-    if (!hasUsableImage(body.irImage)) {
-      if (irMode === 'required') {
-        throw new HttpError(400, 'ir_required', 'IR 模式为 required 时必须提供 irImage')
-      }
-      return plan
-    }
-
-    if (!irProvider.configured && irMode === 'required') {
-      throw new HttpError(503, 'ir_liveness_unavailable', 'IR 活体服务未配置', 5)
-    }
-
-    // 即使 optional + provider 未配置，也把图解码出来：让请求指纹绑定 IR 图，
-    // 避免“同一票据换一张 IR 图”复用缓存回执。是否真正调用 provider 由 runIr 决定。
-    plan.irImage = decodeIrImage(body.irImage, config.maxImageBytes).image
-    return plan
-  }
-
-  /** IR 未执行时的默认结果：required 记为“未通过且未跳过”，optional 记为“跳过” */
-  function irNotAttempted(plan: IrPlan): IrOutcome {
-    return {
-      attempted: false,
-      passed: false,
-      skipped: plan.irMode === 'optional',
-      score: null,
-      reason: plan.irMode === 'off' ? null : 'not_attempted',
-    }
-  }
-
-  /**
-   * 真正调用 IR provider。
-   * - required：provider 不可用/超时/5xx 一律 503 ir_liveness_unavailable（fail-closed）；
-   * - optional：provider 不可用/失败只标记 irSkipped，不把用户挡在门外；
-   * - 两者：IR 明确不通过都由调用方当失败处理（不放行）。
-   */
-  async function runIr(plan: IrPlan, rgb: Buffer, ctx: RequestContext): Promise<IrOutcome> {
-    const { irImage } = plan
-    if (!irImage) return irNotAttempted(plan)
-    if (!plan.providerConfigured) {
-      return { attempted: false, passed: false, skipped: true, score: null, reason: 'ir_provider_not_configured' }
-    }
-
-    try {
-      const result = await irProvider.check({ rgb, ir: irImage, mime: plan.rgbMime })
-      return {
-        attempted: true,
-        passed: result.passed,
-        skipped: false,
-        score: result.score,
-        reason: result.reason,
-        ...(result.provider ? { provider: result.provider } : {}),
-      }
-    } catch (err) {
-      const code = err instanceof IrLivenessError ? err.code : 'ir_error'
-      if (plan.irMode === 'required') {
-        log('error', 'face.ir.unavailable', { requestId: ctx.requestId, code })
-        throw new HttpError(503, 'ir_liveness_unavailable', 'IR 活体服务暂时不可用', 5)
-      }
-      log('warn', 'face.ir.skipped', { requestId: ctx.requestId, code })
-      return { attempted: true, passed: false, skipped: true, score: null, reason: code }
-    }
-  }
-
-  /** 审计只记录 IR 结论/分数/原因，绝不记录图像或 base64 */
-  function irAuditMeta(plan: IrPlan, outcome: IrOutcome) {
-    return {
-      level: plan.level,
-      irMode: plan.irMode,
-      irLiveness: plan.irMode === 'off' ? null : outcome.passed,
-      irSkipped: plan.irMode === 'off' ? null : outcome.skipped,
-      irAttempted: outcome.attempted,
-      irScore: outcome.score === null ? null : Number(outcome.score.toFixed(4)),
-      irReason: outcome.reason,
-      irProvider: outcome.provider ?? null,
-    }
-  }
-
-  /** 回执 claim：level/irMode 总是带上（控制面会与设备当前 meta 比对）；IR 字段仅非 off 时出现 */
-  function irReceiptClaims(plan: IrPlan, outcome: IrOutcome) {
-    const base = { level: plan.level, irMode: plan.irMode }
-    if (plan.irMode === 'off') return base
-    return { ...base, irLiveness: outcome.passed, irSkipped: outcome.skipped }
-  }
-
-  /**
-   * IR 是否允许继续通行：
-   * - off：不看 IR；
-   * - required：必须 passed（skipped 不允许）；
-   * - optional：passed 或（provider 不可用/未配置导致的）skipped 都允许，
-   *   但“IR 明确不通过”不允许。
-   */
-  function irAllowsPass(plan: IrPlan, outcome: IrOutcome) {
-    if (plan.irMode === 'off') return true
-    if (outcome.passed) return true
-    return plan.irMode === 'optional' && outcome.skipped
-  }
-
-  /** identify 只在 L1 允许；回执仍带上 level/irMode，便于控制面做一致性校验 */
-  function identifySecurityClaims(ticket: FaceTicketClaims) {
-    return { level: faceSecurityLevelOf(ticket), irMode: faceIrModeOf(ticket) }
+  /** 回执/审计统一带安全等级（控制面会与设备当前 meta 比对）；本系统不做 IR 活体，只做 RGB 活体 */
+  function securityClaims(ticket: FaceTicketClaims) {
+    return { level: faceSecurityLevelOf(ticket) }
   }
 
   /** 只验票 + 限速；jti 的消费推迟到读完 body、算出请求指纹之后 */
@@ -634,15 +464,13 @@ export function createFaceApp(deps: FaceAppDeps) {
 
   /**
    * 请求指纹：同一 jti 只对「同一用途 + 同一组帧」幂等，换帧/换顺序即视为重放。
-   * 每帧写入长度前缀，避免不同帧拼接后哈希碰撞；IR 图也纳入指纹，
-   * 同一票据下“换一张 IR 图重试”不能复用原回执。
+   * 每帧写入长度前缀，避免不同帧拼接后哈希碰撞。
    */
-  function requestHash(purpose: FacePurpose, images: Buffer[], irImage?: Buffer | null) {
+  function requestHash(purpose: FacePurpose, images: Buffer[]) {
     const hash = createHash('sha256').update(`${purpose}:${images.length}:`, 'utf8')
     for (const image of images) {
       hash.update(String(image.length)).update(':', 'utf8').update(image)
     }
-    if (irImage) hash.update(':ir:', 'utf8').update(irImage)
     return hash.digest('hex')
   }
 
@@ -785,7 +613,6 @@ export function createFaceApp(deps: FaceAppDeps) {
     const policy = framePolicyOf(ticket)
     let frames: DecodedFrame[] | null = null
     const analyses: AnalyzeResult[] = []
-    let plan: IrPlan | null = null
     let templateEmbedding: number[] | null = null
 
     try {
@@ -794,8 +621,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       assertEnoughFrames(policy, frames.length)
       assertFrameRequest(policy, frames)
 
-      plan = planIr(ticket, body, frames[0]!.mime)
-      const hash = requestHash('enroll', frames.map(frame => frame.image), plan.irImage)
+      const hash = requestHash('enroll', frames.map(frame => frame.image))
 
       const cached = admitRequest(ticket, hash)
       if (cached) {
@@ -840,7 +666,7 @@ export function createFaceApp(deps: FaceAppDeps) {
               liveness: analysis.liveness.score,
               frameIndex: analyses.length - 1,
               frameCount: frames.length,
-              ...irAuditMeta(plan, irNotAttempted(plan)),
+              level: faceSecurityLevelOf(ticket),
             },
           })
           throw new HttpError(422, 'liveness_failed', '活体检测未通过，请重新采集')
@@ -848,21 +674,6 @@ export function createFaceApp(deps: FaceAppDeps) {
       }
 
       const first = analyses[0]!
-      // IR 只用第一帧作为 RGB 参考；多帧下不重复调用外部 IR provider。
-      const ir = await runIr(plan, frames[0]!.image, ctx)
-      if (!irAllowsPass(plan, ir)) {
-        // optional 里“IR 明确不通过”同样视为失败；只有“不可用/未配置”才允许跳过。
-        store.audit({
-          subjectId: ticket.sub,
-          action: 'enroll',
-          outcome: 'liveness_failed',
-          deviceRef: ticket.dev,
-          ticketJti: ticket.jti,
-          meta: { liveness: first.liveness.score, ...irAuditMeta(plan, ir) },
-        })
-        throw new HttpError(422, 'liveness_failed', 'IR 活体检测未通过，请重新采集')
-      }
-
       // 模板不是无脑平均：先算帧间两两一致度，离群帧不参与模板。
       // 这是登记一致性检查，不是身份验证；它防止把两个人的脸平均进同一个模板。
       const frameCount = frames.length
@@ -940,7 +751,7 @@ export function createFaceApp(deps: FaceAppDeps) {
           consensus,
           minFrames: policy.minFrames,
           minConsistent: policy.minConsistent,
-          ...irAuditMeta(plan, ir),
+          level: faceSecurityLevelOf(ticket),
         },
       })
 
@@ -948,7 +759,7 @@ export function createFaceApp(deps: FaceAppDeps) {
         ...receiptCommon(ticket),
         outcome: 'enrolled',
         liveness: analyses.every(analysis => analysis.liveness.passed),
-        ...irReceiptClaims(plan, ir),
+        ...securityClaims(ticket),
         frameCount,
         consistentFrames,
         consensus,
@@ -960,7 +771,6 @@ export function createFaceApp(deps: FaceAppDeps) {
       sendJson(ctx.res, 201, { ok: true, receipt }, ctx.requestId)
     } finally {
       destroyFrames(frames)
-      plan?.irImage?.fill(0)
       for (const analysis of analyses) analysis.embedding.fill(0)
       templateEmbedding?.fill(0)
     }
@@ -973,7 +783,6 @@ export function createFaceApp(deps: FaceAppDeps) {
     const policy = framePolicyOf(ticket)
     let frames: DecodedFrame[] | null = null
     const analyses: AnalyzeResult[] = []
-    let plan: IrPlan | null = null
 
     try {
       frames = decodeFrames(body, config.maxImageBytes, maxFramesFor(policy))
@@ -981,8 +790,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       assertEnoughFrames(policy, frames.length)
       assertFrameRequest(policy, frames)
 
-      plan = planIr(ticket, body, frames[0]!.mime)
-      const hash = requestHash('verify', frames.map(frame => frame.image), plan.irImage)
+      const hash = requestHash('verify', frames.map(frame => frame.image))
 
       const cached = admitRequest(ticket, hash)
       if (cached) {
@@ -1011,13 +819,9 @@ export function createFaceApp(deps: FaceAppDeps) {
       }
 
       const frameCount = frames.length
-      // RGB 活体失败时不再调用 IR：结论已定，避免多打一次外部 provider。
-      let ir = irNotAttempted(plan)
-      if (!livenessFailed) ir = await runIr(plan, frames[0]!.image, ctx)
-      const irOk = irAllowsPass(plan, ir)
 
-      // 活体/IR 失败直接判不通过；仍然签回执，控制面据此拒绝，终端不需要理解分数。
-      if (livenessFailed || !irOk) {
+      // 活体失败直接判不通过；仍然签回执，控制面据此拒绝，终端不需要理解分数。
+      if (livenessFailed) {
         const last = analyses[analyses.length - 1]!
         store.markAttempt(ticket.sub, false)
         store.audit({
@@ -1032,7 +836,7 @@ export function createFaceApp(deps: FaceAppDeps) {
             frameCount,
             consistentFrames: 0,
             consensus: false,
-            ...irAuditMeta(plan, ir),
+            level: faceSecurityLevelOf(ticket),
           },
         })
 
@@ -1040,7 +844,7 @@ export function createFaceApp(deps: FaceAppDeps) {
           ...receiptCommon(ticket),
           outcome: 'no_match',
           liveness: !livenessFailed,
-          ...irReceiptClaims(plan, ir),
+          ...securityClaims(ticket),
           frameCount,
           consistentFrames: 0,
           consensus: false,
@@ -1106,7 +910,7 @@ export function createFaceApp(deps: FaceAppDeps) {
           model: template.model,
           liveness: analyses[0]!.liveness.score,
           quality: analyses[0]!.quality ?? null,
-          ...irAuditMeta(plan, ir),
+          level: faceSecurityLevelOf(ticket),
         },
       })
 
@@ -1114,7 +918,7 @@ export function createFaceApp(deps: FaceAppDeps) {
         ...receiptCommon(ticket),
         outcome: verified ? 'match' : 'no_match',
         liveness: true,
-        ...irReceiptClaims(plan, ir),
+        ...securityClaims(ticket),
         frameCount,
         consistentFrames,
         consensus,
@@ -1127,7 +931,6 @@ export function createFaceApp(deps: FaceAppDeps) {
       sendJson(ctx.res, 200, { ok: true, receipt }, ctx.requestId)
     } finally {
       destroyFrames(frames)
-      plan?.irImage?.fill(0)
       for (const analysis of analyses) analysis.embedding.fill(0)
     }
   }
@@ -1148,7 +951,7 @@ export function createFaceApp(deps: FaceAppDeps) {
         outcome: 'l2_identify_disabled',
         deviceRef: ticket.dev,
         ticketJti: ticket.jti,
-        meta: { level: 'L2', irMode: faceIrModeOf(ticket) },
+        meta: { level: 'L2' },
       })
       throw new HttpError(403, 'l2_identify_disabled', 'L2 设备不允许 1:N 识别，请使用卡/PIN + 1:1 核验')
     }
@@ -1176,12 +979,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       assertEnoughFrames(policy, frames.length)
       assertFrameRequest(policy, frames)
 
-      // identify 本身不走 IR（L2 已拒绝），但指纹仍覆盖请求里出现的 IR 图，
-      // 避免同一张票“换 IR 图”复用上一份回执。
-      const irFingerprint = hasUsableImage(body.irImage)
-        ? Buffer.from(String(body.irImage).trim(), 'utf8')
-        : null
-      const hash = requestHash('identify', frames.map(frame => frame.image), irFingerprint)
+      const hash = requestHash('identify', frames.map(frame => frame.image))
 
       const cached = admitRequest(ticket, hash)
       if (cached) {
@@ -1254,7 +1052,7 @@ export function createFaceApp(deps: FaceAppDeps) {
           ...receiptCommon(ticket),
           outcome: 'no_match',
           liveness: false,
-          ...identifySecurityClaims(ticket),
+          ...securityClaims(ticket),
           matches: [],
           frameCount,
           consistentFrames: 0,
@@ -1391,7 +1189,7 @@ export function createFaceApp(deps: FaceAppDeps) {
         ...receiptCommon(ticket),
         outcome: identified ? 'identified' : 'no_match',
         liveness: livenessOk,
-        ...identifySecurityClaims(ticket),
+        ...securityClaims(ticket),
         matches: matches.map(item => ({ sub: item.sub })),
         frameCount,
         consistentFrames,
@@ -1474,7 +1272,6 @@ export function createFaceApp(deps: FaceAppDeps) {
           provider: provider.name,
           identifyEnabled: config.identifyEnabled,
           identifyGroups: config.identifyGroups,
-          irLivenessConfigured: irProvider.configured,
           time: new Date().toISOString(),
         }, requestId)
         return

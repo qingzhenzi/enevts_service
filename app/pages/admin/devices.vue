@@ -73,24 +73,6 @@ function securityLevelLabel(value: unknown) {
   return SECURITY_LEVEL_OPTIONS.find(option => option.value === normalizeSecurityLevel(value))!.label
 }
 
-type IrMode = 'off' | 'optional' | 'required'
-
-const IR_MODE_OPTIONS: Array<{ value: IrMode, label: string }> = [
-  { value: 'off', label: 'off（不要求 IR，仅 RGB 活体）' },
-  { value: 'optional', label: 'optional（有 IR 就做，可跳过并审计）' },
-  { value: 'required', label: 'required（必须 IR 活体通过）' },
-]
-
-/** 与服务端 normalizeIrMode 保持一致：未配置/非法值按 off，避免误宣称已具备 IR 防伪 */
-function normalizeIrMode(value: unknown): IrMode {
-  const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
-  return text === 'optional' || text === 'required' ? text : 'off'
-}
-
-function irModeLabel(value: unknown) {
-  return IR_MODE_OPTIONS.find(option => option.value === normalizeIrMode(value))!.label
-}
-
 type FrameMode = 'off' | 'optional' | 'required'
 
 const FRAME_MODE_OPTIONS: Array<{ value: FrameMode, label: string }> = [
@@ -190,7 +172,6 @@ const form = reactive({
   faceGroup: '',
   faceMode: 'verify' as FaceMode,
   securityLevel: 'L1' as SecurityLevel,
-  irMode: 'off' as IrMode,
   frameMode: 'off' as FrameMode,
   heartbeatIntervalSec: 60,
 })
@@ -209,7 +190,6 @@ async function createDevice() {
     const meta: Record<string, unknown> = {
       faceMode: form.faceMode,
       securityLevel: form.securityLevel,
-      irMode: form.irMode,
       frameMode: form.frameMode,
     }
     if (form.faceGroup.trim()) meta.faceGroup = form.faceGroup.trim()
@@ -236,7 +216,6 @@ async function createDevice() {
     form.faceGroup = ''
     form.faceMode = 'verify'
     form.securityLevel = 'L1'
-    form.irMode = 'off'
     form.frameMode = 'off'
     page.value = 1
     await refresh()
@@ -329,7 +308,7 @@ async function editFaceMode(device: any, value: string) {
   }
 }
 
-/** 安全等级同样要保留 faceGroup/faceMode/irMode */
+/** 安全等级同样要保留 faceGroup/faceMode */
 async function editSecurityLevel(device: any, value: string) {
   const level = normalizeSecurityLevel(value)
   const meta = { ...(device.meta ?? {}), securityLevel: level }
@@ -344,22 +323,7 @@ async function editSecurityLevel(device: any, value: string) {
   }
 }
 
-/** IR 模式：required 需要终端真实具备 IR provider，否则 L2 校验会 fail-closed */
-async function editIrMode(device: any, value: string) {
-  const mode = normalizeIrMode(value)
-  const meta = { ...(device.meta ?? {}), irMode: mode }
-
-  try {
-    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
-    await refresh()
-    if (detailId.value === device.id) await refreshDetail(device.id)
-  } catch (err) {
-    ElMessage.error(apiErrorMessage(err, '修改 IR 活体模式失败'))
-    await refreshDetail(device.id)
-  }
-}
-
-/** 多帧策略：off/optional/required 都写回 meta，保留 faceGroup/faceMode/securityLevel/irMode */
+/** 多帧策略：off/optional/required 都写回 meta，保留 faceGroup/faceMode/securityLevel */
 async function editFrameMode(device: any, value: string) {
   const mode = normalizeFrameMode(value)
   const meta = { ...(device.meta ?? {}), frameMode: mode }
@@ -712,13 +676,6 @@ async function onExpandChange(row: any, rows: any[]) {
             </el-form-item>
           </el-col>
           <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
-            <el-form-item label="IR 活体">
-              <el-select v-model="form.irMode" style="width: 100%;">
-                <el-option v-for="option in IR_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
             <el-form-item label="多帧策略">
               <el-select v-model="form.frameMode" style="width: 100%;">
                 <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
@@ -878,17 +835,6 @@ async function onExpandChange(row: any, rows: any[]) {
                                           @change="value => editSecurityLevel(detail.device, value)"
                                         >
                                           <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                        </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
-                                      <el-form-item label="IR 活体">
-                                        <el-select
-                                          :model-value="normalizeIrMode(detail.device.meta?.irMode)"
-                                          style="width: 100%;"
-                                          @change="value => editIrMode(detail.device, value)"
-                                        >
-                                          <el-option v-for="option in IR_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
                                         </el-select>
                                       </el-form-item>
                                     </el-col>

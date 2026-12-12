@@ -283,7 +283,7 @@ POST {faceServiceUrl}/v1/enroll   或   /v1/verify   或   /v1/identify
 Authorization: Bearer <ticket>
 Content-Type: application/json
 
-{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."], "irImage": "data:image/jpeg;base64,..." }
+{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."] }
 ```
 
 `images` 为多帧 burst 数组；旧终端仍可只发单个 `image`（`off`/`optional` 下按单帧处理，`required` 需达到 `minFrames`）。帧策略不额外返回 JSON 字段，而是绑定在签名票据里，见 9.1。
@@ -310,18 +310,17 @@ Content-Type: application/json
 
 ```http
 PATCH /api/admin/devices/:id
-{ "meta": { "faceGroup": "floor-3", "securityLevel": "L1", "irMode": "off", "frameMode": "optional" } }
+{ "meta": { "faceGroup": "floor-3", "securityLevel": "L1", "frameMode": "optional" } }
 ```
 
 请求：
 
 ```json
-{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."], "irImage": "data:image/jpeg;base64,..." }
+{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."] }
 ```
 
 - `/v1/enroll`、`/v1/verify`、`/v1/identify` 都接受 `images`；旧字段 `image` 继续可用（`off`/`optional` 单帧放行，`required` 需 `images` 达到 `minFrames`）。两者同时出现时只按 `images` 处理。
 - 单帧默认上限 2 MB；`images` 为空 400 `missing_image`，不是数组 400 `invalid_images`，超过单请求上限 400 `too_many_frames`，某帧非法 400 `invalid_image`（这些 400 都不消费票据，可重采重试）。
-- `irImage` 仍只有一张；多帧只针对 RGB，face-service 只用第一帧调用 IR provider。
 
 回执 claim 会带 `frameCount`、`consistentFrames`、`consensus`，但回执对终端是不透明 JWS：**不要解析，更不要改写**。控制面按设备**当前** `frameMode` 校验：
 
@@ -345,9 +344,9 @@ PATCH /api/admin/devices/:id
 
 - 1:1 先用卡/工号/PIN 定位人员，多帧都与同一 `subject` 模板比对；不一致时直接 `no_match`，走卡/PIN/人工兜底。
 - 1:N 没有人员锚点，帧间候选不稳定会直接 `no_match`；阈值也更高（默认 0.55 vs 0.42）。1:N 多帧失败时**退回 1:1**（重新取卡/PIN 定位），不要在同一 1:N 票据上反复补帧。
-- L2 设备无论 `frameMode` 如何都关闭 1:N，只能卡/PIN + 1:1；多帧不能替代 IR。
+- L2 设备无论 `frameMode` 如何都关闭 1:N，只能卡/PIN + 1:1 + RGB 活体；多帧不能替代活体校验。
 
-推荐默认值：`frameMode=optional` 用于支持多帧的新终端；旧终端/未配置保持 `off`；高安全点位用 `required`（必须确认终端能稳定采到帧，否则会直接 400）。注意：`optional` 允许终端只发单帧，因此它是兼容策略，不是安全边界；对不配合的终端等于 off。多帧只是增加单帧注入成本，不等于活体，也不能替代 IR/L2。
+推荐默认值：`frameMode=optional` 用于支持多帧的新终端；旧终端/未配置保持 `off`；高安全点位用 `required`（必须确认终端能稳定采到帧，否则会直接 400）。注意：`optional` 允许终端只发单帧，因此它是兼容策略，不是安全边界；对不配合的终端等于 off。多帧只是增加单帧注入成本，不等于活体，也不能替代 L2 的卡/PIN + 活体校验。
 
 多帧错误码见 [face-service.md](face-service.md) 第 6、7 节。
 

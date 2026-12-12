@@ -250,10 +250,10 @@ describe('capabilities 白名单与门锁绑定', () => {
 })
 
 describe('触发参数矩阵', () => {
-  it('terminalDeviceId / decision / level / irMode / method / direction / actorId 都会参与匹配', () => {
+  it('terminalDeviceId / decision / level / method / direction / actorId 都会参与匹配', () => {
     expect(isTriggerMatched(
-      { type: 'face.verified', params: { terminalDeviceId: 12, decision: 'match', level: 'L2', irMode: 'required' } },
-      { type: 'face.verified', sourceDeviceId: 12, decision: 'match', level: 'L2', irMode: 'required' },
+      { type: 'face.verified', params: { terminalDeviceId: 12, decision: 'match', level: 'L2' } },
+      { type: 'face.verified', sourceDeviceId: 12, decision: 'match', level: 'L2' },
     )).toBe(true)
 
     expect(isTriggerMatched(

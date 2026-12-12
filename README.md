@@ -6,7 +6,6 @@
 > - 人脸服务分离：[docs/face-service.md](docs/face-service.md)
 > - 独立人脸服务器完整设计：[docs/face-platform-design.md](docs/face-platform-design.md)
 > - 门禁联动与可视化编排设计：[docs/automation-linkage-design.md](docs/automation-linkage-design.md)
-> - L2（RGB+IR 双目）设计：[docs/face-l2-design.md](docs/face-l2-design.md)
 > - 多帧 burst/共识：[docs/face-service.md](docs/face-service.md) 第 4.7 节
 >
 > 本地演示：`pnpm demo:seed` 写入演示设备和 3 天历史，然后按 `data/demo-device.env` 运行 `pnpm device:sim`。
@@ -57,21 +56,13 @@ pnpm dev
 
 默认 `FACE_PROVIDER=http`，接独立 `face-engine`（真实 SeetaFace6 ResNet50-1024）；`mock` 只用于单测/协议联调，生产禁止。默认是 1:1；纯刷脸场景可开启分组 1:N（`FACE_IDENTIFY_ENABLED=true`，设备 `meta.faceGroup` 指定分组，默认关闭）。详见 [docs/face-service.md](docs/face-service.md) 和 [face-engine/README.md](face-engine/README.md)。
 
-## L2 与 IR 状态（2026-12-09）
+## L2-Basic（卡/PIN + 1:1 + RGB 活体）
 
-设备 `meta.securityLevel=L2` 时：卡/PIN 必选、只做 1:1、关闭 1:N；是否做 IR 活体由 `meta.irMode` 单独决定（`off / optional / required`）：
+设备 `meta.securityLevel=L2` 时：卡/PIN 必选、只做 1:1、关闭 1:N，再叠加 RGB 活体强校验（回执 `liveness!=true` 直接拒绝）和等级一致性校验（回执 `level` 必须与设备当前 meta 一致）。这就是本系统的 L2，不再往上扩展：
 
-| 配置 | 含义 | 能否宣称 IR 防伪 |
-| --- | --- | --- |
-| `L2 + irMode=off` | L2-Basic：卡/PIN + 1:1 + RGB 活体，1:N 关闭 | ❌ 不能，只是加固的 RGB 方案 |
-| `L2 + irMode=optional` | 有 IR 就做；provider 不可用/无图时回执 `irSkipped=true` 并按 RGB 结果 | ⚠️ 过渡期可用，审计会记录“未用 IR” |
-| `L2 + irMode=required` | 必须 IR 活体通过；缺图 400、无 provider 503，不降级 | ✅ L2-IR，但仍需真实攻击集验收 |
-
-**已实现（L2-A 协议部分）**：票据/回执带 `level/irMode/irLiveness/irSkipped`；face-service 的 `off/optional/required` 与 400/503 fail-closed；独立 IR provider（`FACE_IR_LIVENESS_URL`，`POST /v1/ir-liveness`）；控制面 L2 强校验（回执等级不一致 403、required 未通过 403）并关闭 L2 的 1:N；terminal-sim 支持 RGB+IR 采集和 `SIM_SECURITY_LEVEL/SIM_IR_MODE`。
-
-**尚未实现**：真实 IR 活体 SDK/摄像头模组与现场标定、mTLS/设备证书生命周期、室外攻击集与试点验收、ARM 交叉编译。没有真实 IR provider 时只能联调协议，**不能用 mock 验收 L2-IR**。
-
-卡方案按 CPU/DESFire 路线评估：室外优先非接触 DESFire EV3 + SAM；接触式 ISO7816 CPU 卡便宜，但插槽怕水/灰尘/触点磨损，不建议作为室外主方案。细节见 [docs/face-l2-design.md](docs/face-l2-design.md) 第 1.2–1.3 节；IR 请求/错误码和 `/v1/analyze` 的 L2 策略见 [docs/face-service.md](docs/face-service.md) 第 4.6、7、13 节。
+- **不做 IR 活体**：不接 IR 摄像头/SDK，也不宣称 IR 防伪；票据/回执没有 irMode 等 IR 字段，旧设备 meta 里残留的 `irMode` 会被直接忽略。
+- **不做设备证书/mTLS**：设备身份靠令牌 + HMAC，传输靠反代（Caddy）终止 TLS；没有客户端证书签发/吊销这回事。
+- 多帧（下节）只增加单帧注入成本，不等于活体；高安全点位要靠卡/PIN + 1:1 + RGB 活体 + 多帧 `required` 组合，室外卡方案优先非接触 DESFire EV3 + SAM（接触式 ISO7816 插槽怕水/灰尘/磨损，不建议作室外主方案）。
 
 ## 多帧 burst/共识（可选）
 
@@ -88,9 +79,9 @@ pnpm dev
 - 回执带 `frameCount/consistentFrames/consensus`，控制面按设备当前模式复核；不满足返回 `403 frame_consensus_required`。
 - `required` 帧数不足时人脸服务返回 `400 insufficient_frames`，票据未消费，可同票补帧；旧终端只发单帧不能用 `required`。
 - 1:1 多帧与同一模板比对，失败走卡/PIN/人工；1:N 多帧要求首位候选稳定，失败退回 1:1；L2 仍关闭 1:N。
-- 多帧只是增加单帧注入成本，**不等于活体，也不能替代 IR/L2**；`optional` / `required` 与 `irMode` 独立配置。高安全点位用 `required`，并先确认终端能稳定采到帧。
+- 多帧只是增加单帧注入成本，**不等于活体，也不能替代 L2 的卡/PIN + 活体校验**。高安全点位用 `required`，并先确认终端能稳定采到帧。
 
-协议、判定细节和错误码见 [docs/face-service.md](docs/face-service.md) 第 4.7、5、7 节；终端接入见 [docs/device-integration.md](docs/device-integration.md) 第 17.1 节。
+协议、判定细节和错误码见 [docs/face-service.md](docs/face-service.md) 第 4.6、5、7 节；终端接入见 [docs/device-integration.md](docs/device-integration.md) 第 17.1 节。
 
 ## 假打卡机（3 门试点）
 

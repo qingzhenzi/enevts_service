@@ -227,7 +227,7 @@ export function loadClientIpConfig(
     warnings.push('已设置 CLIENT_IP_HEADER，但 TRUSTED_PROXIES 为空：该头永远不会被采信')
   }
   if (header && !origin) {
-    warnings.push('已设置 CLIENT_IP_HEADER 但未配置 ORIGIN_VERIFY_*：应用层无法确认请求确实经过 CDN，必须在网络层锁死源站（防火墙 / Tunnel / mTLS）')
+    warnings.push('已设置 CLIENT_IP_HEADER 但未配置 ORIGIN_VERIFY_*：应用层无法确认请求确实经过 CDN，必须在网络层锁死源站（只允许可信代理访问源站）')
   }
 
   return { trusted, header, origin, warnings }

@@ -9,7 +9,7 @@ import { createFaceApp } from '../../face-service/src/app'
 import { loadConfig } from '../../face-service/src/config'
 import { FaceStore } from '../../face-service/src/db'
 import type { AnalyzeResult, FaceProvider } from '../../face-service/src/provider'
-import type { FaceFrameMode, FaceIrMode, FaceSecurityLevel } from '../../shared/face-protocol'
+import type { FaceFrameMode, FaceSecurityLevel } from '../../shared/face-protocol'
 import {
   FACE_NIL_SUBJECT,
   generateFaceKeyPair,
@@ -24,7 +24,6 @@ const port = 3198
 const baseUrl = `http://127.0.0.1:${port}`
 const dbPath = resolve('data/e2e-face-service.db')
 const inprocDbPath = resolve('data/e2e-face-service-inproc.db')
-const noIrDbPath = resolve('data/e2e-face-service-no-ir.db')
 
 const control = generateFaceKeyPair()
 const face = generateFaceKeyPair()
@@ -33,33 +32,12 @@ const resultPublic = loadFacePublicKey(face.publicKey)
 
 const subjectId = '22222222-2222-4222-8222-222222222222'
 const subjectIdB = '44444444-4444-4444-8444-444444444444'
-const subjectIdIr = '55555555-5555-4555-8555-555555555555'
-const subjectIdNoIr = '66666666-6666-4666-8666-666666666666'
+const subjectIdL2 = '55555555-5555-4555-8555-555555555555'
 const image = Buffer.from('MOCKFACE:face-service-e2e\n' + 'x'.repeat(200)).toString('base64')
 const imageB = Buffer.from('MOCKFACE:face-service-e2e-b\n' + 'y'.repeat(200)).toString('base64')
-const irImage = Buffer.from('IR-FRAME-real-person\n' + 'i'.repeat(200)).toString('base64')
-const irRejectImage = Buffer.from('IRFAIL-spoof-frame\n' + 's'.repeat(200)).toString('base64')
 
 let child: ChildProcess | null = null
 let childLog = ''
-
-// 本地 IR 活体桩：真正走 HTTP，验证 face-service 的请求体/鉴权/错误映射。
-// 按 IR 图内容决定结论：含 IRFAIL 判攻击，其余判真人；irFailure=true 模拟 provider 宕机。
-let irServer: ReturnType<typeof createServer> | null = null
-let irBaseUrl = ''
-let irCalls = 0
-let irLastAuth = ''
-let irFailure = false
-
-function irVerdict(irBase64: unknown) {
-  const raw = typeof irBase64 === 'string'
-    ? Buffer.from(irBase64, 'base64').toString('utf8')
-    : ''
-  if (raw.includes('IRFAIL')) {
-    return { passed: false, score: 0.08, reason: 'spoof_frame', provider: 'stub-ir-v1' }
-  }
-  return { passed: true, score: 0.95, reason: 'real_face', provider: 'stub-ir-v1' }
-}
 
 // 进程内再起一个 app，用脚本化 provider 覆盖真实引擎才会出现的 quality/model 场景；
 // 它和外层 spawn 的 mock 服务共用同一套协议与密钥。
@@ -67,12 +45,6 @@ let inprocServer: ReturnType<typeof createServer> | null = null
 let inprocStore: FaceStore | null = null
 let inprocBase = ''
 let inprocOverrides: Partial<AnalyzeResult> = {}
-
-// 第二个进程内 app：完全不配置 IR provider，用于验证 required 时 fail-closed（503），
-// optional 时 irSkipped=true（不是 mock 通过）。
-let noIrServer: ReturnType<typeof createServer> | null = null
-let noIrStore: FaceStore | null = null
-let noIrBase = ''
 
 // 第三个进程内 app：burst provider 按图片内容返回不同 embedding，用于验证多帧模板/共识。
 // 同一张图重复 N 帧得到同一个向量；含 OTHER 的帧返回正交向量，模拟“换人/低分”。
@@ -160,7 +132,6 @@ function ticket(
     sub?: string
     group?: string
     level?: FaceSecurityLevel
-    irMode?: FaceIrMode
     frameMode?: FaceFrameMode
     minFrames?: number
     minConsistent?: number
@@ -176,7 +147,6 @@ function ticket(
     group: overrides.group ?? 'e2e-group',
     nonce: randomBytes(24).toString('base64url'),
     ...(overrides.level ? { level: overrides.level } : {}),
-    ...(overrides.irMode ? { irMode: overrides.irMode } : {}),
     ...(overrides.frameMode ? { frameMode: overrides.frameMode } : {}),
     ...(overrides.minFrames !== undefined ? { minFrames: overrides.minFrames } : {}),
     ...(overrides.minConsistent !== undefined ? { minConsistent: overrides.minConsistent } : {}),
@@ -247,31 +217,6 @@ beforeAll(async () => {
 
   await waitForHealth()
 
-  // --- IR 活体桩：真 HTTP，按 IR 图内容给结论；不改 face-service 代码走 mock ---
-  irServer = createServer((req, res) => {
-    const chunks: Buffer[] = []
-    req.on('data', chunk => chunks.push(Buffer.from(chunk)))
-    req.on('end', () => {
-      irCalls += 1
-      irLastAuth = String(req.headers.authorization ?? '')
-      let parsed: any = null
-      try {
-        parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      } catch {
-        parsed = null
-      }
-      if (irFailure) {
-        res.writeHead(503, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: { code: 'unavailable', message: 'ir down' } }))
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(irVerdict(parsed?.ir)))
-    })
-  })
-  await new Promise<void>(resolve => irServer!.listen(0, '127.0.0.1', resolve))
-  irBaseUrl = `http://127.0.0.1:${(irServer.address() as AddressInfo).port}`
-
   for (const suffix of ['', '-wal', '-shm']) rmSync(inprocDbPath + suffix, { force: true })
   const inprocConfig = loadConfig({
     FACE_PROVIDER: 'mock',
@@ -285,9 +230,6 @@ beforeAll(async () => {
     FACE_LIVENESS_REQUIRED: 'true',
     FACE_RATE_LIMIT_PER_MIN: '1000',
     FACE_RATE_LIMIT_PER_IP_PER_MIN: '1000',
-    FACE_IR_LIVENESS_URL: irBaseUrl,
-    FACE_IR_LIVENESS_TOKEN: 'ir-e2e-token',
-    FACE_IR_LIVENESS_TIMEOUT_MS: '2000',
   })
 
   inprocStore = new FaceStore(inprocDbPath)
@@ -298,32 +240,6 @@ beforeAll(async () => {
   }))
   await new Promise<void>(resolve => inprocServer!.listen(0, '127.0.0.1', resolve))
   inprocBase = `http://127.0.0.1:${(inprocServer.address() as AddressInfo).port}`
-
-  // --- 未配置 IR provider 的 app：验证“未配置”不是 mock ---
-  for (const suffix of ['', '-wal', '-shm']) rmSync(noIrDbPath + suffix, { force: true })
-  const noIrConfig = loadConfig({
-    FACE_PROVIDER: 'mock',
-    FACE_TICKET_PUBLIC_KEY: control.publicKey,
-    FACE_TICKET_KID: 'e2e-ticket',
-    FACE_RESULT_PRIVATE_KEY: face.privateKey,
-    FACE_RESULT_KID: 'e2e-result',
-    FACE_MASTER_KEY: randomBytes(32).toString('base64url'),
-    FACE_IDENTIFY_ENABLED: 'true',
-    FACE_IDENTIFY_THRESHOLD: '0.5',
-    FACE_LIVENESS_REQUIRED: 'true',
-    FACE_RATE_LIMIT_PER_MIN: '1000',
-    FACE_RATE_LIMIT_PER_IP_PER_MIN: '1000',
-  })
-
-  expect(noIrConfig.irLivenessUrl).toBeNull()
-  noIrStore = new FaceStore(noIrDbPath)
-  noIrServer = createServer(createFaceApp({
-    config: noIrConfig,
-    store: noIrStore,
-    provider: scriptedProvider,
-  }))
-  await new Promise<void>(resolve => noIrServer!.listen(0, '127.0.0.1', resolve))
-  noIrBase = `http://127.0.0.1:${(noIrServer.address() as AddressInfo).port}`
 
   // --- 多帧 burst app：默认阈值 6/4/0.08，provider 按帧内容给不同向量 ---
   for (const suffix of ['', '-wal', '-shm']) rmSync(burstDbPath + suffix, { force: true })
@@ -365,22 +281,11 @@ afterAll(async () => {
   inprocStore?.close()
   for (const suffix of ['', '-wal', '-shm']) rmSync(inprocDbPath + suffix, { force: true })
 
-  if (noIrServer) {
-    await new Promise<void>(resolve => noIrServer!.close(() => resolve()))
-  }
-  noIrStore?.close()
-  for (const suffix of ['', '-wal', '-shm']) rmSync(noIrDbPath + suffix, { force: true })
-
   if (burstServer) {
     await new Promise<void>(resolve => burstServer!.close(() => resolve()))
   }
   burstStore?.close()
   for (const suffix of ['', '-wal', '-shm']) rmSync(burstDbPath + suffix, { force: true })
-
-  if (irServer) {
-    irServer.closeAllConnections()
-    await new Promise<void>(resolve => irServer!.close(() => resolve()))
-  }
 })
 
 describe('face service e2e', () => {
@@ -553,248 +458,54 @@ describe('face service fail-loud engine compatibility (in-process)', () => {
   })
 })
 
-describe('face service IR liveness (L2)', () => {
+describe('face service L2-Basic (no IR)', () => {
   beforeAll(async () => {
     inprocOverrides = {}
 
-    // 预置被验证人：inproc（配了 IR provider）用 L2/required 登记；无 IR app 用 L1/off 登记。
+    // 预置 L2 被验证人：登记后回执只带 level，不带任何 IR 字段。
     const enrolled = await call('/v1/enroll', ticket('enroll', {
-      sub: subjectIdIr,
-      group: 'ir-group',
+      sub: subjectIdL2,
+      group: 'l2-group',
       level: 'L2',
-      irMode: 'required',
-    }), { image, irImage }, inprocBase)
+    }), { image }, inprocBase)
     expect(enrolled.status).toBe(201)
-
-    const enrolledNoIr = await call('/v1/enroll', ticket('enroll', {
-      sub: subjectIdNoIr,
-      group: 'no-ir-group',
-    }), { image }, noIrBase)
-    expect(enrolledNoIr.status).toBe(201)
+    expect(enrolled.data.receipt).toBeTruthy()
   })
 
-  beforeEach(() => {
-    irCalls = 0
-    irLastAuth = ''
-    irFailure = false
-  })
-
-  it('signs level/irMode/irLiveness for L2 required enroll and verify', async () => {
-    const enroll = await call('/v1/enroll', ticket('enroll', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'required',
-    }), { image, irImage }, inprocBase)
-    expect(enroll.status).toBe(201)
-
-    const enrollReceipt = verifyFaceResult(enroll.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(enrollReceipt.level).toBe('L2')
-    expect(enrollReceipt.irMode).toBe('required')
-    expect(enrollReceipt.irLiveness).toBe(true)
-    expect(enrollReceipt.irSkipped).toBe(false)
-
+  it('signs only level for L2 enroll and verify receipts', async () => {
     const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
+      sub: subjectIdL2,
+      group: 'l2-group',
       level: 'L2',
-      irMode: 'required',
-    }), { image, irImage }, inprocBase)
+    }), { image }, inprocBase)
     expect(verify.status).toBe(200)
 
     const verifyReceipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
     expect(verifyReceipt.outcome).toBe('match')
     expect(verifyReceipt.liveness).toBe(true)
-    expect(verifyReceipt.irLiveness).toBe(true)
-    expect(verifyReceipt.irSkipped).toBe(false)
+    expect(verifyReceipt.level).toBe('L2')
 
-    expect(irCalls).toBeGreaterThan(0)
-    expect(irLastAuth).toBe('Bearer ir-e2e-token')
-
-    // 审计只记录 IR 结论/分数/原因，不存 RGB/IR 图（也不存 base64）
+    // 审计只记录 level，不存图像（也不存 base64）
     const meta = lastAuditMeta()
-    expect(meta?.irMode).toBe('required')
-    expect(meta?.irLiveness).toBe(true)
-    expect(meta?.irSkipped).toBe(false)
-    expect(meta?.irScore).toBeCloseTo(0.95, 3)
-    const raw = JSON.stringify(meta)
-    expect(raw).not.toContain(image)
-    expect(raw).not.toContain(irImage)
+    expect(meta?.level).toBe('L2')
+    expect(JSON.stringify(meta)).not.toContain(image)
   })
 
-  it('rejects required IR when irImage is missing', async () => {
+  it('ignores a legacy irImage field in the body', async () => {
+    // 旧终端可能还发 irImage：服务端不消费、也不回执 IR 字段，按普通 RGB 验证处理。
     const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
+      sub: subjectIdL2,
+      group: 'l2-group',
       level: 'L2',
-      irMode: 'required',
-    }), { image }, inprocBase)
-    expect(verify.status).toBe(400)
-    expect(verify.data.error.code).toBe('ir_required')
-
-    const enroll = await call('/v1/enroll', ticket('enroll', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'required',
-    }), { image }, inprocBase)
-    expect(enroll.status).toBe(400)
-    expect(enroll.data.error.code).toBe('ir_required')
-  })
-
-  it('fails 503 when required IR has no configured provider (no mock pass)', async () => {
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdNoIr,
-      group: 'no-ir-group',
-      level: 'L2',
-      irMode: 'required',
-    }), { image, irImage }, noIrBase)
-
-    expect(verify.status).toBe(503)
-    expect(verify.data.error.code).toBe('ir_liveness_unavailable')
-  })
-
-  it('rejects enroll with 422 and signs verify no_match when IR liveness fails', async () => {
-    const enroll = await call('/v1/enroll', ticket('enroll', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'required',
-    }), { image, irImage: irRejectImage }, inprocBase)
-    expect(enroll.status).toBe(422)
-    expect(enroll.data.error.code).toBe('liveness_failed')
-    expect(lastAuditOutcome()).toBe('liveness_failed')
-
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'required',
-    }), { image, irImage: irRejectImage }, inprocBase)
-    expect(verify.status).toBe(200)
-
-    const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(receipt.outcome).toBe('no_match')
-    expect(receipt.liveness).toBe(true)
-    expect(receipt.irLiveness).toBe(false)
-    expect(receipt.irSkipped).toBe(false)
-  })
-
-  it('fails 503 when required IR provider is unavailable', async () => {
-    irFailure = true
-
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'required',
-    }), { image, irImage }, inprocBase)
-
-    expect(verify.status).toBe(503)
-    expect(verify.data.error.code).toBe('ir_liveness_unavailable')
-  })
-
-  it('accepts optional IR when it passes', async () => {
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'optional',
-    }), { image, irImage }, inprocBase)
-    expect(verify.status).toBe(200)
-
-    const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(receipt.outcome).toBe('match')
-    expect(receipt.irLiveness).toBe(true)
-    expect(receipt.irSkipped).toBe(false)
-  })
-
-  it('marks irSkipped when optional IR image is missing', async () => {
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'optional',
-    }), { image }, inprocBase)
-    expect(verify.status).toBe(200)
-
-    const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(receipt.outcome).toBe('match')
-    expect(receipt.irLiveness).toBe(false)
-    expect(receipt.irSkipped).toBe(true)
-  })
-
-  it('marks irSkipped when optional IR has no configured provider', async () => {
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdNoIr,
-      group: 'no-ir-group',
-      level: 'L2',
-      irMode: 'optional',
-    }), { image, irImage }, noIrBase)
-    expect(verify.status).toBe(200)
-
-    const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(receipt.outcome).toBe('match')
-    expect(receipt.irLiveness).toBe(false)
-    expect(receipt.irSkipped).toBe(true)
-  })
-
-  it('marks irSkipped when optional IR provider is unavailable', async () => {
-    irFailure = true
-
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'optional',
-    }), { image, irImage }, inprocBase)
-    expect(verify.status).toBe(200)
-
-    const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(receipt.outcome).toBe('match')
-    expect(receipt.irSkipped).toBe(true)
-
-    const meta = lastAuditMeta()
-    expect(meta?.irSkipped).toBe(true)
-    expect(meta?.irReason).toBe('ir_unavailable')
-  })
-
-  it('treats an explicit optional IR rejection as a failure', async () => {
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'optional',
-    }), { image, irImage: irRejectImage }, inprocBase)
-    expect(verify.status).toBe(200)
-
-    const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
-    expect(receipt.outcome).toBe('no_match')
-    expect(receipt.irLiveness).toBe(false)
-    expect(receipt.irSkipped).toBe(false)
-  })
-
-  it('ignores irImage entirely when irMode=off', async () => {
-    const verify = await call('/v1/verify', ticket('verify', {
-      sub: subjectIdIr,
-      group: 'ir-group',
-      level: 'L2',
-      irMode: 'off',
     }), { image, irImage: 'definitely-not-an-image' }, inprocBase)
     expect(verify.status).toBe(200)
-
     const receipt = verifyFaceResult(verify.data.receipt, resultPublic, { kid: 'e2e-result' })
     expect(receipt.outcome).toBe('match')
-    expect(receipt.irMode).toBe('off')
-    expect(receipt.irLiveness).toBeUndefined()
-    expect(receipt.irSkipped).toBeUndefined()
-    expect(irCalls).toBe(0)
   })
 
   it('rejects 1:N identify for an L2 ticket even if the control plane would not issue it', async () => {
     const identify = await call('/v1/identify', ticket('identify', {
       level: 'L2',
-      irMode: 'off',
       group: 'inproc-group',
     }), { image }, inprocBase)
 
