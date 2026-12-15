@@ -15,5 +15,7 @@ export default defineEventHandler(async (event) => {
     already: result.already,
   })
 
+  event.context.audit = { meta: { already: result.already, deletedAt: result.deletedAt ?? null } }
+
   return { ok: true, ...result }
 })

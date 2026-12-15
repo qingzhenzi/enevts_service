@@ -25,5 +25,7 @@ export default defineEventHandler(async (event) => {
     name: layout.name,
   })
 
+  event.context.audit = { meta: { name: layout.name } }
+
   return { ok: true }
 })

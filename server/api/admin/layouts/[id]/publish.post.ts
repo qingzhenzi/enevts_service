@@ -98,6 +98,7 @@ export default defineEventHandler(async (event) => {
 
   if (existingSnapshots[0]) {
     if (row.status === 'published') {
+      event.context.audit = { skip: true }
       return { layout: toLayoutRecord(row), snapshotVersion: version }
     }
     throw createError({
@@ -147,6 +148,8 @@ export default defineEventHandler(async (event) => {
     snapshotVersion: version,
     nodeCount: doc.nodes.length,
   })
+
+  event.context.audit = { meta: { version, nodeCount: doc.nodes.length } }
 
   return { layout: toLayoutRecord(published), snapshotVersion: version }
 })

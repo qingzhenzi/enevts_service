@@ -30,6 +30,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (target.status === status) {
+    event.context.audit = { skip: true }
     return { user: toAdminUser(target) }
   }
 
@@ -44,6 +45,10 @@ export default defineEventHandler(async (event) => {
     from: target.status ?? 'active',
     to: status,
   })
+
+  event.context.audit = {
+    meta: { from: target.status ?? 'active', to: status, email: target.email ?? null },
+  }
 
   return { user: toAdminUser({ ...target, status }) }
 })

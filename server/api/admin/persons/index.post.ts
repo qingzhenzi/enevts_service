@@ -60,5 +60,11 @@ export default defineEventHandler(async (event) => {
     uid: person.uid,
   })
 
+  event.context.audit = {
+    targetType: 'person',
+    targetId: person.id,
+    meta: { code: person.code, uid: person.uid, name: person.name },
+  }
+
   return { person: toAdminPerson(person) }
 })

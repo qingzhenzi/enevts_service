@@ -122,7 +122,7 @@ async function save() {
       show-icon
       title="加载失败"
       :description="apiErrorMessage(error)"
-      style="margin-bottom: 16px;"
+      style="margin-bottom: 12px;"
     />
 
     <el-card v-else-if="pending" shadow="never">
@@ -179,7 +179,7 @@ async function save() {
         </el-form>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 16px;">
+      <el-card shadow="never" style="margin-top: 12px;">
         <template #header>
           <div class="card-head">
             <h2>人脸服务</h2>
@@ -309,7 +309,7 @@ async function save() {
         </template>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 16px;">
+      <el-card shadow="never" style="margin-top: 12px;">
         <template #header>
           <div class="card-head">
             <h2>环境变量级设置</h2>

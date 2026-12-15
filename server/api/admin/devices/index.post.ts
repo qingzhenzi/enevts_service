@@ -90,6 +90,12 @@ export default defineEventHandler(async (event) => {
     capabilities,
   })
 
+  event.context.audit = {
+    targetType: 'device',
+    targetId: device.id,
+    meta: { publicId: device.publicId, name: device.name, kind, transport },
+  }
+
   return {
     device: toAdminDevice(device),
     token: { ...toAdminDeviceToken(tokenRow), value: token },

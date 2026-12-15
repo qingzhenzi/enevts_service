@@ -48,6 +48,11 @@ export default defineEventHandler(async (event) => {
   })
 
   const row = await findPasswordUser(login)
+  event.context.audit = {
+    targetType: 'user',
+    targetId: row?.id ?? null,
+    meta: { login },
+  }
 
   // 1) 账号是否在锁定中（跨 IP 累计，落库）。
   const lockedUntil = lockedUntilOf(row)

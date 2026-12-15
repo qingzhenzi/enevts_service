@@ -98,7 +98,7 @@ async function toggleArchive() {
     <header class="page-head">
       <div>
         <el-button link type="primary" @click="navigateTo('/admin/persons')">← 人员库</el-button>
-        <h1 style="margin-top: 6px;">{{ person?.name || '人员' }}</h1>
+        <h1 style="margin-top: 2px;">{{ person?.name || '人员' }}</h1>
         <p v-if="person" class="muted">
           <span class="mono">{{ person.code }}</span>
           ·
@@ -126,7 +126,7 @@ async function toggleArchive() {
       show-icon
       title="加载失败"
       :description="apiErrorMessage(summaryError)"
-      style="margin-bottom: 16px;"
+      style="margin-bottom: 12px;"
     />
 
     <template v-if="summary">
@@ -149,14 +149,14 @@ async function toggleArchive() {
             <strong>{{ summary.totals.direction.in }} / {{ summary.totals.direction.out }}</strong>
           </div>
         </div>
-        <p class="muted" style="margin-top: 12px;">
+        <p class="muted" style="margin-top: 8px;">
           窗口内首次：{{ formatDateTime(summary.firstAt) }} ·
           最近：{{ formatDateTime(summary.lastAt) }} ·
           创建：{{ formatDateTime(person?.createdAt) }}
         </p>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 16px;">
+      <el-card shadow="never" style="margin-top: 12px;">
         <template #header>
           <div class="card-head">
             <h2>近 30 天打卡分布</h2>
@@ -178,7 +178,7 @@ async function toggleArchive() {
         </div>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 16px;">
+      <el-card shadow="never" style="margin-top: 12px;">
         <template #header>
           <div class="card-head">
             <h2>打卡记录</h2>
@@ -273,14 +273,14 @@ async function toggleArchive() {
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  gap: 8px;
 }
 
 .stat {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px;
+  padding: 8px 10px;
   background: var(--bg, #f7f8fa);
   border-radius: 10px;
 }
@@ -291,15 +291,15 @@ async function toggleArchive() {
 }
 
 .stat strong {
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .person-chart {
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  height: 140px;
-  padding-top: 8px;
+  height: 110px;
+  padding-top: 4px;
 }
 
 .chart-col {
@@ -339,6 +339,6 @@ async function toggleArchive() {
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 </style>

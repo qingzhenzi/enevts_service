@@ -74,6 +74,8 @@ export default defineEventHandler(async (event) => {
     setI18nLocaleCookie(event, patch.locale)
   }
 
+  event.context.audit = { meta: { fields: Object.keys(patch) } }
+
   return {
     user: updated
   }

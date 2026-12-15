@@ -45,6 +45,13 @@ export default defineEventHandler(async (event) => {
     clearPendingLogin(event)
     throw createError({ statusCode: 401, message: '登录状态无效' })
   }
+  event.context.audit = {
+    actorId: row.id,
+    actorName: row.name ?? null,
+    actorEmail: row.email ?? null,
+    targetType: 'user',
+    targetId: row.id,
+  }
 
   const lockedUntil = totpLockedUntilOf(row)
   const lockedFor = lockRemainingSec(lockedUntil)

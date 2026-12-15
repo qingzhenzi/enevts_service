@@ -125,6 +125,12 @@ export default defineEventHandler(async (event) => {
       name,
     })
 
+    event.context.audit = {
+      targetType: 'layout',
+      targetId: created.id,
+      meta: { name, siteId },
+    }
+
     return { layout: toLayoutRecord(created) }
   } catch (err) {
     if (isUniqueViolation(err)) {

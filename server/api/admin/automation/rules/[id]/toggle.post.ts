@@ -37,5 +37,7 @@ export default defineEventHandler(async (event) => {
     to: enabled,
   })
 
+  event.context.audit = { meta: { from: Boolean(rule.enabled), to: enabled } }
+
   return { rule: await loadRuleView(id) }
 })

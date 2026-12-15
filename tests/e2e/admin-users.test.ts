@@ -17,6 +17,7 @@ await setup({
     DB_DIALECT: 'sqlite',
     LOG_TO_FILE: 'false',
     NUXT_TELEMETRY_DISABLED: '1',
+    SETUP_TOKEN: '',
     DEVICE_RATE_LIMIT_PER_MIN: '1000',
     DEVICE_AUTH_FAILURE_LIMIT_PER_MIN: '1000',
   },
@@ -116,5 +117,33 @@ describe('admin user creation', () => {
       headers: { cookie: login.cookie ?? '' },
     })
     expect(forbidden.status).toBe(403)
+  })
+
+  it('records admin and login operations in the audit log', async () => {
+    const response = await nuxtFetch('/api/admin/audit?limit=100', {
+      headers: { cookie: adminCookie },
+    })
+    expect(response.status).toBe(200)
+    const data = await response.json() as any
+    const events = data.items.map((item: any) => `${item.action}:${item.outcome}`)
+    expect(events).toContain('auth.setup:success')
+    expect(events).toContain('user.create:success')
+    expect(events).toContain('auth.login:success')
+
+    const created = data.items.find((item: any) => item.action === 'user.create' && item.outcome === 'success')
+    expect(created.actorEmail).toBe('admin@example.com')
+    expect(created.targetType).toBe('user')
+    expect(created.targetId).toBeTruthy()
+
+    const filtered = await nuxtFetch('/api/admin/audit?action=auth.login&outcome=success', {
+      headers: { cookie: adminCookie },
+    })
+    expect(filtered.status).toBe(200)
+    const filteredData = await filtered.json() as any
+    expect(filteredData.items.length).toBeGreaterThan(0)
+    expect(filteredData.items.every((item: any) => item.action === 'auth.login')).toBe(true)
+
+    const noAuth = await nuxtFetch('/api/admin/audit')
+    expect(noAuth.status).toBe(401)
   })
 })

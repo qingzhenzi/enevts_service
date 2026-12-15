@@ -83,5 +83,13 @@ export default defineEventHandler(async (event) => {
     rolledBackTo: version,
   })
 
+  event.context.audit = {
+    meta: {
+      fromVersion: currentVersion,
+      toVersion: currentVersion + 1,
+      rolledBackTo: version,
+    },
+  }
+
   return { layout: toLayoutRecord(updated[0]) }
 })

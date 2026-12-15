@@ -120,6 +120,13 @@
       "when": 1796988130786,
       "tag": "0016_tough_starbolt",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797377715739,
+      "tag": "0017_bitter_hairball",
+      "breakpoints": true
     }
   ]
 }

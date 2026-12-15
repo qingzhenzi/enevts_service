@@ -90,5 +90,11 @@ export default defineEventHandler(async (event) => {
     role,
   })
 
+  event.context.audit = {
+    targetType: 'user',
+    targetId: row.id,
+    meta: { username, email: email || null, role },
+  }
+
   return { user: toAdminUser(row) }
 })

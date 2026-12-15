@@ -13,6 +13,7 @@ const nav = [
   { to: '/admin/events', label: '打卡看板' },
   { to: '/admin/attendance', label: '考勤表' },
   { to: '/admin/users', label: '用户与角色' },
+  { to: '/admin/audit', label: '审计日志' },
   { to: '/admin/settings', label: '设置' },
   { to: '/docs', label: '文档' },
 ]
@@ -105,12 +106,12 @@ function onCommand(command: string) {
 }
 
 .admin-menu :deep(.el-menu-item) {
-  height: 40px;
-  line-height: 40px;
-  margin-bottom: 4px;
+  height: 34px;
+  line-height: 34px;
+  margin-bottom: 2px;
   border-radius: 8px;
-  font-size: 14px;
-  padding-left: 14px !important;
+  font-size: 13.5px;
+  padding-left: 12px !important;
 }
 
 .admin-menu :deep(.el-menu-item:hover) {
@@ -129,7 +130,7 @@ function onCommand(command: string) {
 
 .logout-btn {
   width: 100%;
-  margin-top: 8px;
+  margin-top: 6px;
   background: transparent;
   color: #cbd5e1;
   border-color: #344054;

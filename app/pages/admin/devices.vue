@@ -728,10 +728,10 @@ async function onExpandChange(row: any, rows: any[]) {
       :closable="false"
       show-icon
       :title="actionError"
-      style="margin-top: 16px;"
+      style="margin-top: 12px;"
     />
 
-    <el-card shadow="never" style="margin-top: 16px;">
+    <el-card shadow="never" style="margin-top: 12px;">
       <div class="toolbar">
         <el-form inline @submit.prevent="applySearch">
           <el-form-item>

@@ -22,5 +22,7 @@ export default defineEventHandler(async (event) => {
     .set({ passwordHash: hashLocalPassword(password), passwordChangedAt: new Date() })
     .where(eq(tables.users.id, id))
 
+  event.context.audit = { meta: { email: row.email ?? null } }
+
   return { ok: true }
 })

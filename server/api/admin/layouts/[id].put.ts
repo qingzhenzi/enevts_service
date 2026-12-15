@@ -109,5 +109,14 @@ export default defineEventHandler(async (event) => {
     status: 'draft',
   })
 
+  event.context.audit = {
+    meta: {
+      fromVersion: currentVersion,
+      toVersion: nextVersion,
+      nodeCount: doc.nodes.length,
+      status: 'draft',
+    },
+  }
+
   return { layout: toLayoutRecord(updated[0]) }
 })

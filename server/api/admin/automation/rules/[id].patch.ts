@@ -68,5 +68,14 @@ export default defineEventHandler(async (event) => {
     fields: PATCHABLE_FIELDS.filter(field => field in body),
   })
 
+  event.context.audit = {
+    meta: {
+      name: input.name,
+      enabled: input.enabled,
+      version: Number(existing.version ?? 1) + 1,
+      fields: PATCHABLE_FIELDS.filter(field => field in body),
+    },
+  }
+
   return { rule: await loadRuleView(id) }
 })

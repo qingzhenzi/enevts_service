@@ -23,5 +23,9 @@ export default defineEventHandler(async (event) => {
     groups: result.groups,
   })
 
+  event.context.audit = {
+    meta: { enabled: result.enabled, groups: result.groups },
+  }
+
   return { ok: true, identifyEnabled: result.enabled, identifyGroups: result.groups }
 })

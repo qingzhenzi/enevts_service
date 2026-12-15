@@ -436,6 +436,12 @@ export default defineEventHandler(async (event) => {
     actionCount: input.actions.length,
   })
 
+  event.context.audit = {
+    targetType: 'rule',
+    targetId: rule.id,
+    meta: { name: input.name, trigger: input.trigger.type, actionCount: input.actions.length },
+  }
+
   const view = await loadRuleView(rule.id)
   return { rule: view }
 })

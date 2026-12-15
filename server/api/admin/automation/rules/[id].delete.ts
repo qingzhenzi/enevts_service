@@ -33,5 +33,7 @@ export default defineEventHandler(async (event) => {
     softDelete: true,
   })
 
+  event.context.audit = { meta: { name: rows[0].name, softDelete: true } }
+
   return { ok: true, rule: await loadRuleView(id) }
 })

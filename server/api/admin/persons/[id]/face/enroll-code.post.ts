@@ -53,6 +53,10 @@ export default defineEventHandler(async (event) => {
     consentVersion,
   })
 
+  event.context.audit = {
+    meta: { subjectId: enrollment.subjectId, groupId: enrollment.groupId, consentVersion },
+  }
+
   return {
     ok: true,
     enrollment,

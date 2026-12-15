@@ -582,7 +582,7 @@ async function deleteFace() {
             </p>
           </el-card>
 
-          <div v-if="faceDetail.audits?.length" style="margin-top: 16px;">
+          <div v-if="faceDetail.audits?.length" style="margin-top: 12px;">
             <h3 style="font-size: 13px; margin-bottom: 6px;">最近人脸操作</h3>
             <div class="activity-scroll">
               <ul class="activity-list">

@@ -54,6 +54,15 @@ export default defineEventHandler(async (event) => {
   const row = inserted[0]
   if (!row) throw createError({ statusCode: 503, message: '创建管理员失败，请重试' })
 
+  event.context.audit = {
+    actorId: row.id,
+    actorName: row.name ?? null,
+    actorEmail: row.email ?? null,
+    targetType: 'user',
+    targetId: row.id,
+    meta: { email, role: 'superadmin' },
+  }
+
   const user = await completeLogin(event, row)
   return { ok: true, user }
 })

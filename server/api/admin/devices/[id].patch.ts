@@ -133,5 +133,13 @@ export default defineEventHandler(async (event) => {
     .where(eq(tables.devices.id, id))
     .limit(1)
 
+  event.context.audit = {
+    meta: {
+      fields: changedFields,
+      ...(statusChanged ? { status: { from: device.status, to: updates.status } } : {}),
+      ...(kindChanged ? { kind: { from: device.kind, to: updates.kind } } : {}),
+    },
+  }
+
   return { device: toAdminDevice(rows[0]) }
 })

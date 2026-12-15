@@ -68,5 +68,14 @@ export default defineEventHandler(async (event) => {
     .where(eq(tables.persons.id, id))
     .limit(1)
 
+  event.context.audit = {
+    meta: {
+      fields: Object.keys(updates).filter(field => field !== 'updatedAt'),
+      ...(updates.status && updates.status !== person.status
+        ? { status: { from: person.status, to: updates.status } }
+        : {}),
+    },
+  }
+
   return { person: toAdminPerson(updated[0]) }
 })

@@ -447,7 +447,7 @@ function cooldownLabel(rule: any) {
       <span class="muted">{{ total }} 条</span>
     </header>
 
-    <p v-if="formNotice" class="notice" style="padding: 12px 14px; border-radius: 8px; margin-bottom: 16px;">
+    <p v-if="formNotice" class="notice" style="padding: 10px 12px; border-radius: 8px; margin-bottom: 12px;">
       {{ formNotice }}
     </p>
     <p v-if="actionError" class="error">{{ actionError }}</p>
@@ -583,7 +583,7 @@ function cooldownLabel(rule: any) {
 
         <p v-if="formError" class="error">{{ formError }}</p>
 
-        <div style="margin-top: 16px;" class="actions">
+        <div style="margin-top: 12px;" class="actions">
           <button class="btn btn-primary" type="submit" :disabled="saving">
             {{ saving ? '保存中…' : (form.id ? '保存修改' : '创建规则') }}
           </button>

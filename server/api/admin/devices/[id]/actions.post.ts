@@ -155,6 +155,18 @@ export default defineEventHandler(async (event) => {
     traceId,
   })
 
+  event.context.audit = {
+    meta: {
+      type,
+      reason,
+      runId: result.runId,
+      actionId: result.actionId,
+      status: result.status,
+      actionStatus: result.actionStatus,
+      unlockStatus: result.unlock?.status ?? null,
+    },
+  }
+
   return {
     device: { id: device.id, name: device.name, kind: device.kind },
     runId: result.runId,

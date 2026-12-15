@@ -66,5 +66,7 @@ export default defineEventHandler(async (event) => {
   const settings = await updateAppSettings(patch, admin.dbId)
   log.info('admin.settings.updated', { by: admin.dbId, fields: Object.keys(patch) })
 
+  event.context.audit = { meta: { fields: Object.keys(patch) } }
+
   return { settings }
 })

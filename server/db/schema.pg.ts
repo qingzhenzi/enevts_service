@@ -390,3 +390,24 @@ export const layoutVersions = pgTable('layout_versions', {
 }, (table) => [
   uniqueIndex('layout_versions_unique').on(table.layoutId, table.version),
 ])
+
+// 管理操作审计：谁在什么时候对哪个对象做了什么，以及成功/失败。
+// actorName / actorEmail 留快照，用户被删除或改邮箱后记录仍可读。
+export const auditEvents = pgTable('audit_events', {
+  id: serial('id').primaryKey(),
+  actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+  actorName: text('actor_name'),
+  actorEmail: text('actor_email'),
+  action: text('action').notNull(),
+  targetType: text('target_type'),
+  targetId: text('target_id'),
+  outcome: text('outcome').notNull().default('success'), // success | failure
+  ip: text('ip'),
+  requestId: text('request_id'),
+  meta: jsonb('meta').$type<Record<string, unknown>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('audit_events_created_idx').on(table.createdAt),
+  index('audit_events_actor_idx').on(table.actorId, table.createdAt),
+  index('audit_events_action_idx').on(table.action, table.createdAt),
+])

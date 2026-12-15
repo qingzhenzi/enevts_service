@@ -27,6 +27,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (targetRole === role) {
+    event.context.audit = { skip: true }
     return { user: toAdminUser(target) }
   }
 
@@ -53,6 +54,10 @@ export default defineEventHandler(async (event) => {
     from: targetRole,
     to: role,
   })
+
+  event.context.audit = {
+    meta: { from: targetRole, to: role, email: target.email ?? null },
+  }
 
   return { user: toAdminUser({ ...target, role }) }
 })

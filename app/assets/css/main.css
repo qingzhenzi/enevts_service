@@ -113,10 +113,10 @@ a:hover {
   flex: 0 0 220px;
   background: #101828;
   color: #eaecf0;
-  padding: 20px 16px;
+  padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -219,7 +219,7 @@ a:hover {
 .main {
   flex: 1;
   min-width: 0;
-  padding: 28px 32px 64px;
+  padding: 18px 24px 48px;
   max-width: 1280px;
 }
 
@@ -227,14 +227,14 @@ a:hover {
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .page-head h1 {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 650;
 }
 
@@ -243,22 +243,22 @@ a:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 20px;
-  margin-bottom: 20px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
 }
 
 .card h2 {
   font-size: 15px;
   font-weight: 650;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
@@ -386,13 +386,13 @@ a:hover {
   font-weight: 600;
   color: var(--muted);
   background: #f9fafb;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 .table td {
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid #f0f2f5;
   vertical-align: top;
 }
@@ -880,7 +880,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 14px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
@@ -889,7 +889,7 @@ a:hover {
 }
 
 .stat-grid .stat strong {
-  font-size: 20px;
+  font-size: 18px;
   color: var(--text);
 }
 
@@ -897,8 +897,8 @@ a:hover {
   display: flex;
   align-items: stretch;
   gap: 4px;
-  height: 150px;
-  padding: 8px 0 0;
+  height: 120px;
+  padding: 4px 0 0;
   overflow-x: auto;
 }
 
@@ -997,6 +997,42 @@ a:hover {
 .consent-box .muted {
   font-size: 12px;
   margin-bottom: 8px;
+}
+
+/* ---------- 后台组件密度 ---------- */
+
+.el-card {
+  border-radius: var(--radius);
+}
+
+.el-card__header {
+  padding: 10px 14px;
+}
+
+.el-card__body {
+  padding: 14px;
+}
+
+.el-table {
+  --el-table-border-color: var(--border);
+  font-size: 13px;
+}
+
+.el-table th.el-table__cell,
+.el-table td.el-table__cell {
+  padding: 6px 0;
+}
+
+.el-table .cell {
+  line-height: 1.45;
+}
+
+.admin-shell .el-form-item {
+  margin-bottom: 10px;
+}
+
+.admin-shell .el-form--inline .el-form-item {
+  margin-right: 10px;
 }
 
 /* ---------- 打卡分析 ---------- */
