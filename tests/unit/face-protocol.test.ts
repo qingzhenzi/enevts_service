@@ -277,6 +277,51 @@ describe('face protocol', () => {
     expect(claims.purpose).toBe('admin_delete')
   })
 
+  it('round-trips an admin_config request and validates its identify payload', () => {
+    const admin = issueFaceAdminRequest({
+      sub: 'config',
+      jti: 'admin-jti-0000000002',
+      purpose: 'admin_config',
+      identify: { enabled: true, groups: ['floor-3', 'floor-4'] },
+      iat: nowSec(),
+      exp: nowSec() + 60,
+    }, controlPrivate, 'test-ticket')
+
+    const claims = verifyFaceAdminRequest(admin, ticketPublic)
+    expect(claims.purpose).toBe('admin_config')
+    expect(claims.identify).toEqual({ enabled: true, groups: ['floor-3', 'floor-4'] })
+
+    const invalidGroup = issueFaceAdminRequest({
+      sub: 'config',
+      jti: 'admin-jti-0000000003',
+      purpose: 'admin_config',
+      identify: { enabled: true, groups: ['has space'] },
+      iat: nowSec(),
+      exp: nowSec() + 60,
+    }, controlPrivate, 'test-ticket')
+    expect(() => verifyFaceAdminRequest(invalidGroup, ticketPublic)).toThrow(/groups/)
+
+    const wrongSub = issueFaceAdminRequest({
+      sub: subject,
+      jti: 'admin-jti-0000000004',
+      purpose: 'admin_config',
+      identify: { enabled: true, groups: [] },
+      iat: nowSec(),
+      exp: nowSec() + 60,
+    }, controlPrivate, 'test-ticket')
+    expect(() => verifyFaceAdminRequest(wrongSub, ticketPublic)).toThrow(/sub/)
+
+    const duplicate = issueFaceAdminRequest({
+      sub: 'config',
+      jti: 'admin-jti-0000000005',
+      purpose: 'admin_config',
+      identify: { enabled: true, groups: ['floor-3', 'floor-3'] },
+      iat: nowSec(),
+      exp: nowSec() + 60,
+    }, controlPrivate, 'test-ticket')
+    expect(() => verifyFaceAdminRequest(duplicate, ticketPublic)).toThrow(/重复/)
+  })
+
   it('normalizes and hashes enrollment codes', () => {
     expect(normalizeEnrollCode('abcd-efgh')).toBe('ABCDEFGH')
     expect(hashEnrollCode('secret', 'ABCD-EFGH')).toBe(hashEnrollCode('secret', 'abcdefgh'))

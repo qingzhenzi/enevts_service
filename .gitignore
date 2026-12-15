@@ -33,3 +33,6 @@ coverage
 # 本地模拟器设备凭据
 .sim-device.env
 .preview/
+
+# SeetaFace6 打包资产（约 197MB 二进制+模型，不进 git；构建镜像前需就位，见 face-engine/README.md 第 8 节）
+face-engine/seeta-assets/

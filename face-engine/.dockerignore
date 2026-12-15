@@ -4,6 +4,6 @@ __pycache__
 .git
 tests
 native
-models
 logs
 .env
+# 注意：seeta-assets/ 是镜像打包资产（Dockerfile COPY），不要加进忽略名单。

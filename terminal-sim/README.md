@@ -42,6 +42,17 @@ terminal-sim/
 
 ## 2. 启动
 
+用 docker 栈（`./scripts/stack-up.sh`）时，从仓库根一条命令搞定，不需要手工抄 token：
+
+```bash
+./scripts/sim-up.sh                                # 3210，both，演示设备 dev_demo_checkin
+./scripts/sim-up.sh --port 3211 --mode verify --label '室外门'
+```
+
+它会：检查控制面是否在线 → 把演示设备（幂等）写进控制面数据库、把 token/secret 带到 `data/demo-device.env` → 导出 Caddy 自签 CA 给 Node `fetch` 用 → 以 `CONTROL_PLANE_URL=https://localhost:8443` 起模拟器。
+
+手工启动（对接自己的控制面/设备）：
+
 ```bash
 cd terminal-sim
 
@@ -56,6 +67,8 @@ SIM_SECURITY_LEVEL='L1' \
 SIM_FRAME_MODE='off' \
 node server.mjs
 ```
+
+控制面走 HTTPS 自签时，Node 端给 `NODE_EXTRA_CA_CERTS=data/caddy-root.crt`（`sim-up.sh` 已处理）。
 
 L2 室外门把 `SIM_SECURITY_LEVEL` 改成 `L2`（只影响页面显示和打卡 meta）。
 
@@ -585,6 +598,8 @@ mock 引擎，也不代替 face-engine/face-service 的验收。浏览器摄像�
 - 页面用本地 MediaPipe FaceLandmarker 连续检测，画人脸框和标签；
 - 自动核验会**自动判断角度**：正面/左侧/右侧各采 2 帧，任意顺序都可以，三面齐全才提交 `/api/verify`；
 - 不强制按提示顺序；只正对不转头会停在“正面 2/2 · 左侧 0/2 · 右侧 0/2”，不会直接通过；
+- 设备 `meta.frameMode=off`（默认）时自动核验只正对采 **1 帧**，提交单帧 `image`；录入模式同理只采正面 1 帧。
+  否则人脸服务会按 `multi_frame_not_allowed` 拒绝（off 设备只接受单帧）。`optional`/`required` 才走上面的多角度采集；
 - 失败/未登记/无人脸都不会中断循环，只更新标签并稍后重试；
 - 通过后自动写打卡记录。
 

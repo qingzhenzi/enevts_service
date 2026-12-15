@@ -124,7 +124,16 @@ export function isFrameConsensusSatisfied(input: {
 export interface FaceMatch {
   sub: string
 }
-export type FaceAdminPurpose = 'admin_delete' | 'admin_stats'
+export type FaceAdminPurpose = 'admin_delete' | 'admin_stats' | 'admin_config'
+
+/** 控制面 admin_config 请求里携带的 1:N 配置；空 groups 表示不限制分组 */
+export interface FaceIdentifyConfig {
+  enabled: boolean
+  groups: string[]
+}
+
+/** 白名单上限；控制在签名载荷体积和安全边界内（claims 整体上限 4KB） */
+export const FACE_IDENTIFY_GROUPS_MAX = 32
 
 export interface FaceTicketClaims {
   /** issuer，固定为控制面 */
@@ -161,10 +170,12 @@ export interface FaceTicketClaims {
 export interface FaceAdminClaims {
   iss: string
   aud: string
-  /** subject_id（删除时）或 'stats' */
+  /** subject_id（删除时）、'stats'（读统计）或 'config'（1:N 配置） */
   sub: string
   jti: string
   purpose: FaceAdminPurpose
+  /** 仅 admin_config 携带：期望的 1:N 开关与白名单 */
+  identify?: FaceIdentifyConfig
   iat: number
   exp: number
   v: number
@@ -635,13 +646,41 @@ export function assertFaceAdminClaims(claims: FaceAdminClaims, expected: {
   purpose?: FaceAdminPurpose
   subjectId?: string
 } = {}): FaceAdminClaims {
-  if (!UUID_RE.test(claims.sub) && claims.sub !== 'stats') {
-    throw new FaceProtocolError('bad_claims', '管理请求 sub 无效')
-  }
   requireTokenString(claims.jti, 'jti', 16, 128)
-  if (claims.purpose !== 'admin_delete' && claims.purpose !== 'admin_stats') {
+  if (!['admin_delete', 'admin_stats', 'admin_config'].includes(claims.purpose)) {
     throw new FaceProtocolError('bad_claims', '管理请求 purpose 无效')
   }
+
+  if (claims.purpose === 'admin_config') {
+    if (claims.sub !== 'config') {
+      throw new FaceProtocolError('bad_claims', 'admin_config 的 sub 必须是 config')
+    }
+    const identify = claims.identify
+    if (!isRecord(identify) || typeof identify.enabled !== 'boolean') {
+      throw new FaceProtocolError('bad_claims', 'admin_config 必须携带 identify.enabled')
+    }
+    if (!Array.isArray(identify.groups) || identify.groups.length > FACE_IDENTIFY_GROUPS_MAX) {
+      throw new FaceProtocolError('bad_claims', `identify.groups 必须是数组且不超过 ${FACE_IDENTIFY_GROUPS_MAX} 个`)
+    }
+    const seen = new Set<string>()
+    for (const group of identify.groups) {
+      if (typeof group !== 'string' || !GROUP_RE.test(group)) {
+        throw new FaceProtocolError('bad_claims', 'identify.groups 含有非法分组名')
+      }
+      if (seen.has(group)) {
+        throw new FaceProtocolError('bad_claims', 'identify.groups 不能重复')
+      }
+      seen.add(group)
+    }
+  } else {
+    if (claims.identify !== undefined) {
+      throw new FaceProtocolError('bad_claims', '非 admin_config 不能携带 identify 配置')
+    }
+    if (claims.purpose === 'admin_delete' ? !UUID_RE.test(claims.sub) : claims.sub !== 'stats') {
+      throw new FaceProtocolError('bad_claims', '管理请求 sub 无效')
+    }
+  }
+
   if (expected.purpose && claims.purpose !== expected.purpose) {
     throw new FaceProtocolError('bad_purpose', '管理请求用途不匹配')
   }

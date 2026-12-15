@@ -32,6 +32,9 @@ const el = {
   startEnroll: $('startEnrollMode'),
   enrollBar: $('enrollBar'),
   enrollMsg: $('enrollMsg'),
+  enrollPreview: $('enrollPreview'),
+  enrollOpenCamera: $('enrollOpenCamera'),
+  enrollHelp: $('enrollHelp'),
 }
 
 const state = {
@@ -118,6 +121,25 @@ function personLabel() {
 function burstConfig() {
   const value = Number(window.__SIM_CONFIG?.burstFrames ?? 6)
   return Number.isInteger(value) && value >= 1 && value <= 12 ? value : 6
+}
+
+/** 设备多帧策略以控制面 meta 为准（/api/config 下发）；off 只能交单帧 */
+function frameMode() {
+  const mode = window.__SIM_CONFIG?.frameMode
+  return mode === 'optional' || mode === 'required' ? mode : 'off'
+}
+
+function singleFrameDevice() {
+  return frameMode() === 'off'
+}
+
+/** 把主预览的视频流镜像到录入弹层里，录入时能实时看到自己 */
+function syncEnrollPreview() {
+  const preview = el.enrollPreview
+  if (!preview) return
+  const stream = el.video.srcObject || null
+  if (preview.srcObject !== stream) preview.srcObject = stream
+  if (stream) preview.play().catch(() => {})
 }
 
 function sleep(ms) {
@@ -281,16 +303,19 @@ function stepAccepts(stepKey, pose, bs) {
 
 function renderEnrollSteps() {
   el.enrollSteps.replaceChildren()
-  STEPS.forEach((step, index) => {
+  const steps = singleFrameDevice() ? STEPS.slice(0, 1) : STEPS
+  steps.forEach((step, index) => {
     const chip = document.createElement('span')
     chip.className = `enroll-step ${index < state.enroll.step ? 'done' : index === state.enroll.step ? 'active' : ''}`
     chip.textContent = `${index + 1}. ${step.label}`
     el.enrollSteps.append(chip)
   })
   const done = state.enroll.step
-  el.enrollBar.style.width = `${Math.round((done / STEPS.length) * 100)}%`
-  const current = STEPS[state.enroll.step]
-  el.enrollPrompt.textContent = current ? current.prompt : '采集完成，正在提交登记…'
+  el.enrollBar.style.width = `${Math.round((done / steps.length) * 100)}%`
+  const current = steps[state.enroll.step]
+  el.enrollPrompt.textContent = singleFrameDevice()
+    ? (current ? '单帧设备：正对镜头，采集 1 帧' : '采集完成，正在提交登记…')
+    : (current ? current.prompt : '采集完成，正在提交登记…')
 }
 
 function openEnrollMode() {
@@ -298,13 +323,22 @@ function openEnrollMode() {
   state.autoEnabled = false
   state.enroll.active = false
   state.enroll.step = 0
-  state.enroll.need = STEPS[0].need
+  state.enroll.need = singleFrameDevice() ? 1 : STEPS[0].need
   state.enroll.frames = []
   state.enroll.prepared = false
   state.enroll.sideSign = 0
   el.enrollUid.value = el.liveUid.value.trim()
   el.enrollMsg.textContent = ''
   el.enrollBar.style.width = '0%'
+  syncEnrollPreview()
+  if (el.enrollHelp) {
+    el.enrollHelp.textContent = singleFrameDevice()
+      ? '单帧设备（frameMode=off）：只采正面 1 帧，不需要转头或表情。'
+      : '录入会引导：正对 → 左转 → 右转 → 微笑/张嘴。每一步自动判断，不需要手动抓拍。'
+  }
+  if (!videoReady()) {
+    el.enrollMsg.textContent = '还没打开摄像头，点上方「打开摄像头」开始预览。'
+  }
   renderEnrollSteps()
   setLiveState('录入模式', 'mode')
 }
@@ -313,6 +347,7 @@ function closeEnrollMode() {
   el.overlayPanel.hidden = true
   state.enroll.active = false
   state.autoEnabled = true
+  if (el.enrollPreview) el.enrollPreview.srcObject = null
   state.cooldownUntil = Date.now() + 800
   setLiveState('自动识别', 'level')
   setHint('已退出录入模式，继续自动识别。')
@@ -338,6 +373,12 @@ async function enrollAdvance() {
     state.enroll.frames.push(image)
     state.enroll.lastCaptureAt = performance.now()
   }
+  // 单帧设备（frameMode=off）：人脸服务只收 1 帧，采完正面直接提交登记。
+  if (singleFrameDevice()) {
+    state.enroll.step = STEPS.length
+    await submitEnrollment()
+    return
+  }
   state.enroll.step += 1
   if (state.enroll.step >= STEPS.length) {
     await submitEnrollment()
@@ -353,10 +394,14 @@ async function enrollAdvance() {
 async function submitEnrollment() {
   state.enroll.active = false
   setLiveState('提交登记', 'busy')
-  el.enrollPrompt.textContent = '已采集正/左/右/表情，正在提交…'
+  el.enrollPrompt.textContent = singleFrameDevice()
+    ? '已采集 1 帧，正在提交…'
+    : '已采集正/左/右/表情，正在提交…'
   el.enrollBar.style.width = '100%'
   try {
-    const body = { images: state.enroll.frames, code: state.enroll.code, personUid: state.enroll.uid }
+    const body = singleFrameDevice()
+      ? { image: state.enroll.frames[0], code: state.enroll.code, personUid: state.enroll.uid }
+      : { images: state.enroll.frames, code: state.enroll.code, personUid: state.enroll.uid }
     const response = await fetch('/api/enroll', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -384,16 +429,23 @@ function startEnrollment() {
     el.enrollMsg.textContent = '登记码和卡号/工号都要填写。'
     return
   }
+  syncEnrollPreview()
+  if (!videoReady()) {
+    el.enrollMsg.textContent = '还没有摄像头画面：请先点上方「打开摄像头」。'
+    return
+  }
   state.enroll.code = code
   state.enroll.uid = uid
   state.enroll.step = 0
-  state.enroll.need = STEPS[0].need
+  state.enroll.need = singleFrameDevice() ? 1 : STEPS[0].need
   state.enroll.frames = []
   state.enroll.sideSign = 0
   state.enroll.active = true
   state.enroll.stepStartedAt = performance.now()
   state.enroll.lastCaptureAt = 0
-  el.enrollMsg.textContent = '开始后按提示转头，每一步需要保持约 1 秒。'
+  el.enrollMsg.textContent = singleFrameDevice()
+    ? '单帧设备：正对镜头，采集 1 帧后提交登记。'
+    : '开始后按提示转头，每一步需要保持约 1 秒。'
   renderEnrollSteps()
   setLiveState('采集中', 'busy')
 }
@@ -407,6 +459,7 @@ function autoView(pose) {
 }
 
 function autoProgressText() {
+  if (singleFrameDevice()) return '单帧设备：待采集'
   const v = state.auto.views
   return `正面 ${v.front}/2 · 左侧 ${v.left}/2 · 右侧 ${v.right}/2`
 }
@@ -423,7 +476,9 @@ function startAutoSession() {
   resetAutoSession()
   state.auto.active = true
   state.lastResult = null
-  setHint('自动采集：自然转动头部即可，正面/左侧/右侧各 2 帧后自动核验。')
+  setHint(singleFrameDevice()
+    ? '单帧设备（frameMode=off）：正对镜头自动采集 1 帧并核验。'
+    : '自动采集：自然转动头部即可，正面/左侧/右侧各 2 帧后自动核验。')
   setLiveState('自动采集中', 'level')
 }
 
@@ -432,7 +487,13 @@ async function submitAutoVerification(images) {
   state.busy = true
   state.auto.active = false
   setLiveState('识别中', 'busy')
-  setResult('running', '多角度核验中…', 'auto', '正/左/右已采集，正在请求控制面。')
+  const single = images.length === 1
+  setResult(
+    'running',
+    single ? '核验中…' : '多角度核验中…',
+    'auto',
+    single ? '正在请求控制面。' : '正/左/右已采集，正在请求控制面。',
+  )
   const uid = el.liveUid.value.trim()
   const identify = state.verifyMode === 'identify'
   try {
@@ -448,7 +509,7 @@ async function submitAutoVerification(images) {
     state.lastResult = data
     if (response.ok && data?.verified) {
       setLiveState('已通过', 'level')
-      setResult('pass', '通过', 'auto', `${state.verifyMode === 'identify' ? '多角度 1:N 识别' : '多角度 1:1 核验'}通过${data.person?.name ? `：${data.person.name}` : ''}`)
+      setResult('pass', '通过', 'auto', `${single ? '' : '多角度 '}${state.verifyMode === 'identify' ? '1:N 识别' : '1:1 核验'}通过${data.person?.name ? `：${data.person.name}` : ''}`)
       state.cooldownUntil = Date.now() + 4000
     } else if (data?.code === 'unknown_person') {
       setLiveState('卡号不存在', 'danger')
@@ -460,12 +521,12 @@ async function submitAutoVerification(images) {
       state.cooldownUntil = Date.now() + 8000
     } else {
       setLiveState('未通过', 'danger')
-      setResult('fail', '未通过', 'auto', data?.message || '多角度未全部匹配，继续尝试或使用卡/PIN。')
+      setResult('fail', '未通过', 'auto', data?.message || (single ? '未匹配，继续尝试或使用卡/PIN。' : '多角度未全部匹配，继续尝试或使用卡/PIN。'))
       state.cooldownUntil = Date.now() + 2500
     }
   } catch (error) {
     setLiveState('重试中', 'danger')
-    setResult('error', '多角度核验失败', 'auto', error.message)
+    setResult('error', single ? '核验失败' : '多角度核验失败', 'auto', error.message)
     state.cooldownUntil = Date.now() + 3000
   } finally {
     state.busy = false
@@ -480,6 +541,32 @@ function handleAuto(face) {
     return
   }
   if (!state.auto.active) startAutoSession()
+
+  // 单帧设备：只允许 1 帧，正对镜头采 1 帧就提交；不要等左/右角度。
+  if (singleFrameDevice()) {
+    const front = autoView(face.pose)
+    if (!front) {
+      setHint(`单帧设备：请正对镜头（当前 yaw ${(face.pose?.yaw ?? 0).toFixed(0)}°）`)
+      return
+    }
+    if (front !== 'front') {
+      setHint('单帧设备：请正对镜头，无需转头。')
+      return
+    }
+    const now = performance.now()
+    if (now - state.auto.lastCaptureAt < 200) return
+    const frame = captureOne()
+    if (!frame) return
+    state.auto.lastCaptureAt = now
+    setLiveState('识别中', 'busy')
+    submitAutoVerification([frame]).catch((error) => {
+      state.busy = false
+      state.cooldownUntil = Date.now() + 3000
+      setLiveState('重试中', 'danger')
+      setHint(`核验失败：${error.message}`)
+    })
+    return
+  }
 
   const view = autoView(face.pose)
   if (!view) {
@@ -555,7 +642,9 @@ function handleFace(face, ts) {
     state.lastBox = null
     state.lastPose = null
     drawOverlay(null)
-    if (!state.enroll.active) {
+    if (state.enroll.active) {
+      el.enrollMsg.textContent = '未检测到人脸：请正对镜头，保证光线充足'
+    } else {
       setLiveState('未检测到人脸', 'danger')
       if (state.auto.active && performance.now() - state.auto.lastSeen > 2000) {
         resetAutoSession()
@@ -633,8 +722,24 @@ async function init() {
   el.openEnroll.addEventListener('click', openEnrollMode)
   el.closeEnroll.addEventListener('click', closeEnrollMode)
   el.startEnroll.addEventListener('click', startEnrollment)
-  el.video.addEventListener('loadedmetadata', () => { state.videoReady = true })
-  el.video.addEventListener('play', () => { state.videoReady = true })
+  el.enrollOpenCamera?.addEventListener('click', () => {
+    try {
+      window.__SIM_OPEN_CAMERA__?.()
+    } catch (error) {
+      el.enrollMsg.textContent = `打开摄像头失败：${error.message}`
+    }
+  })
+  el.video.addEventListener('loadedmetadata', () => {
+    state.videoReady = true
+    syncEnrollPreview()
+  })
+  el.video.addEventListener('play', () => {
+    state.videoReady = true
+    syncEnrollPreview()
+  })
+  el.video.addEventListener('emptied', () => {
+    if (el.enrollPreview) el.enrollPreview.srcObject = null
+  })
 
   setResult('idle', '自动核验', 'idle', '打开摄像头后自动检测；填好卡号/工号，人脸稳定就会自动核验。')
   await loadModel()

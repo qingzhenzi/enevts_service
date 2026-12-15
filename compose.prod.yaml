@@ -4,7 +4,7 @@
 #   1) .env                    控制面配置（NUXT_APP_SECRET、OAuth、ADMIN_EMAILS 等）
 #   2) data/face-control.env   pnpm face:keys 生成，给控制面
 #   3) data/face-service.env   pnpm face:keys 生成，给人脸服务（含 FACE_ENGINE_TOKEN）
-#   4) SeetaFace6 lib/models   例如 /opt/seeta/{lib,models}，用 SEETA_DIR 指定
+#   4) SeetaFace6 lib/models 已随 face-engine 镜像打包（/opt/seeta），目标机无需单独准备
 #
 # 启动（FACE_ENGINE_TOKEN 从 face-service.env 读入做引擎 token）：
 #   docker compose --env-file .env --env-file data/face-service.env \
@@ -12,10 +12,15 @@
 #
 # 本地验证（8080/8443、自签证书）：
 #   HTTP_PORT=8080 HTTPS_PORT=8443 SITE_ADDRESS=localhost \
-#   SEETA_DIR=$HOME/.cache/enevts/seeta \
 #   docker compose --env-file .env --env-file data/face-service.env \
 #     -f compose.prod.yaml up -d --build
 #   curl -k https://localhost:8443/health
+#
+# Cloudflare Tunnel（可选，公网入口 → cloudflared → proxy）：
+#   在 .env 里配置 CLOUDFLARE_TUNNEL_TOKEN 后：
+#   docker compose --env-file .env --env-file data/face-service.env \
+#     -f compose.prod.yaml --profile tunnel up -d
+#   Cloudflare 后台的 Public Hostname 指向 http://proxy:80（compose 内网地址）。
 #
 # 注意：控制面是单实例架构（WebSocket、开锁去重、限流都在进程内），不要扩副本。
 name: enevts
@@ -25,7 +30,7 @@ services:
     build:
       context: ./face-engine
       dockerfile: Dockerfile
-    image: enevts-face-engine:0.2.0
+    image: enevts-face-engine:0.2.1
     restart: unless-stopped
     environment:
       # 写死 seeta：没有 mock 回退，库/模型缺失时直接启动失败。
@@ -44,9 +49,8 @@ services:
       FACE_ENGINE_TIMEOUT_MS: ${FACE_ENGINE_TIMEOUT_MS:-1500}
       FACE_ENGINE_MAX_BODY_BYTES: "2097152"
       LD_LIBRARY_PATH: /opt/seeta/lib
-    volumes:
-      - ${SEETA_DIR:-/opt/seeta}/lib:/opt/seeta/lib:ro
-      - ${SEETA_DIR:-/opt/seeta}/models:/opt/seeta/models:ro
+    # 库/模型已打包进镜像（/opt/seeta），不再挂载宿主机目录；
+    # 如需用宿主机资产覆盖，另行加 volumes: - /host/seeta/lib:/opt/seeta/lib:ro（不要挂空目录，会遮蔽镜像资产）。
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -148,6 +152,34 @@ services:
         condition: service_started
       face-service:
         condition: service_started
+    stop_grace_period: 10s
+
+  cloudflared:
+    # Cloudflare Tunnel（令牌模式）。只有显式 --profile tunnel 时才启动，
+    # 不配置 token 也不会影响其余服务的默认启动。
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-latest}
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    command:
+      - tunnel
+      - --no-autoupdate
+      - run
+    environment:
+      # token 通过环境变量传入（cloudflared 读取 TUNNEL_TOKEN），
+      # 避免出现在 docker inspect 的 Command 里。
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    depends_on:
+      proxy:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 10s
 
 networks:

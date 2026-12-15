@@ -41,7 +41,8 @@ export default defineEventHandler(async (event) => {
       externalId: email,
       name,
       email,
-      role: 'admin',
+      // 首个用户直接是超级管理员：系统内不能改角色/封禁，避免第一任管理员被误操作后无人可管。
+      role: 'superadmin',
       status: 'active',
       passwordHash: hashLocalPassword(password),
       passwordChangedAt: new Date(),

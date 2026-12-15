@@ -333,19 +333,22 @@ Content-Type: application/json
 | 测试图 | `/tmp/seeta-py/asserts/{1.jpg,crop1.jpg,crop2.jpg,2.jpg}` |
 
 模型来自 NuGet ViewFaceCore 6.0.7 分发包；库为预编译 SeetaFace6 x86_64。
-**商用/再分发前必须复核 SeetaFace6 代码 LICENSE（官方开放版 BSD-2）与模型文件授权**；
-本仓库不直接分发这些二进制/模型。
+**商用/再分发前必须复核 SeetaFace6 代码 LICENSE（官方开放版 BSD-2）与模型文件授权**。
+
+资产已随镜像打包：`seeta-assets/{lib,models}`（约 197MB，`.gitignore` 排除、不进 git）会在构建时
+COPY 到镜像 `/opt/seeta`，目标机 `docker load` 后直接可跑，无需单独挂载；
+重新构建镜像前需在本机备齐该目录（本机缓存 `~/.cache/enevts/seeta` 可整目录拷入），缺失时构建直接失败。
 
 参考哈希（`sha256sum`，请与交付物固定清单比对）：
 
 ```text
-6c1f41a3c6e007f0e5a18b5787f073bbcb1cfc436f7eef5987e82f889aac770d  libFaceAPI.so
-8756000ccfb0c71f429b017e25bc35fd507345f0423a61e142be064094f010ea  libtennis_haswell.so
-30be3a1dcba07ba29f59e294e2f163673078f1dc9b6989f4fdb3318271e0dbc3  libSeetaFaceDetector600.so
-14a7fbf6b02d8e5d78cee6505ed7f1faea1f89f12b1b1ff6e624b54c511e34b7  libSeetaFaceLandmarker600.so
-190eb0da3a3131e0265d5b4fd1d60d1db0845ea08be52d804453a756c99be623  libSeetaFaceRecognizer610.so
-ed44012265fb232a96e468dea65a64c7c6a095d5ea29d64c623b5a5c7b97086e  libSeetaFaceAntiSpoofingX600.so
-65a81cccef1f383ba0ba0f559ca051ebed795f8078bf9413c2df22b87fcc4bf5  libSeetaAuthorize.so
+40f9c141e3bb0768d5afc1ae085f601f8ecb7cdcfb9691e48000a0468a076356  libFaceAPI.so
+ad3d70cdefad2732caa5171968fce07ed1443be2d76e15450b91ca8e662c9d41  libtennis_haswell.so
+2078cf91773f7d1e393def046cac5b628351d2dfee4c66e530dfaf978d89aa58  libSeetaFaceDetector600.so
+7605c5af5a146cfbb0462e530b7072add6a6dda2ead5f4ce2a8c6a92d48411ca  libSeetaFaceLandmarker600.so
+a45dbbe7066d45a33ee756fab35abee452da5c3b5afe34ee0754b3bd345dc92d  libSeetaFaceRecognizer610.so
+3dd6e2ca1c77adf6c3fa0a5db3dbfa05dc5de70a7563306b062ec69d11d496a8  libSeetaFaceAntiSpoofingX600.so
+7c83e0770d64a12b164d51e33c96619f54b7ab36a77f2b4cfa1bf16a1235b2d4  libSeetaAuthorize.so
 b57171c55f76f343f6f579e1ea1e165d1d4fc0321b7395f6abde155d18fe0082  face_detector.csta
 3458dd3c52ae85c4132bcfdd864c86c3b5ba5bd2337a0d8dcb7cb25aa4bff5ac  face_landmarker_pts5.csta
 3cefce29d2ceb6fd95153d67c11f24ce08746e1877478bacaa5ae5d333a0a670  face_recognizer.csta
@@ -420,12 +423,11 @@ cmake --install .
 
 ```bash
 cd face-engine
-docker buildx build --platform linux/amd64 -t enevts-face-engine:0.2.0 .
+docker buildx build --platform linux/amd64 -t enevts-face-engine:0.2.1 .
 
+# 库/模型已打包进镜像 /opt/seeta，无需 -v 挂载宿主机目录
 docker run --rm --name face-engine \
   -p 127.0.0.1:3200:3200 \
-  -v /opt/seeta/lib:/opt/seeta/lib:ro \
-  -v /opt/seeta/models:/opt/seeta/models:ro \
   -e FACE_ENGINE_PROVIDER=seeta \
   -e FACE_ENGINE_HOST=0.0.0.0 \
   -e FACE_ENGINE_PORT=3200 \
@@ -434,12 +436,12 @@ docker run --rm --name face-engine \
   -e FACE_ENGINE_SEETA_MODEL_DIR=/opt/seeta/models \
   -e FACE_ENGINE_SEETA_RUNTIME_DIR=/tmp/seeta-runtime \
   -e FACE_ENGINE_VERSION=6.1.0 \
-  enevts-face-engine:0.2.0
+  enevts-face-engine:0.2.1
 ```
 
 > 容器内必须监听 `0.0.0.0` 才能被端口映射访问；此时 token 是强制项。
 > 宿主机只映射到 `127.0.0.1:3200`，不要映射到 `0.0.0.0`。
-> 镜像不内置 Seeta 库/模型；通过只读卷挂载，保持镜像可复现。
+> Seeta 库/模型随镜像打包（构建前需备齐 `seeta-assets/`，见 8.1 节）。
 
 ### 9.2 Compose 示例
 
@@ -455,7 +457,7 @@ curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
 - `read_only: true`、`tmpfs`、`cap_drop: ALL`、`no-new-privileges`；
 - 健康检查直接请求容器内 `/healthz`；
 - 端口只绑定宿主机 `127.0.0.1:3200`；
-- Seeta 库/模型只读挂载与 `FACE_ENGINE_SEETA_*` 环境变量（默认注释，按需打开）。
+- Seeta 库/模型已打包进镜像 `/opt/seeta`，`FACE_ENGINE_SEETA_*` 环境变量已指向该路径。
 
 ### 9.2.1 真实引擎专用编排（无 mock 回退）
 
@@ -463,17 +465,17 @@ curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
 
 ```bash
 cd face-engine
-SEETA_DIR=/opt/seeta FACE_ENGINE_TOKEN='<至少16位随机串>' \
+FACE_ENGINE_TOKEN='<至少16位随机串>' \
   docker compose -f compose.seeta.yaml up -d --build
 curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
 # 期望："provider": "seeta"、"mock": false、"dim": 1024、ready: true
 ```
 
-本机实测：资产缓存于 `~/.cache/enevts/seeta`（`lib/` 33M + `models/` 164M），`SEETA_DIR` 指过去即可；真实推理 `elapsedMs≈131`，`liveness.real=1.0`。上线检查直接看 `/healthz` 的 `mock` 字段，必须为 `false`。
+本机实测：资产缓存于 `~/.cache/enevts/seeta`（`lib/` 33M + `models/` 164M），构建时拷入 `seeta-assets/` 打包进镜像；真实推理 `elapsedMs≈131`，`liveness.real=1.0`。上线检查直接看 `/healthz` 的 `mock` 字段，必须为 `false`。
 
 ### 9.3 本机 Docker 实测
 
-用同一套 `/tmp/seeta-py` 库/模型运行 `enevts-face-engine:0.2.0`：
+用打包镜像 `enevts-face-engine:0.2.1`（不挂载任何宿主机目录）运行：
 
 ```json
 {"status":"ok","provider":"seeta","mock":false,"modelFamily":"seetaface6","dim":1024,"ready":true}

@@ -11,10 +11,48 @@ const { data, pending, error, refresh } = await useAsyncData(
   () => requestFetch<any>('/api/admin/settings'),
 )
 
-const { data: faceStatus } = await useAsyncData(
+const { data: faceStatus, refresh: refreshFaceStatus } = await useAsyncData(
   'admin-face-status',
   () => requestFetch<any>('/api/admin/face/status'),
 )
+
+const faceForm = reactive({
+  enabled: false,
+  groups: '',
+})
+const faceFormInitialized = ref(false)
+
+watch(faceStatus, (value) => {
+  if (faceFormInitialized.value || !value?.enabled || !value?.configured) return
+  faceForm.enabled = value.identifyControlEnabled === true
+  faceForm.groups = Array.isArray(value.identifyGroups) ? value.identifyGroups.join(', ') : ''
+  faceFormInitialized.value = true
+}, { immediate: true })
+
+const savingFace = ref(false)
+
+async function saveFaceConfig() {
+  savingFace.value = true
+  try {
+    const groups = faceForm.groups
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)
+
+    const result = await $fetch<any>('/api/admin/face/identify', {
+      method: 'PATCH',
+      body: { enabled: faceForm.enabled, groups },
+    })
+
+    faceForm.groups = (result.identifyGroups || []).join(', ')
+    ElMessage.success('1:N 设置已保存并同步到人脸服务')
+    await refreshFaceStatus()
+  } catch (err) {
+    ElMessage.error(apiErrorMessage(err, '保存 1:N 设置失败'))
+  } finally {
+    savingFace.value = false
+  }
+}
 
 const form = reactive({
   domains: '',
@@ -213,6 +251,57 @@ async function save() {
             </div>
           </div>
 
+          <div class="face-config">
+            <div class="card-head" style="margin-bottom: 10px;">
+              <h3>1:N 识别设置</h3>
+              <el-tag :type="faceStatus.identifyEnabled ? 'warning' : 'info'" effect="light">
+                {{ faceStatus.identifyEnabled ? '生效中' : '未生效' }}
+              </el-tag>
+            </div>
+
+            <el-alert
+              v-if="faceStatus.identifyControlEnabled && !faceStatus.identifyServiceEnabled"
+              type="warning"
+              :closable="false"
+              show-icon
+              title="控制面已开启 1:N，但人脸服务尚未开启；点下方保存可把两边同步。"
+              style="margin-bottom: 10px;"
+            />
+            <el-alert
+              v-if="!faceStatus.identifyControlEnabled && faceStatus.identifyServiceEnabled"
+              type="warning"
+              :closable="false"
+              show-icon
+              title="人脸服务已开启 1:N，但控制面不会签发票据；点下方保存可把两边同步。"
+              style="margin-bottom: 10px;"
+            />
+
+            <el-form label-position="top" @submit.prevent>
+              <el-form-item label="开启 1:N 人脸识别（关闭时只允许 1:1）">
+                <el-switch v-model="faceForm.enabled" />
+                <span class="muted" style="margin-left: 10px; font-size: 12px;">
+                  L2 设备始终关闭 1:N，仅 1:1 + 卡/PIN。
+                </span>
+              </el-form-item>
+              <el-form-item label="允许检索的分组白名单（逗号分隔；留空表示所有分组）">
+                <el-input
+                  v-model="faceForm.groups"
+                  placeholder="例如 floor-3, floor-4"
+                  clearable
+                />
+              </el-form-item>
+              <el-button type="primary" :loading="savingFace" @click="saveFaceConfig">
+                保存 1:N 设置
+              </el-button>
+            </el-form>
+
+            <p class="muted" style="margin-top: 10px; font-size: 12px;">
+              保存后会先把配置推给人脸服务（立即生效并持久化），成功后写入控制面数据库并记审计。
+              环境变量 <code class="mono">FACE_IDENTIFY_ENABLED</code> /
+              <code class="mono">FACE_IDENTIFY_GROUPS</code> 只作为从未在网页保存过时的默认值。
+            </p>
+          </div>
+
           <p class="muted" style="margin-top: 10px; font-size: 12px;">
             控制面只保存 subject 映射、同意和审计；图像与模板在独立人脸服务内加密存储。
             接入流程与密钥轮换见 <NuxtLink to="/docs/face">人脸服务文档</NuxtLink>。
@@ -276,5 +365,16 @@ async function save() {
 
 .stat strong {
   font-size: 20px;
+}
+
+.face-config {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border, #e5e7eb);
+}
+
+.face-config h3 {
+  margin: 0;
+  font-size: 15px;
 }
 </style>

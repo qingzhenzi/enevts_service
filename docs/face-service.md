@@ -431,6 +431,7 @@ Content-Type: application/json
 | POST | `/v1/identify` | 票据（purpose=identify） | 组内 1:N 检索，只返回候选 subject |
 | POST | `/v1/admin/delete` | 管理 JWS（admin_delete） | 删除模板，签删除回执 |
 | GET | `/v1/admin/stats` | 管理 JWS（admin_stats） | 模板数量等运维指标 |
+| POST | `/v1/admin/identify-config` | 管理 JWS（admin_config，携带 `identify.enabled/groups`） | 运行时开关 1:N、更新分组白名单并持久化 |
 
 `/v1/enroll` 和 `/v1/verify` 的请求：
 
@@ -468,7 +469,7 @@ FACE_MASTER_KEY（32 字节，只在人脸服务）
 
 - 一个 subject 一个 DEK；数据库里只有 `key_wrapped` 和 `template_ciphertext`；
 - 拖库但没有主密钥，拿不到可用向量；
-- 主密钥建议放 KMS/HSM，通过启动注入或 KMS 解密后注入环境变量；
+- 主密钥通过 0600 的 `data/face-service.env` 在启动时注入，不进镜像、不进仓库；
 - 轮换：新主密钥放 `FACE_MASTER_KEY`，旧主密钥放 `FACE_MASTER_KEY_PREVIOUS`（逗号分隔），旧模板仍可解密；再跑一次重加密/重新登记后移除旧密钥。
 - 删除：`PRAGMA secure_delete=ON` + `wal_checkpoint(TRUNCATE)`；需要更强保证时设 `FACE_VACUUM_ON_DELETE=true`（会加锁、变慢）。备份/快照要单独设置保留期，删除回执只证明在线库已删。
 
@@ -488,12 +489,12 @@ pnpm face:keys
 | `FACE_RESULT_PRIVATE_KEY` | ❌ | ✅ 签回执 |
 | `FACE_RESULT_PUBLIC_KEY` | ✅ 验回执 | ❌ |
 | `FACE_MASTER_KEY` | ❌ | ✅ |
-| `FACE_IDENTIFY_ENABLED` | ✅（是否允许 1:N） | ✅（是否开放 /v1/identify） |
+| `FACE_IDENTIFY_ENABLED` | ✅（是否允许 1:N，环境变量默认值） | ✅（是否开放 /v1/identify，环境变量默认值） |
 | `FACE_DEFAULT_GROUP` | ✅ | ✅ |
 | `FACE_IDENTIFY_THRESHOLD` | ❌ | ✅ |
 | `FACE_IDENTIFY_TOP_K` | ❌ | ✅ |
 | `FACE_IDENTIFY_MAX_TEMPLATES` | ❌ | ✅ |
-| `FACE_IDENTIFY_GROUPS` | ❌ | ✅（逗号分隔的分组白名单） |
+| `FACE_IDENTIFY_GROUPS` | ❌ | ✅（逗号分隔的分组白名单，环境变量默认值） |
 | `FACE_BURST_MIN_FRAMES` | ✅（默认 6，范围 2-12） | ✅（旧票据兜底，默认 6） |
 | `FACE_BURST_MIN_CONSISTENT` | ✅（默认 4，不得大于 minFrames） | ✅（旧票据兜底，默认 4） |
 | `FACE_BURST_MAX_FRAMES` | ❌ | ✅（单请求最多帧数，默认 12，范围 1-16） |
@@ -515,6 +516,14 @@ L2-Basic 说明：设备 meta 只配 `securityLevel`（L1/L2）；没有 IR 相�
 - `FACE_IDENTIFY_TOP_K` 默认 1，最多 5；控制面只用第一个候选；
 - `FACE_IDENTIFY_MAX_TEMPLATES` 默认 2000；超过直接拒绝，强制改用 1:1，避免在超大库上做全量解密比对；
 - `FACE_IDENTIFY_GROUPS` 可以再收紧白名单（例如只允许 `floor-3,floor-4`）；留空表示所有分组都允许，但仍受 `FACE_IDENTIFY_ENABLED` 控制。
+
+**网页设置覆写**：管理员在 `/admin/settings` 的「人脸服务 → 1:N 识别设置」里开关 1:N 并编辑白名单。
+保存时控制面用票据私钥签一条 `admin_config` 请求推给人脸服务 `POST /v1/admin/identify-config`，
+人脸服务立即在内存生效并写入自己的 `face_settings` 表（重启后仍生效），两边都成功后控制面才写入
+`app_settings`（`face.identifyEnabled` / `face.identifyGroups`）并记 `face_audit_events` 审计。
+因此 `FACE_IDENTIFY_ENABLED` / `FACE_IDENTIFY_GROUPS` 只在“从未在网页保存过”时作为默认值；
+一旦在网页保存过，以网页设置为准。如果两边的值漂移（例如改过环境变量但没重启），设置页会显示
+「控制面已开，人脸服务未开」之类的提示，点一次保存即可重新同步。
 
 **不要把整份 `face-keys.env` 同时注入两个服务。** 控制面只需要上半段，人脸服务只需要下半段。
 
@@ -561,7 +570,7 @@ L2-Basic 说明：设备 meta 只配 `securityLevel`（L1/L2）；没有 IR 相�
 - [ ] 1:N：默认关闭；只在小组内开启；按 `group` 强隔离；设置独立阈值、TopK 和最大模板数；记录每次 1:N 尝试。
 - [ ] 限流：设备、subject、IP 三层；失败/异常触发备用验证（卡、PIN、人工）。
 - [ ] 审计：同意、登记、验证、删除、管理员操作都留痕；审计日志不可被普通运维改。
-- [ ] 密钥：私钥只在对应服务；定期轮换；HSM/KMS 托管主密钥；备份加密。
+- [ ] 密钥：私钥只在对应服务；定期轮换；主密钥只在 0600 文件里。
 - [ ] 供应链：模型/引擎的商用授权、镜像签名、依赖漏洞扫描。
 - [ ] 渗透：照片、视频、换脸、虚拟摄像头、重放、越权、拖库场景都要测。
 
@@ -679,5 +688,4 @@ Content-Type: application/json
 1. **边缘优先**：终端有安全芯片/算力时，活体+比对在终端完成，服务器只收设备签名的“验证通过”；中心人脸服务只用于找回/漫游。
 2. **1:N 小库（已实现）**：票据带 `group`，人脸服务按 group 分区检索，只返回 subject_id；单独阈值与上限，默认关闭。下一步是把分组管理做成后台正式功能，并支持 pgvector/Milvus 索引。
 3. **可撤销模板**：对向量做带密钥的随机变换，泄露后换密钥重新登记，而不是换脸。
-4. **KMS/HSM**：主密钥不落环境变量，启动时从 KMS 解封；密钥轮换自动化。
-5. **多引擎**：按租户/场景路由不同模型，模板记录 `model`，换模型时要求重新登记。
+4. **多引擎**：按租户/场景路由不同模型，模板记录 `model`，换模型时要求重新登记。

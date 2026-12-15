@@ -1,18 +1,19 @@
 # 生产部署（Docker Compose）
 
-四个容器：`proxy`（Caddy，TLS/反代）→ `control`（Nuxt 控制面）→ `face-service`（人脸服务）→ `engine`（真实 SeetaFace6）。
+四个容器：`proxy`（Caddy，TLS/反代）→ `control`（Nuxt 控制面）→ `face-service`（人脸服务）→ `engine`（真实 SeetaFace6）；另可选 `cloudflared`（Cloudflare Tunnel）。
 
 ```
 终端 ──TLS──▶ caddy ──▶ control:3000
-                  └───▶ face-service:3100 ──▶ engine:3200（只加内存里的 /opt/seeta）
+                  └───▶ face-service:3100 ──▶ engine:3200（Seeta 库/模型已打包在镜像 /opt/seeta）
 浏览器 ──TLS──▶ caddy ──▶ control:3000（含 /api/device/ws WebSocket）
+公网 ──▶ Cloudflare ──Tunnel──▶ cloudflared ──▶ proxy:80
 ```
 
 ## 前置条件
 
 1. Docker Engine + Compose v2（`docker compose version`）。
-2. SeetaFace6 真实资产：`lib/`（`libFaceAPI.so` 等）与 `models/`（`*.csta`），例如 `/opt/seeta/{lib,models}`。
-   本机缓存位置是 `~/.cache/enevts/seeta`，用 `SEETA_DIR` 指过去即可。
+2. SeetaFace6 真实资产已随 `enevts-face-engine:0.2.1` 镜像打包（`/opt/seeta/{lib,models}`，约 197MB），目标机只需 `docker load` 镜像，无需单独准备、`SEETA_DIR` 已不需要。
+   只有在本机构建该镜像时才需要资产就位：把本机缓存 `~/.cache/enevts/seeta/{lib,models}` 拷进 `face-engine/seeta-assets/`（该目录不进 git，清单与哈希见 `face-engine/README.md` 第 8 节），缺失时构建在 Dockerfile COPY 处直接失败。
 3. 控制面 `.env`（`NUXT_APP_SECRET`、OAuth、`ADMIN_EMAILS` 等）。
 4. `pnpm face:keys` 生成的 `data/face-control.env`、`data/face-service.env`。
 5. **引擎 token**：`data/face-service.env` 里的 `FACE_ENGINE_TOKEN` 可能是空的，需要补一个并写进 `.env`：
@@ -26,10 +27,23 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 
 ## 首次启动
 
+最快路径是仓库根的脚本，它把上面能自动补的前置条件检查/补齐（含引擎 token），然后等三个健康检查通过：
+
+```bash
+./scripts/stack-up.sh                                   # 本机验证：https://localhost:8443（自签）
+SITE_ADDRESS=events.example.com \
+  ./scripts/stack-up.sh                                 # 生产：80/443 + Caddy 自动证书
+./scripts/stack-up.sh --build                           # 改过代码、要重建镜像时
+./scripts/stack-up.sh --down                            # 停容器（保留数据卷）
+```
+
+脚本做的事：检查 `.env`/`NUXT_APP_SECRET` → 缺 `data/face-*.env` 就 `pnpm face:keys` → 缺 `FACE_ENGINE_TOKEN` 就生成并写进 `.env` → `up -d`（默认复用本地镜像，缺镜像才构建；引擎镜像已打包 Seeta 资产）→ 轮询 `/health`、`/face/health`、引擎 `healthz` 并确认 `mock:false`。
+
+手工等价命令：
+
 ```bash
 # SITE_ADDRESS 用真实域名（Caddy 自动申请证书），或 localhost 用自签做本机验证
 SITE_ADDRESS=events.example.com \
-SEETA_DIR=/opt/seeta \
 docker compose -f compose.prod.yaml up -d --build
 ```
 
@@ -38,7 +52,6 @@ docker compose -f compose.prod.yaml up -d --build
 ```bash
 HTTP_PORT=8080 HTTPS_PORT=8443 SITE_ADDRESS=localhost \
 FACE_DEVICE_URL=https://localhost:8443/face \
-SEETA_DIR=$HOME/.cache/enevts/seeta \
 docker compose -f compose.prod.yaml up -d --build
 curl -k https://localhost:8443/health
 ```
@@ -51,6 +64,114 @@ curl -k https://localhost:8443/health
 | `enevts_control-logs` | 访问日志 |
 | `enevts_face-data` | 人脸服务加密模板库（`face.db`） |
 | `enevts_caddy-data` | Caddy 证书 |
+
+## 克隆到新机器部署
+
+以下内容**不进 git**，clone 后必须单独准备：`.env`、`data/face-*.env`、`face-engine/seeta-assets/`、数据库卷。
+
+### 全新部署（不需要旧数据）
+
+1. 安装 Docker Engine + Compose v2；另需 Node（只用于生成人脸密钥，`node scripts/face-keys.mjs` 不依赖 `pnpm install`）。
+2. `git clone` 后进入仓库，复制环境配置并填写：
+
+```bash
+cp .env.example .env
+# 必填：NUXT_APP_SECRET=$(openssl rand -base64 32)、ADMIN_EMAILS、SETUP_TOKEN 等
+```
+
+3. 生成人脸密钥：
+
+```bash
+node scripts/face-keys.mjs        # 或 pnpm face:keys
+# 生成 data/face-keys.env（完整备份，勿同时挂给两个服务）以及
+# data/face-control.env、data/face-service.env
+```
+
+4. 准备真实引擎。二选一：
+
+```bash
+# A. 本机构建镜像：准备 SeetaFace6 资产（约 197MB，不在 git）
+mkdir -p face-engine/seeta-assets
+cp -a ~/.cache/enevts/seeta/lib ~/.cache/enevts/seeta/models face-engine/seeta-assets/
+./scripts/stack-up.sh --build
+
+# B. 从旧机器导出现成镜像（不需要 seeta-assets，也不加 --build）
+# 旧机器：docker save enevts-control:latest enevts-face-service:latest \
+#           enevts-face-engine:0.2.1 enevts-caddy:2.11.9 | gzip > enevts-images.tgz
+# 新机器：
+docker load -i enevts-images.tgz
+./scripts/stack-up.sh
+```
+
+5. 生产对外地址与隧道：
+
+```bash
+SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
+# 需要 Cloudflare Tunnel 时，先在 .env 写 CLOUDFLARE_TUNNEL_TOKEN；
+# stack-up.sh 会自动带上 --profile tunnel。
+```
+
+`FACE_ENGINE_TOKEN` 由 `stack-up.sh` 自动生成并写入 `.env`，无需手工处理。
+
+### 迁移旧部署的数据
+
+如果新机器要沿用原来的用户、设备和人脸模板，**必须原样带走** `.env`、`data/face-control.env`、`data/face-service.env` 以及 `control-data` / `face-data` 两个卷，不要重新生成密钥：
+
+- `NUXT_APP_SECRET` 变了：旧会话失效，设备密钥/凭据无法解密；
+- `FACE_MASTER_KEY` 变了：`face.db` 里的模板无法解密；
+- `FACE_TICKET_*` / `FACE_RESULT_*` 必须成对保留，控制面和人脸服务要匹配。
+
+旧机器先停栈并备份（停容器后打包，避免 SQLite WAL 不一致）：
+
+```bash
+docker compose -f compose.prod.yaml down
+docker run --rm -v enevts_control-data:/src -v "$PWD":/out alpine \
+  tar czf /out/control-data.tgz -C /src .
+docker run --rm -v enevts_face-data:/src -v "$PWD":/out alpine \
+  tar czf /out/face-data.tgz -C /src .
+# 同时用 scp/rsync 加密传输：.env、data/face-control.env、data/face-service.env
+```
+
+新机器用相同的 `.env` 和 `data/face-*.env`，先建卷再恢复，然后启动（镜像按上面 A/B 准备）：
+
+```bash
+docker volume create enevts_control-data
+docker volume create enevts_face-data
+docker run --rm -v enevts_control-data:/dst -v "$PWD":/in alpine \
+  tar xzf /in/control-data.tgz -C /dst
+docker run --rm -v enevts_face-data:/dst -v "$PWD":/in alpine \
+  tar xzf /in/face-data.tgz -C /dst
+SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
+```
+
+迁移完成后检查 `./scripts/stack-up.sh` 的探活结果，并确认旧机器已 `--down`，避免两台机器同时写入各自独立的数据库。敏感文件传输后保持 `chmod 600`。
+
+## Cloudflare Tunnel（可选）
+
+不想直接暴露 80/443 时，可以把入口交给 Cloudflare Tunnel：
+
+1. 在 Cloudflare Zero Trust → Networks → Tunnels 创建隧道，复制 token；
+2. 写入仓库根 `.env`（不要提交）：
+
+```bash
+echo "CLOUDFLARE_TUNNEL_TOKEN=<你的 token>" >> .env
+```
+
+3. 启动（`stack-up.sh` 会自动识别 token 并启用 `tunnel` profile）：
+
+```bash
+./scripts/stack-up.sh
+# 或手工：docker compose -f compose.prod.yaml --profile tunnel up -d
+```
+
+4. 在隧道里添加 Public Hostname，Service 填 `http://proxy:80`。
+
+说明：
+
+- `cloudflared` 只随 `--profile tunnel` 启动；不配 token 时默认编排完全不受影响。
+- token 以 `TUNNEL_TOKEN` 环境变量传给 `cloudflared`（compose 里的变量名是 `CLOUDFLARE_TUNNEL_TOKEN`），不会出现在命令行里。
+- 走隧道后不需要公网 80/443；如需只保留本机端口，可把 `proxy` 的端口映射改成 `127.0.0.1:${HTTP_PORT:-80}:80` / `127.0.0.1:${HTTPS_PORT:-443}:443`。
+- Caddy 信任 compose 网段（`10.89.0.0/16`）传来的 `X-Forwarded-For`，应用层仍能拿到真实客户端 IP；`control` 的 `TRUSTED_PROXIES` 保持不变。
 
 ## 首次初始化管理员
 
@@ -120,6 +241,6 @@ docker compose -f compose.prod.yaml up -d --build
 ## 常见问题
 
 - **`FACE_ENGINE_TOKEN 未设置`**：按“前置条件 5”写入 `.env` 后重跑。
-- **引擎反复重启**：`docker compose logs engine`；通常是 `SEETA_DIR` 指错或库/模型缺失，seeta 模式不会回退 mock。
+- **引擎反复重启**：`docker compose logs engine`；资产已在镜像内，若误用旧的 `0.2.0` 镜像或挂了空目录遮蔽 `/opt/seeta` 会缺库，seeta 模式不会回退 mock。
 - **`/health` 503**：看 `docker compose logs control` 里的 `db check failed`；确认 `control-data` 卷可写。
 - **WS 502/426**：确认反代走 HTTP/1.1 升级（浏览器天然是 HTTP/1.1）；Caddy 已自动透传 Upgrade。

@@ -61,7 +61,7 @@ async function submit() {
     </p>
 
     <template v-else>
-      <p class="muted">创建第一个本地管理员账号。创建后这个入口会自动关闭。</p>
+      <p class="muted">创建第一个本地账号，它将成为超级管理员（系统内不可降级或封禁）。创建后这个入口会自动关闭。</p>
       <p v-if="error" class="error">{{ error }}</p>
 
       <form class="auth-form" @submit.prevent="submit">

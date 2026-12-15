@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import AttendanceMatrix from '~/component/events/AttendanceMatrix.vue'
 import AttendanceSessions from '~/component/events/AttendanceSessions.vue'
-import AttendanceSheet from '~/component/events/AttendanceSheet.vue'
 import AttendanceTrend from '~/component/events/AttendanceTrend.vue'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: '打卡记录 · Enevts Admin' })
+useHead({ title: '打卡看板 · Enevts Admin' })
 
 const requestFetch = useRequestFetch()
 
 type AnalysisWindow = '14' | '30' | 'month'
 type DetailPreset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'custom'
-type PageView = 'dashboard' | 'sheet'
 
 const SESSION_LIMIT = 30
 
@@ -35,17 +33,6 @@ function endOfDayIso(dayKey: string) {
 
 const todayKey = shanghaiTodayKey()
 
-const view = ref<PageView>('dashboard')
-const sheetDate = ref(todayKey)
-const sheetDepartment = ref('')
-const sheetWorkStart = useCookie<string>('enevts_attendance_work_start', {
-  default: () => '09:00',
-  maxAge: 60 * 60 * 24 * 365,
-  sameSite: 'lax',
-})
-if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(sheetWorkStart.value || '')) {
-  sheetWorkStart.value = '09:00'
-}
 const filters = reactive({ deviceId: '', personId: '' })
 const submitted = ref(0)
 const analysisWindow = ref<AnalysisWindow>('30')
@@ -137,18 +124,6 @@ const {
   { watch: [submitted, page, detailPreset, customFrom, customTo] },
 )
 
-const { data: sheet, pending: sheetPending, error: sheetError } = await useAsyncData(
-  'admin-events-attendance-sheet',
-  () => requestFetch<any>('/api/admin/events/attendance-sheet', {
-    query: {
-      date: sheetDate.value,
-      department: sheetDepartment.value || undefined,
-      workStart: sheetWorkStart.value,
-    },
-  }),
-  { watch: [sheetDate, sheetDepartment, sheetWorkStart] },
-)
-
 const today = computed(() => insights.value?.today?.date || todayKey)
 const todayPeople = computed<any[]>(() => insights.value?.today?.people ?? [])
 const todayPersons = computed(() => Number(insights.value?.today?.uniquePersons ?? 0))
@@ -235,32 +210,26 @@ function deltaClass(delta: number) {
   <section>
     <header class="page-head events-head">
       <div>
-        <h1>打卡记录</h1>
-        <p class="muted">出勤看板与考勤表：今日 / 昨日 / 本月概览、人员热力图、缺勤定位；时间按东八区（UTC+8）</p>
+        <h1>打卡看板</h1>
+        <p class="muted">今日 / 昨日 / 本月概览、趋势图、人员热力图与打卡明细；时间按东八区（UTC+8）</p>
       </div>
       <div class="events-head-actions">
-        <div class="seg" role="group" aria-label="页面视图">
-          <button type="button" :class="{ active: view === 'dashboard' }" @click="view = 'dashboard'">看板</button>
-          <button type="button" :class="{ active: view === 'sheet' }" @click="view = 'sheet'">考勤表</button>
+        <span class="muted">分析窗口</span>
+        <div class="seg" role="group" aria-label="分析窗口">
+          <button
+            v-for="option in windowOptions"
+            :key="option.value"
+            type="button"
+            :class="{ active: analysisWindow === option.value }"
+            @click="analysisWindow = option.value"
+          >
+            {{ option.label }}
+          </button>
         </div>
-        <template v-if="view === 'dashboard'">
-          <span class="muted">分析窗口</span>
-          <div class="seg" role="group" aria-label="分析窗口">
-            <button
-              v-for="option in windowOptions"
-              :key="option.value"
-              type="button"
-              :class="{ active: analysisWindow === option.value }"
-              @click="analysisWindow = option.value"
-            >
-              {{ option.label }}
-            </button>
-          </div>
-        </template>
+        <NuxtLink to="/admin/attendance" class="btn btn-sm">考勤表 →</NuxtLink>
       </div>
     </header>
 
-    <template v-if="view === 'dashboard'">
     <p v-if="insightsError || sessionsError" class="error">
       加载失败：{{ apiErrorMessage(insightsError || sessionsError) }}
     </p>
@@ -438,28 +407,6 @@ function deltaClass(delta: number) {
         :page="page"
         :pages="sessionPages"
         @page="goPage"
-      />
-    </div>
-    </template>
-
-    <div v-else class="card">
-      <div class="card-head">
-        <div>
-          <h2>考勤表</h2>
-          <p class="muted">按在册人员查看上午 / 中午 / 下午到场情况；红色“未到”可直接定位缺勤</p>
-        </div>
-        <span v-if="sheet" class="muted">{{ sheet.summary.totalPersons }} 人</span>
-      </div>
-
-      <p v-if="sheetError" class="error">加载失败：{{ apiErrorMessage(sheetError) }}</p>
-
-      <AttendanceSheet
-        v-model:date="sheetDate"
-        v-model:department="sheetDepartment"
-        v-model:work-start="sheetWorkStart"
-        :sheet="sheet"
-        :today="todayKey"
-        :loading="sheetPending"
       />
     </div>
   </section>

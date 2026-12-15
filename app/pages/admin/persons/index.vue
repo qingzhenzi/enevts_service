@@ -476,6 +476,7 @@ async function deleteFace() {
     <el-dialog
       :model-value="faceVisible"
       width="720px"
+      top="5vh"
       :close-on-click-modal="!faceDeleting"
       :show-close="!faceDeleting"
       @update:model-value="onFaceVisible"
@@ -535,8 +536,8 @@ async function deleteFace() {
           <div v-if="faceDetail.face?.status !== 'active' || showRenew" class="consent-box">
             <h3>单独同意（必须）</h3>
             <p class="muted">
-              采集前请向本人说明：人脸信息用于门禁身份核验；图像只发送到独立人脸服务，
-              控制面不保存图像和向量；可随时要求删除。请记录同意版本、时间和保存期限。
+              采集前向本人说明用途：人脸信息用于门禁核验；图像只发送到独立人脸服务，控制面不保存图像和向量；
+              可随时要求删除。请记录同意版本、时间和保存期限。
             </p>
             <el-checkbox v-model="consentForm.accepted">
               已向本人告知并取得人脸信息处理的单独同意
@@ -568,7 +569,7 @@ async function deleteFace() {
             </el-form>
           </div>
 
-          <el-card v-if="faceCode" shadow="never" class="notice" style="margin-top: 16px;">
+          <el-card v-if="faceCode" shadow="never" class="notice" style="margin-top: 10px;">
             <div class="notice-head">
               <h2>一次性登记码</h2>
               <el-button size="small" @click="copyEnrollCode">复制</el-button>
@@ -576,20 +577,22 @@ async function deleteFace() {
             <code class="secret">{{ faceCode.enrollment.code }}</code>
             <p class="muted">有效期至 {{ formatDateTime(faceCode.enrollment.expiresAt) }}，只能使用一次。</p>
             <p class="muted" style="margin-top: 8px;">
-              在门禁终端进入登记模式，输入人员 uid <code class="mono">{{ faceTarget.uid }}</code>
-              和上面的登记码，按终端提示完成采集。终端会上报人脸服务签名的回执，控制面验证后状态变为「已启用」。
+              在门禁终端进入录入模式，输入人员 uid <code class="mono">{{ faceTarget.uid }}</code>
+              和上面的登记码，按提示采集；控制面验证回执后状态变为「已启用」。
             </p>
           </el-card>
 
           <div v-if="faceDetail.audits?.length" style="margin-top: 16px;">
             <h3 style="font-size: 13px; margin-bottom: 6px;">最近人脸操作</h3>
-            <ul class="activity-list">
-              <li v-for="item in faceDetail.audits" :key="item.id">
-                <el-tag size="small" type="info">{{ item.action }}</el-tag>
-                <span>{{ item.outcome }}</span>
-                <span class="muted">{{ formatDateTime(item.createdAt) }}</span>
-              </li>
-            </ul>
+            <div class="activity-scroll">
+              <ul class="activity-list">
+                <li v-for="item in faceDetail.audits" :key="item.id">
+                  <el-tag size="small" type="info">{{ item.action }}</el-tag>
+                  <span>{{ item.outcome }}</span>
+                  <span class="muted">{{ formatDateTime(item.createdAt) }}</span>
+                </li>
+              </ul>
+            </div>
           </div>
         </template>
       </div>
@@ -638,33 +641,33 @@ async function deleteFace() {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
-  margin-top: 16px;
+  margin-top: 10px;
 }
 
 .consent-box {
-  margin-top: 16px;
-  padding: 14px;
+  margin-top: 10px;
+  padding: 10px 12px;
   background: #fffaeb;
   border: 1px solid #fedf89;
   border-radius: 10px;
 }
 
 .consent-box h3 {
-  font-size: 14px;
-  margin-bottom: 8px;
+  font-size: 13px;
+  margin-bottom: 4px;
 }
 
 .consent-box .muted {
-  font-size: 13px;
-  margin-bottom: 10px;
+  font-size: 12px;
+  margin-bottom: 6px;
 }
 
 .consent-form {
-  margin-top: 10px;
+  margin-top: 6px;
 }
 
 .consent-form :deep(.el-form-item) {
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .notice-head {
@@ -678,6 +681,10 @@ async function deleteFace() {
 .notice-head h2 {
   font-size: 15px;
   font-weight: 650;
+}
+
+.notice :deep(.el-card__body) {
+  padding: 12px 14px;
 }
 
 .secret {
@@ -697,7 +704,13 @@ async function deleteFace() {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.activity-scroll {
+  max-height: 132px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .activity-list li {

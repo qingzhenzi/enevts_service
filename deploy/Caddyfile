@@ -6,6 +6,14 @@
 # 边缘限流原则：宽松但始终生效，只挡洪水和扫描，账号级防爆破交给应用层。
 # - 静态资源、设备接口不参与边缘限流（设备共享出口 IP，单设备桶在应用层）；
 # - 登录接口 60/min，后台 API 600/min，其余 1200/min，人脸服务 600/min（均按来源 IP）。
+{
+	servers {
+		# 信任 compose 网段内的上游（cloudflared / 其它反代）传来的 XFF，
+		# 这样经 Cloudflare Tunnel 进入的请求仍能拿到真实客户端 IP。
+		trusted_proxies static 10.89.0.0/16
+	}
+}
+
 {$SITE_ADDRESS:localhost} {
 	encode zstd gzip
 
@@ -35,7 +43,7 @@
 		}
 		rate_limit {
 			zone face {
-				key {remote_host}
+				key {client_ip}
 				window 1m
 				events 600
 			}
@@ -51,7 +59,7 @@
 		}
 		rate_limit {
 			zone auth {
-				key {remote_host}
+				key {client_ip}
 				window 1m
 				events 60
 			}
@@ -67,7 +75,7 @@
 		}
 		rate_limit {
 			zone admin {
-				key {remote_host}
+				key {client_ip}
 				window 1m
 				events 600
 			}
@@ -82,7 +90,7 @@
 		}
 		rate_limit {
 			zone site {
-				key {remote_host}
+				key {client_ip}
 				window 1m
 				events 1200
 			}

@@ -177,8 +177,9 @@ X-Timestamp / X-Nonce / X-Signature ...
 | `/admin/devices` | 设备列表、创建（返回令牌+签名密钥）、重置凭据、停用、在线历史与操作记录 |
 | `/admin/persons` | 人员库新增、编辑、搜索、停用、归档；uid/编号自动生成 |
 | `/admin/persons/:id` | 单个人员的全部打卡记录、近 30 天分布和方向统计 |
-| `/admin/events` | 出勤看板 + 考勤表：今日/昨日/本月概览、趋势图、人员×日期热力图、上午/中午/下午缺勤定位，以及按人员/设备/时间筛选的合并明细 |
-| `/admin/users` | 用户角色、封禁/解封 |
+| `/admin/events` | 打卡看板：今日/昨日/本月概览、趋势图、人员×日期热力图，以及按人员/设备/时间筛选的合并明细 |
+| `/admin/attendance` | 考勤表：在册人员 × 上午/中午/下午到岗（默认紧凑视图，可切舒适），定位缺勤/待打卡/缺时段 |
+| `/admin/users` | 新增本地用户、用户角色、封禁/解封 |
 | `/admin/settings` | 登录注册策略、设备与打卡默认值 |
 
 未登录访问 `/admin/*` 会跳转 `/login`；非管理员会跳回首页。页面守卫只是 UX，
@@ -191,6 +192,7 @@ X-Timestamp / X-Nonce / X-Signature ...
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/admin/users?q=&limit=&offset=` | 用户列表（含角色、状态、最近登录） |
+| POST | `/api/admin/users` | 新增本地用户：`{ username, name?, email?, password, role? }`；`role` 仅 `user/admin`，密码需至少 10 位且含字母和数字 |
 | PATCH | `/api/admin/users/:id/role` | 改角色（不能改自己、超管、最后一个管理员） |
 | PATCH | `/api/admin/users/:id/status` | 封禁/解封（不能封自己、超管、最后一个管理员） |
 | GET | `/api/admin/devices?q=&limit=&offset=` | 设备列表（含 online、活跃令牌数、签名密钥状态） |
@@ -251,6 +253,9 @@ X-Timestamp / X-Nonce / X-Signature ...
   强烈建议设为你们组织的 tenant GUID，从源头挡掉个人与其他组织账号。
 
 ## 8. 引导第一个管理员/超管
+
+系统里的第一个用户（`/setup` 创建，或微软登录首次落库）直接写入 `role='superadmin'`，
+不需要再配 `SUPER_ADMIN_EMAILS`。之后创建的管理员仍是普通 `admin`。
 
 ```bash
 # .env
@@ -358,6 +363,7 @@ PATCH /api/admin/devices/:id
 | POST | `/api/admin/persons/:id/face/enroll-code` | 记录单独同意并生成一次性登记码；`{ consent: true, consentVersion, consentNote?, retentionDays?, groupId? }` |
 | DELETE | `/api/admin/persons/:id/face` | 删除模板：控制面签发 admin_delete，人脸服务删后签回执 |
 | GET | `/api/admin/face/status` | 人脸服务配置/可达性/模板数量（管理员） |
+| PATCH | `/api/admin/face/identify` | 网页配置 1:N：`{ enabled: boolean, groups: string[] }`；先签名推送人脸服务，成功后落库并审计（管理员） |
 
 1:N 分组由设备 `meta.faceGroup` 决定（`PATCH /api/admin/devices/:id { "meta": { "faceGroup": "floor-3" } }`），没配置时用控制面 `FACE_DEFAULT_GROUP`；登记时也要写同一个 group。1:N 默认关闭，开启前只建议用在小的分组库。
 

@@ -11,6 +11,10 @@ export interface AppSettings {
   eventMaxFutureSec: number
   /** 允许补录的最大天数 */
   eventMaxAgeDays: number
+  /** 1:N 人脸识别总开关（网页设置覆盖 FACE_IDENTIFY_ENABLED 默认值） */
+  faceIdentifyEnabled: boolean
+  /** 1:N 允许检索的分组白名单；空数组表示所有分组 */
+  faceIdentifyGroups: string[]
 }
 
 const KEYS: Record<keyof AppSettings, string> = {
@@ -19,6 +23,8 @@ const KEYS: Record<keyof AppSettings, string> = {
   heartbeatIntervalSecDefault: 'device.heartbeatIntervalSecDefault',
   eventMaxFutureSec: 'device.eventMaxFutureSec',
   eventMaxAgeDays: 'device.eventMaxAgeDays',
+  faceIdentifyEnabled: 'face.identifyEnabled',
+  faceIdentifyGroups: 'face.identifyGroups',
 }
 
 const CACHE_TTL_MS = 10_000
@@ -31,6 +37,21 @@ function parseDomains(value?: string | null) {
     .filter(Boolean)
 }
 
+const FACE_GROUP_RE = /^[A-Za-z0-9_.:-]{1,64}$/
+
+/** 1:N 白名单规范化：去空、去重、按输入顺序；非法分组直接丢弃 */
+export function normalizeFaceIdentifyGroups(values: unknown): string[] {
+  if (!Array.isArray(values)) return []
+  const result: string[] = []
+  for (const value of values) {
+    if (typeof value !== 'string') continue
+    const group = value.trim()
+    if (!group || !FACE_GROUP_RE.test(group) || result.includes(group)) continue
+    result.push(group)
+  }
+  return result
+}
+
 export function defaultAppSettings(): AppSettings {
   return {
     allowedEmailDomains: parseDomains(process.env.ALLOWED_EMAIL_DOMAINS),
@@ -38,6 +59,10 @@ export function defaultAppSettings(): AppSettings {
     heartbeatIntervalSecDefault: 60,
     eventMaxFutureSec: Number(process.env.DEVICE_EVENT_MAX_FUTURE_SEC) || 300,
     eventMaxAgeDays: Number(process.env.DEVICE_EVENT_MAX_AGE_DAYS) || 30,
+    faceIdentifyEnabled: String(process.env.FACE_IDENTIFY_ENABLED ?? '').toLowerCase() === 'true',
+    faceIdentifyGroups: normalizeFaceIdentifyGroups(
+      (process.env.FACE_IDENTIFY_GROUPS ?? '').split(',').map(item => item.trim()),
+    ),
   }
 }
 
@@ -68,6 +93,14 @@ function applyValue(settings: AppSettings, key: string, value: unknown) {
   if (key === KEYS.eventMaxAgeDays) {
     const parsed = Number(value)
     if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650) settings.eventMaxAgeDays = parsed
+    return
+  }
+  if (key === KEYS.faceIdentifyEnabled) {
+    if (typeof value === 'boolean') settings.faceIdentifyEnabled = value
+    return
+  }
+  if (key === KEYS.faceIdentifyGroups) {
+    if (Array.isArray(value)) settings.faceIdentifyGroups = normalizeFaceIdentifyGroups(value)
   }
 }
 

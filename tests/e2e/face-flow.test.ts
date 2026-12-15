@@ -6,6 +6,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { encryptDeviceSecret } from '../../server/utils/crypto'
+import { hashLocalPassword } from '../../server/utils/password'
 import {
   generateFaceKeyPair,
   hashEnrollCode,
@@ -73,6 +74,8 @@ let deviceId: number
 let personId: number
 let subjectId: string
 let faceProc: ChildProcess | null = null
+
+const adminPassword = 'E2E-admin-Pass-1234'
 let faceLog = ''
 
 function sign(path: string, body = '', method = 'POST') {
@@ -209,6 +212,11 @@ beforeAll(async () => {
       (person_id, code_hash, code_prefix, expires_at, created_at)
     values (?, ?, ?, ?, ?)
   `).run(personId, hashEnrollCode(appSecret, 'E2E-FACE-1'), 'E2EF', now + 600, now)
+
+  db.prepare(`
+    insert into users (username, password_hash, provider, external_id, name, email, role, status, created_at)
+    values (?, ?, 'local', ?, 'E2E Admin', 'e2e-admin@example.com', 'admin', 'active', ?)
+  `).run('e2e-admin', hashLocalPassword(adminPassword), 'e2e-admin', now)
 })
 
 afterAll(() => {
@@ -497,5 +505,47 @@ describe('cross-service face flow', () => {
   it('protects the face admin status endpoint', async () => {
     const response = await nuxtFetch('/api/admin/face/status')
     expect(response.status).toBe(401)
+  })
+
+  it('deletes the enrolled face through the admin API and refuses further verification', async () => {
+    const login = await nuxtFetch('/api/auth/password/login', {
+      method: 'POST',
+      body: JSON.stringify({ login: 'e2e-admin', password: adminPassword }),
+      headers: { 'content-type': 'application/json' },
+    })
+    expect(login.status).toBe(200)
+
+    const cookies = login.headers.getSetCookie?.() ?? [login.headers.get('set-cookie') ?? '']
+    const sessionCookie = cookies
+      .map(cookie => cookie.split(';')[0])
+      .find(cookie => cookie.startsWith('nuxt-auth-session='))
+    expect(sessionCookie).toBeTruthy()
+
+    const deleted = await nuxtFetch(`/api/admin/persons/${personId}/face`, {
+      method: 'DELETE',
+      headers: { cookie: sessionCookie! },
+    })
+    expect(deleted.status).toBe(200)
+    const deletedBody = await deleted.json() as any
+    expect(deletedBody.deleted).toBe(true)
+    expect(deletedBody.already).toBe(false)
+
+    const row = db.prepare('select status, deleted_at from face_subjects where person_id = ?').get(personId) as any
+    expect(row.status).toBe('deleted')
+    expect(row.deleted_at).toBeTruthy()
+
+    // 删除后控制面不再给该人员签核验票据
+    const body = JSON.stringify({ personUid: 'FACE-1' })
+    const challenge = await post('/api/device/face/verify-challenge', body, authHeaders('/api/device/face/verify-challenge', body))
+    expect(challenge.status).toBe(404)
+    expect(challenge.data.data.code).toBe('face_not_enrolled')
+
+    // 重复删除是幂等的
+    const again = await nuxtFetch(`/api/admin/persons/${personId}/face`, {
+      method: 'DELETE',
+      headers: { cookie: sessionCookie! },
+    })
+    expect(again.status).toBe(200)
+    expect((await again.json() as any).already).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { I18N_LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from '../../shared/i18n'
 
 export type OAuthUserProfile =
@@ -115,6 +115,9 @@ export async function findUserById(id: string): Promise<AppUser | null> {
  * 已存在用户保留自己的设置（包括主动清空后的状态）。
  */
 export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUser> {
+  // 第一个落库的用户（例如未走 /setup 直接走微软登录）直接成为超级管理员。
+  const counted = await db.select({ count: sql<number>`count(*)` }).from(tables.users)
+  const isFirstUser = Number(counted[0]?.count ?? 0) === 0
   const values = {
     username: `${profile.provider}:${profile.externalId}`,
     provider: profile.provider,
@@ -122,7 +125,9 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
     name: profile.name,
     email: profile.email,
     avatar: profile.avatar ?? null,
-    role: isBootstrapAdmin(profile.email) ? 'admin' as const : 'user' as const,
+    role: isFirstUser
+      ? 'superadmin' as const
+      : isBootstrapAdmin(profile.email) ? 'admin' as const : 'user' as const,
     status: 'active' as const,
     createdAt: new Date(),
     lastLoginAt: new Date(),
@@ -290,4 +295,3 @@ export function toAdminUser(row: Record<string, any>) {
     lastLoginAt: toIso(row.lastLoginAt),
   }
 }
-

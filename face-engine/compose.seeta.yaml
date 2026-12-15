@@ -1,24 +1,18 @@
 # 真实引擎（SeetaFace6）专用 compose：没有 mock 回退，库/模型缺失时引擎直接启动失败。
 #
 # 用法：
-#   SEETA_DIR=/path/to/seeta FACE_ENGINE_TOKEN='<至少16位随机串>' \
-#     docker compose -f compose.seeta.yaml up -d --build
+#   FACE_ENGINE_TOKEN='<至少16位随机串>' docker compose -f compose.seeta.yaml up -d --build
 #   curl -fsS http://127.0.0.1:3200/healthz | python3 -m json.tool
 #   # 期望："provider":"seeta" 且 "mock":false
 #
-# SEETA_DIR 下需要 lib/ 与 models/ 两个子目录：
-#   lib/    libFaceAPI.so、libSeeta*600/610.so、libtennis*.so
-#   models/ face_detector.csta、face_recognizer.csta、fas_first.csta、
-#           fas_second.csta、face_landmarker_pts5.csta、quality_lbn.csta
-#
-# 本机资产缓存：~/.cache/enevts/seeta（lib 33M + models 164M）；
-# 服务器上通常放在 /opt/seeta，可用 SEETA_DIR 覆盖。
+# SeetaFace6 库/模型已随镜像打包进 /opt/seeta（构建上下文 seeta-assets/，约 197MB），
+# 目标机 docker load 镜像后直接运行，不再单独挂载宿主机目录。
 services:
   face-engine:
     build:
       context: .
       dockerfile: Dockerfile
-    image: enevts-face-engine:0.2.0
+    image: enevts-face-engine:0.2.1
     restart: unless-stopped
     environment:
       # 显式 seeta：不提供 mock 选项，避免误配置成假识别。
@@ -38,9 +32,6 @@ services:
       FACE_ENGINE_TIMEOUT_MS: ${FACE_ENGINE_TIMEOUT_MS:-1500}
       FACE_ENGINE_MAX_BODY_BYTES: "2097152"
       LD_LIBRARY_PATH: /opt/seeta/lib
-    volumes:
-      - ${SEETA_DIR:-/opt/seeta}/lib:/opt/seeta/lib:ro
-      - ${SEETA_DIR:-/opt/seeta}/models:/opt/seeta/models:ro
     ports:
       # 只映射宿主机 loopback；终端不应直连引擎。
       - "127.0.0.1:3200:3200"

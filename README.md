@@ -19,8 +19,9 @@
 
 - 邮箱 + 密码（scrypt 加盐哈希，密码至少 10 位且含字母和数字）。
 - 可选 TOTP 二次认证（任意验证器 App），并生成一次性恢复码；动态码会记录已用时间步，同一组码不能重放。
-- 首次部署打开 `/setup` 创建第一个管理员；创建后入口自动关闭。公开部署建议先设置 `SETUP_TOKEN`，初始化时必须带上。
+- 首次部署打开 `/setup` 创建第一个账号，它就是**超级管理员**（系统内不可降级/封禁）；创建后入口自动关闭。公开部署建议先设置 `SETUP_TOKEN`，初始化时必须带上。通过微软登录首次落库的第一个用户同样会成为超级管理员。
 - 登录后到 `/account` 修改密码、开启/关闭 TOTP、查看剩余恢复码。
+- 管理员在 `/admin/users` 可以直接「新增用户」（用户名/邮箱 + 初始密码，选普通用户或管理员），并改角色、封禁/解封。
 - 管理员可调 `POST /api/admin/users/:id/password` 为成员重置密码（超管不可被重置）。
 - Microsoft 登录仍然保留，作为可选的第二入口；两种方式共用同一套用户与会话。
 - 防爆破：连续失败第 3 次起要求图形验证码，第 5 次起指数锁定（1/2/4/8/15 分钟封顶，落库、跨 IP 累计）；动态码/恢复码连续失败同样锁定。
@@ -54,7 +55,7 @@ pnpm dev
 
 没有真实库/模型时只能显式 `FACE_PROVIDER=mock` 做协议联调，**不代表能识别人脸**。
 
-默认 `FACE_PROVIDER=http`，接独立 `face-engine`（真实 SeetaFace6 ResNet50-1024）；`mock` 只用于单测/协议联调，生产禁止。默认是 1:1；纯刷脸场景可开启分组 1:N（`FACE_IDENTIFY_ENABLED=true`，设备 `meta.faceGroup` 指定分组，默认关闭）。详见 [docs/face-service.md](docs/face-service.md) 和 [face-engine/README.md](face-engine/README.md)。
+默认 `FACE_PROVIDER=http`，接独立 `face-engine`（真实 SeetaFace6 ResNet50-1024）；`mock` 只用于单测/协议联调，生产禁止。默认是 1:1；纯刷脸场景可开启分组 1:N（设备 `meta.faceGroup` 指定分组，默认关闭）。1:N 开关和分组白名单可以直接在后台 `/admin/settings` → 「人脸服务 → 1:N 识别设置」里改（保存即签名推送人脸服务、持久化到两边并记审计；`FACE_IDENTIFY_ENABLED` / `FACE_IDENTIFY_GROUPS` 只作为默认值）。详见 [docs/face-service.md](docs/face-service.md) 和 [face-engine/README.md](face-engine/README.md)。
 
 ## L2-Basic（卡/PIN + 1:1 + RGB 活体）
 
@@ -87,6 +88,16 @@ pnpm dev
 
 `terminal-sim/` 是一个零依赖的浏览器终端模拟器：本地 Node 进程持设备 token/secret，页面选摄像头或 scrcpy 窗口，完成“取票 → 图像直传 face-service → 回执交回控制面”，显示通过/拒绝。
 
+docker 栈起来后，假打卡机也有一条命令（它会自动把演示设备写进控制面、导出 Caddy 自签 CA，再起模拟器）：
+
+```bash
+./scripts/sim-up.sh                          # 3210，both（1:N + 1:1）
+./scripts/sim-up.sh --port 3211 --mode verify --label '室外门'
+./scripts/sim-up.sh --no-seed                # 复用已有演示凭据
+```
+
+打开 `http://127.0.0.1:3210`。手工启动等价形式：
+
 ```bash
 # 每台模拟器一套设备凭据，对应控制面里的一个设备
 SIM_PORT=3210 SIM_LABEL='室内大厅门' \
@@ -95,8 +106,6 @@ DEVICE_TOKEN='evt_...' DEVICE_HMAC_SECRET='evt_hmac_...' \
 PERSON_UID='E1001' SIM_MODE='both' \
 pnpm terminal:sim
 ```
-
-打开 `http://127.0.0.1:3210`。
 
 ![假打卡机页面](docs/images/terminal-sim.png)
 
@@ -160,10 +169,15 @@ bun run dev
 控制面 + 人脸服务 + 真实 SeetaFace6 引擎 + Caddy 反代有一套完整编排，步骤、验证清单、备份和回滚见 [deploy/README.md](deploy/README.md)。
 
 ```bash
-# 前置：.env、data/face-control.env、data/face-service.env、SeetaFace6 lib/models
-SITE_ADDRESS=events.example.com SEETA_DIR=/opt/seeta \
-  docker compose -f compose.prod.yaml up -d --build
+./scripts/stack-up.sh                 # 本机验证 → https://localhost:8443（自签）
+./scripts/stack-up.sh --build         # 改过代码、要重建镜像
+./scripts/stack-up.sh --down          # 停容器，保留数据卷
+
+# 生产
+SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
 ```
+
+脚本会补齐 `data/face-*.env`、`FACE_ENGINE_TOKEN`，起容器后轮询 `/health`、`/face/health` 和引擎 `healthz`（要求 `mock:false`）。Seeta 库/模型已打包进引擎镜像（约 197MB），目标机 `docker load` 后直接可跑，无需单独准备资产。等价的手工命令是 `SITE_ADDRESS=... docker compose -f compose.prod.yaml up -d --build`。
 
 - 只有 `proxy` 对外发布端口；`control`、`face-service`、`engine` 都在内部网络。
 - 引擎按 seeta 运行，`/healthz` 必须 `"mock": false`；库/模型缺失会直接启动失败，不回退 mock。

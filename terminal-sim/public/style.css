@@ -747,6 +747,28 @@ input:focus {
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
 }
 
+.enroll-preview-wrap {
+  position: relative;
+  margin-bottom: 10px;
+}
+
+.enroll-preview {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #000;
+}
+
+.enroll-preview-wrap .btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+}
+
 .enroll-prompt {
   min-height: 34px;
   margin: 10px 0;

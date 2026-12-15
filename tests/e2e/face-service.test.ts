@@ -381,6 +381,55 @@ describe('face service e2e', () => {
     expect(foundReceipt.matches?.[0]?.sub).toBe(subjectIdB)
   })
 
+  it('toggles the 1:N switch and whitelist at runtime via admin_config', async () => {
+    const adminToken = (identify: { enabled: boolean, groups: string[] }) => {
+      const now = Math.floor(Date.now() / 1000)
+      return issueFaceAdminRequest({
+        sub: 'config',
+        jti: randomBytes(18).toString('base64url'),
+        purpose: 'admin_config',
+        identify,
+        iat: now,
+        exp: now + 60,
+      }, controlPrivate, 'e2e-ticket')
+    }
+
+    const off = await call('/v1/admin/identify-config', adminToken({ enabled: false, groups: [] }), {})
+    expect(off.status).toBe(200)
+    expect(off.data.identifyEnabled).toBe(false)
+
+    const disabled = await call('/v1/identify', ticket('identify', { group: 'e2e-group' }), { image })
+    expect(disabled.status).toBe(403)
+    expect(disabled.data.error.code).toBe('identify_disabled')
+
+    const healthOff = await (await fetch(`${baseUrl}/health`)).json() as any
+    expect(healthOff.identifyEnabled).toBe(false)
+
+    const restricted = await call(
+      '/v1/admin/identify-config',
+      adminToken({ enabled: true, groups: ['other-group'] }),
+      {},
+    )
+    expect(restricted.status).toBe(200)
+    expect(restricted.data.identifyGroups).toEqual(['other-group'])
+
+    const notAllowed = await call('/v1/identify', ticket('identify', { group: 'e2e-group' }), { image })
+    expect(notAllowed.status).toBe(403)
+    expect(notAllowed.data.error.code).toBe('identify_group_disabled')
+
+    // 配置已持久化到人脸服务自己的库（重启后仍生效）
+    const reader = new FaceStore(dbPath)
+    expect(reader.getSetting('identify.enabled')).toBe('true')
+    expect(reader.getSetting('identify.groups')).toBe(JSON.stringify(['other-group']))
+    reader.close()
+
+    // 恢复默认，避免影响后面的用例
+    const restored = await call('/v1/admin/identify-config', adminToken({ enabled: true, groups: [] }), {})
+    expect(restored.status).toBe(200)
+    const allowed = await call('/v1/identify', ticket('identify', { group: 'e2e-group' }), { image })
+    expect(allowed.status).toBe(200)
+  })
+
   it('deletes a template and refuses further verification', async () => {
     const now = Math.floor(Date.now() / 1000)
     const admin = issueFaceAdminRequest({

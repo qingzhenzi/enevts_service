@@ -68,6 +68,13 @@ type FilterMode = 'all' | 'absent' | 'pending' | 'incomplete'
 
 const query = ref('')
 const filterMode = ref<FilterMode>('all')
+const density = useCookie<'compact' | 'comfortable'>('enevts_attendance_density', {
+  default: () => 'compact',
+  maxAge: 60 * 60 * 24 * 365,
+  sameSite: 'lax',
+})
+if (density.value !== 'comfortable') density.value = 'compact'
+const isCompact = computed(() => density.value !== 'comfortable')
 
 const rows = computed(() => props.sheet?.rows ?? [])
 const slots = computed(() => props.sheet?.slots ?? [])
@@ -185,7 +192,7 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
 </script>
 
 <template>
-  <div class="sheet" :class="{ 'is-loading': loading }">
+  <div class="sheet" :class="{ 'is-loading': loading, 'is-compact': isCompact }">
     <div class="sheet-toolbar">
       <div class="sheet-date-nav">
         <button class="btn btn-sm" type="button" aria-label="前一天" @click="goPrev">‹</button>
@@ -228,9 +235,28 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
           缺时段 {{ incompleteCount }}
         </button>
       </div>
+
+      <div class="seg sheet-density" role="group" aria-label="显示密度">
+        <button type="button" :class="{ active: isCompact }" @click="density = 'compact'">紧凑</button>
+        <button type="button" :class="{ active: !isCompact }" @click="density = 'comfortable'">舒适</button>
+      </div>
     </div>
 
-    <div v-if="sheet" class="sheet-summary">
+    <div v-if="sheet && isCompact" class="sheet-summary-compact">
+      <span class="ss-item">应到 <strong>{{ sheet.summary.totalPersons }}</strong></span>
+      <span class="ss-item is-ok">已到 <strong>{{ sheet.summary.presentPersons }}</strong></span>
+      <span class="ss-item is-danger">未到 <strong>{{ sheet.summary.absentPersons }}</strong></span>
+      <span class="ss-item is-warn">待打卡 <strong>{{ sheet.summary.pendingPersons }}</strong></span>
+      <span class="ss-item is-ok">在场 <strong>{{ sheet.summary.inside }}</strong></span>
+      <span class="ss-item is-warn">未签退 <strong>{{ sheet.summary.missingOut }}</strong></span>
+      <span v-for="slot in slots" :key="slot.key" class="ss-item ss-slot">
+        {{ slot.label }} <strong>{{ slotStats[slot.key]?.present ?? 0 }}</strong>
+        <small v-if="slotStats[slot.key]?.pending">待 {{ slotStats[slot.key]?.pending }}</small>
+        <small v-else-if="slotStats[slot.key]?.absent" class="is-danger">未 {{ slotStats[slot.key]?.absent }}</small>
+        <small v-else-if="!slot.started">未开始</small>
+      </span>
+    </div>
+    <div v-else-if="sheet" class="sheet-summary">
       <div class="sheet-stat">
         <span>应到</span>
         <strong>{{ sheet.summary.totalPersons }}</strong>

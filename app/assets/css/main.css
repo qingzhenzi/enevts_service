@@ -2269,6 +2269,119 @@ a:hover {
   opacity: 0.55;
 }
 
+/* ---------- 考勤表紧凑视图（默认）：一屏看更多人 ---------- */
+
+.sheet-summary-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sheet-summary-compact .ss-item strong {
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-summary-compact .ss-item.is-ok strong {
+  color: var(--ok);
+}
+
+.sheet-summary-compact .ss-item.is-danger strong,
+.sheet-summary-compact small.is-danger {
+  color: var(--danger);
+}
+
+.sheet-summary-compact .ss-item.is-warn strong {
+  color: var(--warn);
+}
+
+.sheet-summary-compact small {
+  margin-left: 2px;
+  font-size: 10px;
+}
+
+.sheet-density {
+  margin-left: 0;
+}
+
+.sheet.is-compact .sheet-toolbar {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sheet.is-compact .sheet-toolbar .input,
+.sheet.is-compact .sheet-toolbar .select {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.sheet.is-compact .sheet-date-input {
+  width: 132px;
+}
+
+.sheet.is-compact .sheet-search {
+  width: 180px;
+}
+
+.sheet.is-compact .sheet-summary-compact {
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.sheet.is-compact .sheet-table {
+  font-size: 12px;
+}
+
+.sheet.is-compact .sheet-table th {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.sheet.is-compact .sheet-table th small {
+  display: inline;
+  margin-left: 3px;
+  font-size: 9px;
+}
+
+.sheet.is-compact .sheet-table td {
+  padding: 3px 8px;
+}
+
+.sheet.is-compact .sheet-person {
+  line-height: 1.3;
+}
+
+.sheet.is-compact .sheet-person small {
+  display: none;
+}
+
+.sheet.is-compact .sheet-slot-cell {
+  min-width: 46px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.sheet.is-compact .sheet-present,
+.sheet.is-compact .sheet-absent,
+.sheet.is-compact .sheet-pending {
+  font-size: 11px;
+}
+
+.sheet.is-compact .sheet-table .badge {
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
 @media (max-width: 1000px) {
   .sheet-table-wrap {
     display: none;

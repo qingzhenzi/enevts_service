@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS audit_events_subject_idx ON audit_events(subject_id, created_at);
 CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events(created_at);
+
+-- 管理面通过控制面写入的运行时配置（如 1:N 开关/白名单）。
+-- 值一律存 JSON；进程启动时读回覆盖环境变量默认值，因此重启后仍生效。
+CREATE TABLE IF NOT EXISTS face_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `
 
 export interface FaceTemplateRow {
@@ -296,6 +304,28 @@ export class FaceStore {
       Math.floor(Date.now() / 1000),
       event.meta ? JSON.stringify(event.meta) : null,
     )
+  }
+
+  /** 读取持久化的运行时配置；返回 undefined 表示从未写入（沿用环境变量默认值） */
+  getSetting(key: string): string | undefined {
+    const row = this.db.prepare('SELECT value FROM face_settings WHERE key = ?').get(key) as
+      | { value: string }
+      | undefined
+    return row?.value
+  }
+
+  /** 批量写入运行时配置；单事务，避免只写了一半 */
+  putSettings(entries: Record<string, string>): void {
+    const now = Math.floor(Date.now() / 1000)
+    const statement = this.db.prepare(`
+      INSERT INTO face_settings (key, value, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `)
+    const write = this.db.transaction((items: Array<[string, string]>) => {
+      for (const [key, value] of items) statement.run(key, value, now)
+    })
+    write(Object.entries(entries))
   }
 
   stats(): FaceStats {

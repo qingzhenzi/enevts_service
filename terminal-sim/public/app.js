@@ -678,6 +678,8 @@ async function heartbeat() {
 function bind() {
   els.refreshDevices.addEventListener('click', refreshDevices)
   els.startCamera.addEventListener('click', startCamera)
+  // 录入模式的覆盖层自带“打开摄像头”按钮，复用这里的采集源逻辑。
+  window.__SIM_OPEN_CAMERA__ = startCamera
   els.startScreen.addEventListener('click', startScreen)
   els.stopStream.addEventListener('click', () => stopStream(true))
   els.deviceSelect.addEventListener('change', refreshDevices)

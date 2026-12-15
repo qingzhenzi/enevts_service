@@ -330,6 +330,34 @@ export function createFaceApp(deps: FaceAppDeps) {
 
   const keks = [deriveKek(config.masterKey), ...config.previousMasterKeys.map(deriveKek)]
 
+  // 管理面（网页设置）写入的 1:N 配置优先于环境变量，并在重启后继续生效。
+  // 环境变量只作为“从未在网页保存过”时的默认值。
+  applyPersistedIdentifyConfig()
+
+  function applyPersistedIdentifyConfig() {
+    const rawEnabled = store.getSetting('identify.enabled')
+    if (rawEnabled !== undefined) {
+      try {
+        const parsed = JSON.parse(rawEnabled)
+        if (typeof parsed === 'boolean') config.identifyEnabled = parsed
+      } catch {
+        // 损坏的值忽略，回退环境变量默认值
+      }
+    }
+
+    const rawGroups = store.getSetting('identify.groups')
+    if (rawGroups !== undefined) {
+      try {
+        const parsed = JSON.parse(rawGroups)
+        if (Array.isArray(parsed) && parsed.every(item => typeof item === 'string')) {
+          config.identifyGroups = parsed.filter(item => item.length > 0)
+        }
+      } catch {
+        // 同上
+      }
+    }
+  }
+
   /**
    * 票据上的多帧策略。旧票据不带 frameMode/minFrames/minConsistent 时按 off +
    * 本地缺省阈值（默认 6/4）解释；请求里即使带多帧也照常逐帧分析。
@@ -1246,6 +1274,42 @@ export function createFaceApp(deps: FaceAppDeps) {
     }, ctx.requestId)
   }
 
+  function handleAdminIdentifyConfig(ctx: RequestContext) {
+    const claims = requireAdmin(ctx.req, 'admin_config')
+    if (!store.consumeTicket(claims.jti, claims.purpose, claims.exp)) {
+      throw new HttpError(409, 'request_reused', '管理请求已被使用')
+    }
+    const identify = claims.identify
+    if (!identify) {
+      throw new HttpError(400, 'bad_admin_config', '管理请求缺少 identify 配置')
+    }
+
+    config.identifyEnabled = identify.enabled
+    config.identifyGroups = identify.groups.slice()
+    store.putSettings({
+      'identify.enabled': JSON.stringify(config.identifyEnabled),
+      'identify.groups': JSON.stringify(config.identifyGroups),
+    })
+    store.audit({
+      action: 'identify_config',
+      outcome: 'updated',
+      ticketJti: claims.jti,
+      meta: {
+        identifyEnabled: config.identifyEnabled,
+        identifyGroups: config.identifyGroups,
+      },
+    })
+    log('info', 'face.identify.config', {
+      identifyEnabled: config.identifyEnabled,
+      identifyGroups: config.identifyGroups,
+    })
+    sendJson(ctx.res, 200, {
+      ok: true,
+      identifyEnabled: config.identifyEnabled,
+      identifyGroups: config.identifyGroups,
+    }, ctx.requestId)
+  }
+
   return async function faceApp(req: IncomingMessage, res: ServerResponse) {
     const startedAtMs = Date.now()
     const requestId = readRequestId(req)
@@ -1304,6 +1368,12 @@ export function createFaceApp(deps: FaceAppDeps) {
       if (method === 'GET' && path === '/v1/admin/stats') {
         status = 200
         handleAdminStats(ctx)
+        return
+      }
+
+      if (method === 'POST' && path === '/v1/admin/identify-config') {
+        status = 200
+        handleAdminIdentifyConfig(ctx)
         return
       }
 

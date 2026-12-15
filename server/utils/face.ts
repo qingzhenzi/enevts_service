@@ -4,6 +4,7 @@ import {
   FaceProtocolError,
   FACE_DEFAULT_BURST_MIN_CONSISTENT,
   FACE_DEFAULT_BURST_MIN_FRAMES,
+  FACE_IDENTIFY_GROUPS_MAX,
   FACE_NIL_SUBJECT,
   faceSecurityLevelOf,
   generateEnrollCode,
@@ -19,6 +20,7 @@ import {
   type FaceSecurityLevel,
 } from '~~/shared/face-protocol'
 import { getFaceControlConfig, isFaceEnabled, type FaceControlConfig } from './face-config'
+import { getAppSettings, normalizeFaceIdentifyGroups, updateAppSettings } from './settings'
 
 export type FaceSubjectStatus = 'pending' | 'active' | 'delete_pending' | 'deleted' | 'failed'
 
@@ -553,7 +555,8 @@ export async function issueFaceIdentifyTicket(input: {
   }
 
   const config = getFaceControlConfig()
-  if (!config.identifyEnabled) {
+  const settings = await getAppSettings()
+  if (!settings.faceIdentifyEnabled) {
     throw createError({
       statusCode: 503,
       message: '1:N 人脸识别未启用',
@@ -562,6 +565,13 @@ export async function issueFaceIdentifyTicket(input: {
   }
 
   const groupId = normalizeFaceGroup(input.device.meta?.faceGroup, config.defaultGroup)
+  if (settings.faceIdentifyGroups.length && !settings.faceIdentifyGroups.includes(groupId)) {
+    throw createError({
+      statusCode: 403,
+      message: `分组 ${groupId} 不在 1:N 白名单内`,
+      data: { code: 'face_identify_group_not_allowed' },
+    })
+  }
   const frame = deviceFaceFrames(input.device, config)
   const challenge = await createChallenge({
     config,
@@ -1167,15 +1177,17 @@ export async function getFaceServiceStatus() {
     reachable = false
   }
 
+  const settings = await getAppSettings()
+
   return {
     enabled: true,
     configured: true,
     reachable,
     serviceUrl: config.serviceUrl,
     deviceUrl: config.deviceUrl,
-    identifyControlEnabled: config.identifyEnabled,
+    identifyControlEnabled: settings.faceIdentifyEnabled,
     identifyServiceEnabled: health?.identifyEnabled === true,
-    identifyEnabled: config.identifyEnabled && health?.identifyEnabled === true,
+    identifyEnabled: settings.faceIdentifyEnabled && health?.identifyEnabled === true,
     identifyGroups: Array.isArray(health?.identifyGroups) ? health.identifyGroups : [],
     defaultGroup: config.defaultGroup,
     ticketKid: config.ticketKid,
@@ -1184,4 +1196,122 @@ export async function getFaceServiceStatus() {
     version: health?.version ?? null,
     counts: byStatus,
   }
+}
+
+/**
+ * 网页设置 1:N 开关/白名单。
+ *
+ * 先把配置用控制面票据私钥签成 admin_config 请求推给人脸服务（运行时立即生效并持久化），
+ * 成功后才写回控制面 app_settings。这样两边不会出现“网页显示已开、人脸服务仍关闭”，
+ * 推送失败时也不留下只改了一半的状态。
+ */
+export async function updateFaceIdentifyConfig(input: {
+  enabled: boolean
+  groups: unknown
+  admin: AppUser
+}) {
+  const config = getFaceControlConfig()
+
+  if (typeof input.enabled !== 'boolean') {
+    throw createError({
+      statusCode: 400,
+      message: 'enabled 必须是布尔值',
+      data: { code: 'bad_face_identify_config' },
+    })
+  }
+
+  const rawGroups = input.groups === undefined || input.groups === null ? [] : input.groups
+  if (!Array.isArray(rawGroups)) {
+    throw createError({
+      statusCode: 400,
+      message: 'groups 必须是字符串数组',
+      data: { code: 'bad_face_identify_config' },
+    })
+  }
+  const trimmed: string[] = []
+  for (const value of rawGroups) {
+    if (typeof value !== 'string' || !FACE_GROUP_RE.test(value.trim())) {
+      throw createError({
+        statusCode: 400,
+        message: 'groups 包含非法分组名（只允许字母、数字及 _. :-，最长 64）',
+        data: { code: 'bad_face_identify_config' },
+      })
+    }
+    trimmed.push(value.trim())
+  }
+  const groups = normalizeFaceIdentifyGroups(trimmed)
+  if (groups.length > FACE_IDENTIFY_GROUPS_MAX) {
+    throw createError({
+      statusCode: 400,
+      message: `groups 最多 ${FACE_IDENTIFY_GROUPS_MAX} 个`,
+      data: { code: 'bad_face_identify_config' },
+    })
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000)
+  const requestToken = issueFaceAdminRequest({
+    sub: 'config',
+    jti: token(18),
+    purpose: 'admin_config',
+    identify: { enabled: input.enabled, groups },
+    iat: nowSec,
+    exp: nowSec + 60,
+  }, config.ticketPrivateKey, config.ticketKid ?? undefined)
+
+  let response: Response
+  try {
+    response = await fetch(`${config.serviceUrl}/v1/admin/identify-config`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${requestToken}`,
+        'content-type': 'application/json',
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(config.requestTimeoutMs),
+    })
+  } catch (err) {
+    log.error('face.identify_config.unreachable', { message: (err as Error).message })
+    throw createError({
+      statusCode: 502,
+      message: '人脸服务不可达，1:N 设置未保存，请稍后重试',
+      data: { code: 'face_service_unavailable' },
+    })
+  }
+
+  let body: any = null
+  try {
+    body = await response.json()
+  } catch {
+    body = null
+  }
+
+  const groupsMatch = Array.isArray(body?.identifyGroups)
+    && body.identifyGroups.length === groups.length
+    && body.identifyGroups.every((item: unknown, index: number) => item === groups[index])
+
+  if (!response.ok || body?.identifyEnabled !== input.enabled || !groupsMatch) {
+    log.error('face.identify_config.rejected', {
+      status: response.status,
+      code: body?.error?.code ?? null,
+    })
+    throw createError({
+      statusCode: 502,
+      message: '人脸服务未确认 1:N 设置，请稍后重试',
+      data: { code: 'face_identify_config_failed' },
+    })
+  }
+
+  await updateAppSettings({
+    faceIdentifyEnabled: input.enabled,
+    faceIdentifyGroups: groups,
+  }, input.admin.dbId)
+
+  await recordFaceAudit({
+    actorId: input.admin.dbId,
+    action: 'identify_config',
+    outcome: input.enabled ? 'enabled' : 'disabled',
+    meta: { identifyEnabled: input.enabled, identifyGroups: groups },
+  })
+
+  return { enabled: input.enabled, groups }
 }

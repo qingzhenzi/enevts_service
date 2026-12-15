@@ -34,6 +34,49 @@ function roleLabel(role: string) {
   return '普通用户'
 }
 
+const createVisible = ref(false)
+const creating = ref(false)
+const createForm = reactive({
+  username: '',
+  name: '',
+  email: '',
+  password: '',
+  role: 'user',
+})
+
+function openCreate() {
+  createForm.username = ''
+  createForm.name = ''
+  createForm.email = ''
+  createForm.password = ''
+  createForm.role = 'user'
+  createVisible.value = true
+}
+
+async function submitCreate() {
+  creating.value = true
+  try {
+    await $fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        username: createForm.username.trim(),
+        name: createForm.name.trim() || undefined,
+        email: createForm.email.trim() || undefined,
+        password: createForm.password,
+        role: createForm.role,
+      },
+    })
+    ElMessage.success('用户已创建')
+    createVisible.value = false
+    createForm.password = ''
+    await refresh()
+  } catch (err) {
+    ElMessage.error(apiErrorMessage(err, '创建用户失败'))
+  } finally {
+    creating.value = false
+  }
+}
+
 function canToggle(item: any) {
   return !item.superadmin && item.dbId !== me.value?.dbId
 }
@@ -92,9 +135,12 @@ async function toggleStatus(target: any) {
     <header class="page-head">
       <div>
         <h1>用户与角色</h1>
-        <p class="muted">超级管理员由系统配置，不能在系统内修改或封禁</p>
+        <p class="muted">超级管理员（首个用户或 SUPER_ADMIN_EMAILS）不能在系统内改角色或封禁</p>
       </div>
-      <span class="muted">共 {{ total }} 人</span>
+      <div class="head-actions">
+        <span class="muted">共 {{ total }} 人</span>
+        <el-button type="primary" @click="openCreate">新增用户</el-button>
+      </div>
     </header>
 
     <el-card shadow="never">
@@ -206,6 +252,44 @@ async function toggleStatus(target: any) {
         />
       </div>
     </el-card>
+
+    <el-dialog
+      v-model="createVisible"
+      title="新增用户"
+      width="480px"
+      :close-on-click-modal="!creating"
+      :show-close="!creating"
+    >
+      <el-form label-width="84px" @submit.prevent="submitCreate">
+        <el-form-item label="用户名" required>
+          <el-input v-model="createForm.username" placeholder="登录名，可用邮箱" />
+        </el-form-item>
+        <el-form-item label="姓名">
+          <el-input v-model="createForm.name" placeholder="显示名称，留空则用用户名" />
+        </el-form-item>
+        <el-form-item label="邮箱">
+          <el-input v-model="createForm.email" placeholder="选填；留空时用户名是邮箱则自动沿用" />
+        </el-form-item>
+        <el-form-item label="密码" required>
+          <el-input
+            v-model="createForm.password"
+            type="password"
+            show-password
+            placeholder="至少 10 位，需同时包含字母和数字"
+          />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="createForm.role" style="width: 100%;">
+            <el-option label="普通用户" value="user" />
+            <el-option label="管理员" value="admin" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="creating" @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreate">创建</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -235,6 +319,12 @@ async function toggleStatus(target: any) {
   align-items: center;
   gap: 6px;
   font-weight: 600;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .pager {

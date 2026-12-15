@@ -20,7 +20,7 @@
 | 原图 | 不落盘、不进日志、不进对象存储；只存加密模板 |
 | 活体 | RGB 静默活体定位为“防翻拍”，不是高安全防攻击；高安全点位加卡/PIN 或 3D/IR |
 | 断网 | 人脸不可用；卡/PIN 走终端本地权限表，fail-safe/消防/出门按钮单独设计 |
-| 密钥 | KMS 启动解封到内存，**不按请求调 KMS**；无 KMS 时用 systemd credentials/0600 文件 |
+| 密钥 | 0600 密钥文件启动注入到内存，**不按请求调外部密钥服务** |
 | 部署 | 人脸服务器一台 4C/8G 起步、256G NVMe，无 GPU；1:N/扩容再升 8C/16G；控制面独立；Docker Compose 一键起 |
 | 首期周期 | 3 个大门试点 6–8 周；1:N 试点再 4–6 周；边缘化 6–8 周 |
 
@@ -85,7 +85,6 @@
 | 引擎 sidecar face-engine | SeetaFace6 检测、对齐、质量、RGB 静默活体、特征提取；无状态 | 不落盘、不比对、不存模板、不连外网 |
 | 控制面 DB | 人、设备、同意、subject、challenge、审计 | 不存图像/向量 |
 | 人脸 DB | 密文模板、包裹 DEK、jti 消费、回执缓存、审计 | 不存身份字段 |
-| KMS/凭据 | 主密钥、Ed25519 私钥解封 | 不存模板明文 |
 
 ### 3.2 组件图
 
@@ -114,7 +113,7 @@
 - **TB1 终端 ↔ 人脸服务器**：终端不可信；票据 JWS + TLS；设备身份靠令牌 + HMAC，不做设备证书。
 - **TB2 控制面 ↔ 人脸服务器**：同一内网/独立 Docker 网络；票据私钥只在控制面，回执私钥只在人脸服务。
 - **TB3 人脸服务器 ↔ 引擎**：只走 loopback/UDS；引擎无外网、无持久化。
-- **TB4 运维/DBA ↔ 数据**：DBA 只能看密文；KMS 权限与 DB 权限分离。
+- **TB4 运维/DBA ↔ 数据**：DBA 只能看密文；密钥文件权限与 DB 权限分离。
 - **TB5 供应链**：模型/二进制固定哈希、SBOM、离线构建。
 
 ---
@@ -131,7 +130,7 @@
 │   ├── face-service（Docker，443/8443）
 │   ├── face-engine（Docker，仅 127.0.0.1:3200）
 │   └── 加密卷 /data/face（0600）
-├── 备份 NAS：每日加密快照
+├── 备份 NAS：每日快照
 └── 终端 VLAN：门禁一体机，仅放行到人脸服务器 443 和控制面 443
 ```
 
@@ -155,13 +154,12 @@
 - 控制面无状态，可多实例；人脸服务按 `group` 分片，**同一 group 只归一个实例**。
 - 需要 HA 时：人脸库换 PG/共享存储，`ticket_uses`/回执缓存放共享存储；否则不要双活。
 - 1:N 大库（>1 万）另做向量索引服务，不混入事务库。
-- KMS/HSM、私有 CA、日志平台、监控告警按客户安全等级接入。
+- 私有 CA、日志平台、监控告警按客户安全等级接入。
 
 ### 4.4 “方便”的具体含义
 
 - 人脸服务器提供 `docker compose up -d`，一条命令起 face-service + face-engine。
-- `/healthz` 同时检查 DB、KMS 解封状态、引擎模型加载状态。
-- 提供 `backup.sh` / `restore.sh`，备份加密快照与配置；恢复后自动重放删除墓碑。
+- `/healthz` 同时检查 DB、引擎模型加载状态。
 - 提供 `face:keys` 生成密钥；`face:doctor` 自检（端口、权限、模型哈希、NTP、磁盘）。
 - 管理后台显示：服务可达、引擎版本、模型、1:N 开关、组容量、最近错误。
 
@@ -234,7 +232,6 @@
 | 人脸服务不可达 | 终端 503；卡/PIN；不上传图像重试风暴 |
 | 引擎不可达 | 人脸服务 503；**禁止回落 mock**；卡/PIN |
 | 门禁控制器断网 | 本地权限表 + 离线审计缓存；超过离线有效期按站点策略 fail-safe/fail-secure |
-| KMS 启动不可用 | 人脸服务启动失败（fail-closed）；已运行进程用内存密钥继续 |
 
 **断网开门不是人脸兜底，而是门禁兜底**：本地卡/PIN 权限表、有效期、吊销同步、离线审计补传必须由终端/控制器实现；人脸服务器不参与离线开门。
 
@@ -502,13 +499,13 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 | --- | --- | --- | --- |
 | 1 | 终端伪造/票据盗用 | 冒用他人 | 60s TTL、jti 一次性、dev/challenge/group 绑定、TLS、设备 HMAC、限流 |
 | 2 | 回执篡改 | 伪造通过 | 只信 Ed25519 回执；TLS1.3；nonce/jti 复核 |
-| 3 | 拖库 | 向量泄露 | 信封加密；主密钥 KMS/HSM；DBA 无解密权 |
+| 3 | 拖库 | 向量泄露 | 信封加密；主密钥只在 0600 文件；DBA 无解密权 |
 | 4 | 日志/内存泄露 | 原图外泄 | 不落盘、不记 body；禁用 core dump；swap 加密；内存清零 |
 | 5 | 1:N 放大 | DoS/探测 | 2000 上限、组白名单、topK≤5、组级限流 |
 | 6 | 管理请求重放 | 批量删除 | 独立 aud、120s TTL、jti 消费、双人审批 |
 | 7 | 多实例重放 | 票据二次使用 | 单实例；HA 时共享 ticket_uses；不要 SQLite ×2 |
 | 8 | 供应链 | 恶意模型/二进制 | 固定哈希、SBOM、离线构建、无外网 |
-| 9 | 内部人 | 导出/改阈值 | KMS 审计、变更审批、无批量导出、break-glass 双人 |
+| 9 | 内部人 | 导出/改阈值 | 变更审批、无批量导出、break-glass 双人 |
 | 10 | 成员推断 | 判断某人是否在库 | 统一错误码/时延抖动、失败锁定、1:N 只出候选 |
 
 ### 9.2 密钥
@@ -519,14 +516,11 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 | 验票公钥 | 人脸服务 | 随票据密钥 |
 | 回执签名私钥 | 人脸服务 | 控制面同时信新旧公钥 |
 | 回执验签公钥 | 控制面 | 随回执密钥 |
-| 模板主密钥 32B | 人脸服务/KMS | 年度；`FACE_MASTER_KEY_PREVIOUS` 惰性重加密 |
+| 模板主密钥 32B | 人脸服务 | 年度；`FACE_MASTER_KEY_PREVIOUS` 回退解密 |
 | 设备 HMAC | 控制面 | 年度；吊销立即失效 |
 | 服务端 TLS | Caddy/网关 | 证书由反代自动续期；不做客户端证书 |
 
-**密钥模型（二选一，本文选 A）**：
-
-- **A. 启动解封到内存**：KMS 只在启动/轮换时调用，进程内缓存；KMS 挂了已运行进程不受影响；启动失败 fail-closed。
-- B. 每次签名调 KMS：安全更高，但 P95 增加网络 RTT，KMS 故障即全站不可用；不推荐门禁。
+**密钥模型**：主密钥与私钥在启动时从 0600 密钥文件读入内存并在进程内缓存；启动失败 fail-closed，运行中不依赖外部密钥服务。
 
 实现上把 `kid → key` 做成映射，支持双钥并行；当前只支持单 kid，是实施项。
 
@@ -535,14 +529,16 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 - 三平面：终端接入、控制面/管理、引擎 loopback。
 - 人脸服务不监听 `0.0.0.0`；只允许终端网段 + 控制面网段。
 - 服务间走内网；终端身份靠令牌 + HMAC（`dev` 绑定），不做设备证书。
-- 容器：非 root、只读根文件系统、seccomp/AppArmor、无 shell、无外网（除 KMS/引擎）。
-- DB 文件 0600；备份加密；密钥与备份分开。
+- 容器：非 root、只读根文件系统、seccomp/AppArmor、无 shell、无外网（除引擎）。
+- DB 文件 0600；备份与密钥分开。
 
 ### 9.4 日志与审计
 
 **记录**：requestId、purpose、sub、jti、dev、group、outcome、liveness 状态、templateVersion、model、IP、kid、管理员操作、同意版本、删除回执。
 
-**绝不记录**：图像/base64、embedding/模板明文/DEK/主密钥/私钥、完整票据/回执、姓名/手机号/身份证、返回给终端的分数。
+**绝不记录**：图像/base64、embedding/模板明文/DEK/主密钥/私钥、完整票据/回执、姓名/手机号/身份证。
+
+**分数**：只写人脸服务审计（阈值标定用）；回执和对外响应都不含分数。
 
 - 审计库单独授权、只读；导出脱敏。
 - 网络日志 ≥6 个月；处理记录/PIA ≥3 年；哈希链 + 异地副本，可选 WORM。
@@ -568,19 +564,19 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 
 ### 11.1 健康检查
 
-- `/healthz`：DB 可写、KMS 解封状态、引擎模型加载、磁盘余量、NTP 偏差。
+- `/healthz`：DB 可写、引擎模型加载、磁盘余量、NTP 偏差。
 - `/v1/admin/stats`：模板数、组容量、引擎版本、1:N 开关、最近错误（管理员 JWS）。
 - 启动自检：密钥/证书/模型哈希/端口/权限；失败 fail-closed。
 
 ### 11.2 指标与告警
 
 - 请求量、P50/P95/P99、5xx、429、queue depth、engine errors、liveness fail rate、no_match rate、1:N 组容量、ticket_reused、challenge_expired、delete_pending 时长。
-- 告警：5xx >1%、P95 >1s、引擎不可达、组容量 >80%、KMS 解封失败、磁盘 >80%、NTP 偏差 >5s、删除失败。
+- 告警：5xx >1%、P95 >1s、引擎不可达、组容量 >80%、磁盘 >80%、NTP 偏差 >5s、删除失败。
 - 日志聚合：face-service/engine/控制面分开索引；requestId 贯穿。
 
 ### 11.3 备份/恢复
 
-- 人脸库每日加密快照 + 删除前快照；控制面 PG 每日全量 + WAL。
+- 人脸库每日快照 + 删除前快照；控制面 PG 每日全量 + WAL。
 - 备份与主密钥分开；每季度恢复演练（含 tombstone 重放、主密钥丢失场景）。
 - 恢复后校验：模板数、组分布、删除墓碑、最近审计。
 
@@ -702,7 +698,7 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 1. 首期门数、点位环境（室内/室外/逆光）、是否需要离线开门？
 2. 摄像头是否 RGB+IR，还是纯 RGB？
 3. 1:N 是否真的需要？库大小、分组维度？
-4. 客户是否有 KMS/HSM、私有 CA、等保要求？
+4. 客户是否有私有 CA、等保要求？
 5. 谁承担 PIA/备案/渗透/攻防数据集？
 6. 终端芯片/OS/安全区能力（TEE/SE）？
 
@@ -716,7 +712,7 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 | 引擎 | SeetaFace6 + sidecar | 嵌入 Node / InsightFace | 免费商用、C++ 隔离、可替换；InsightFace 模型需授权 |
 | 1:N | 默认关闭、≤2000/组 | 全库 1:N | 误识/延迟/合规风险；先 1:1 |
 | 部署 | 单机 + 加密 SQLite | K8s/多实例 | 方便、成本低；HA 需求明确后再上 PG |
-| 密钥 | 启动解封到内存 | 每次请求 KMS | 门禁 P95 不能加 RTT；KMS 故障不阻断已运行进程 |
+| 密钥 | 启动注入到内存 | 每次请求外部密钥服务 | 门禁 P95 不能加 RTT；外部服务故障不阻断已运行进程 |
 | 活体 | RGB 静默 + 卡/PIN | 单帧 RGB 当高安全 | RGB 边界明确；高安全加 IR/3D/双因子 |
 | 离线 | 卡/PIN 本地权限 | 人脸离线缓存 | 模板不能下发到不可信终端；卡/PIN 更可控 |
 
@@ -769,7 +765,6 @@ FACE_RESULT_PRIVATE_KEY=...
 | 设备级 faceMode | ✅ 已完成 | 显式 verify 拒绝 1:N；identify/both 允许；未配置按全局开关（兼容旧设备）；非法值按 verify |
 | 1:N 内存向量缓存/80% 告警 | ❌ 未做 | 当前仍逐条解密；Phase 2 |
 | ARM 交叉编译 | ❌ 未做 | 当前预编译库只支持 x86_64 |
-| KMS | ❌ 未做 | Phase 2 |
 | 真实 1:N 验收/阈值标定 | ❌ 未做 | 需要现场图和库 |
 
 **Phase 0 结论**：真实 SeetaFace6 已能通过 face-service 完成“登记 → 1:1 比对 → 活体拒绝”闭环，可以进入 3 门试点准备；1:N 和 ARM 仍按原路线后置。
@@ -787,14 +782,14 @@ FACE_RESULT_PRIVATE_KEY=...
 - 回归测试：
   - `python3 -m unittest tests.test_seeta_real -v`（face-engine 内，4 tests OK）
   - `SEETA_LIB_DIR=... SEETA_MODEL_DIR=... SEETA_TEST_IMAGE=... SEETA_ATTACK_IMAGE=... pnpm exec vitest run tests/e2e/real-engine.test.ts`（1 test OK；缺资产则 skip）
-- 仍待法务：模型分发条款/商用授权；仍待工程：启动时模型哈希校验、ARM 编译、KMS。
+- 仍待法务：模型分发条款/商用授权；仍待工程：启动时模型哈希校验、ARM 编译。
 
 ## 附录 C：与现有代码的差距（实施项）
 
 1. ~~`provider.ts` 目前只取 `embedding/liveness/model/dim`；需扩展 `quality/real/spoof/fuzzy/engineVersion`。~~ **已完成（Phase 0）**
 2. ~~`app.ts` 先消费 jti 再分析；需加 `receipt_cache` 实现同 jti 幂等回执。~~ **已完成（Phase 0）**
 3. ~~模型不匹配目前只比 `dim`；需 `model + dim` 双校验。~~ **已完成（Phase 0）**
-4. 1:N 目前逐条解密；需内存向量缓存、80% 告警、fail-soft。
+4. 1:N 目前逐条解密、整组模板进内存；需收窄解密内存窗口（按需解密 + 及时清零）、80% 告警、fail-soft。
 5. `face-config.ts` 单 URL；本期单服务器够用，分片时再做 group→URL 映射。
 6. `ticket_uses` 在 SQLite；HA 前必须换共享存储。
 7. 不做终端证书/mTLS（已定）。

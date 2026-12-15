@@ -163,6 +163,10 @@
           <h2>录入模式</h2>
           <button id="closeEnrollMode" class="btn subtle" type="button">退出</button>
         </div>
+        <div class="enroll-preview-wrap">
+          <video id="enrollPreview" class="enroll-preview" autoplay muted playsinline></video>
+          <button id="enrollOpenCamera" class="btn subtle" type="button">打开摄像头</button>
+        </div>
         <p id="enrollPrompt" class="enroll-prompt">填写登记码和卡号/工号，然后点“开始录入”。</p>
         <div id="enrollSteps" class="enroll-steps"></div>
         <div class="enroll-form">
@@ -180,7 +184,7 @@
           <button id="startEnrollMode" class="btn primary" type="button">开始录入</button>
           <span id="enrollMsg" class="muted"></span>
         </div>
-        <p class="help">录入会引导：正对 → 左转 → 右转 → 微笑/张嘴。每一步自动判断，不需要手动抓拍。</p>
+        <p id="enrollHelp" class="help">录入会引导：正对 → 左转 → 右转 → 微笑/张嘴。每一步自动判断，不需要手动抓拍。</p>
       </div>
     </div>
 

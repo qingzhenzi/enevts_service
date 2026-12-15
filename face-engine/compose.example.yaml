@@ -8,7 +8,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: enevts-face-engine:0.2.0
+    image: enevts-face-engine:0.2.1
     restart: unless-stopped
     environment:
       FACE_ENGINE_PROVIDER: ${FACE_ENGINE_PROVIDER:-mock}
@@ -21,7 +21,7 @@ services:
       FACE_ENGINE_MAX_BODY_BYTES: "2097152"
       # SeetaFace6 runtime 目录（只放 seetaface/model symlink，必须可写）。
       FACE_ENGINE_SEETA_RUNTIME_DIR: /tmp/seeta-runtime
-      # SeetaFace6 模式示例（取消注释并挂载模型/库）：
+      # SeetaFace6 模式示例（库/模型已随镜像打包，无需再挂载）：
       # FACE_ENGINE_PROVIDER: seeta
       # FACE_ENGINE_SEETA_LIB_DIR: /opt/seeta/lib
       # FACE_ENGINE_SEETA_MODEL_DIR: /opt/seeta/models
@@ -31,10 +31,7 @@ services:
       # LD_LIBRARY_PATH: /opt/seeta/lib
     ports:
       - "127.0.0.1:3200:3200"
-    # 可选：SeetaFace6 库/模型只读挂载（mock 模式不需要）。
-    # volumes:
-    #   - ./native/lib:/opt/seeta/lib:ro
-    #   - ./models/seetaface6:/opt/seeta/models:ro
+    # SeetaFace6 库/模型已打包进镜像（mock 模式不需要，seeta 模式直接用 /opt/seeta）。
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777

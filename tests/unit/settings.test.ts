@@ -4,7 +4,14 @@ import { defaultAppSettings, isEmailDomainAllowed } from '../../server/utils/set
 const envBackup = { ...process.env }
 
 afterEach(() => {
-  for (const key of ['ALLOWED_EMAIL_DOMAINS', 'AUTH_AUTO_PROVISION', 'DEVICE_EVENT_MAX_FUTURE_SEC', 'DEVICE_EVENT_MAX_AGE_DAYS']) {
+  for (const key of [
+    'ALLOWED_EMAIL_DOMAINS',
+    'AUTH_AUTO_PROVISION',
+    'DEVICE_EVENT_MAX_FUTURE_SEC',
+    'DEVICE_EVENT_MAX_AGE_DAYS',
+    'FACE_IDENTIFY_ENABLED',
+    'FACE_IDENTIFY_GROUPS',
+  ]) {
     if (envBackup[key] === undefined) delete process.env[key]
     else process.env[key] = envBackup[key]
   }
@@ -52,5 +59,23 @@ describe('default settings', () => {
     expect(settings.autoProvision).toBe(true)
     expect(settings.eventMaxFutureSec).toBe(300)
     expect(settings.eventMaxAgeDays).toBe(30)
+  })
+
+  it('reads 1:N defaults from env and drops malformed groups', () => {
+    process.env.FACE_IDENTIFY_ENABLED = 'true'
+    process.env.FACE_IDENTIFY_GROUPS = 'floor-3, floor-4 , bad group, floor-3'
+
+    const settings = defaultAppSettings()
+    expect(settings.faceIdentifyEnabled).toBe(true)
+    expect(settings.faceIdentifyGroups).toEqual(['floor-3', 'floor-4'])
+  })
+
+  it('defaults 1:N to off with an empty whitelist', () => {
+    delete process.env.FACE_IDENTIFY_ENABLED
+    delete process.env.FACE_IDENTIFY_GROUPS
+
+    const settings = defaultAppSettings()
+    expect(settings.faceIdentifyEnabled).toBe(false)
+    expect(settings.faceIdentifyGroups).toEqual([])
   })
 })
