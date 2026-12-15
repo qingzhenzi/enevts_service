@@ -62,7 +62,6 @@ const emit = defineEmits<{
   (e: 'update:date', value: string): void
   (e: 'update:department', value: string): void
   (e: 'update:work-start', value: string): void
-  (e: 'edit-slots'): void
 }>()
 
 type FilterMode = 'all' | 'absent' | 'pending' | 'incomplete'
@@ -242,9 +241,6 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
         <button type="button" :class="{ active: !isCompact }" @click="density = 'comfortable'">舒适</button>
       </div>
 
-      <button class="btn btn-sm sheet-slot-edit" type="button" @click="emit('edit-slots')">
-        时段设置
-      </button>
     </div>
 
     <div v-if="sheet && isCompact" class="sheet-summary-compact">

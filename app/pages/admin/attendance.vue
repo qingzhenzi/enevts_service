@@ -161,6 +161,7 @@ async function saveSlots() {
         <p class="muted">按在册人员查看各时段到场情况；时段可自定义，默认紧凑视图，方便一次看很多人</p>
       </div>
       <div class="events-head-actions">
+        <button class="btn btn-sm" type="button" @click="openSlotEditor">时段设置</button>
         <NuxtLink to="/admin/events" class="btn btn-sm">← 打卡看板</NuxtLink>
       </div>
     </header>
@@ -175,7 +176,6 @@ async function saveSlots() {
         :sheet="sheet"
         :today="todayKey"
         :loading="sheetPending"
-        @edit-slots="openSlotEditor"
       />
     </div>
 
