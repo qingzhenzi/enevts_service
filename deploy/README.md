@@ -3,10 +3,10 @@
 四个容器：`proxy`（Caddy，TLS/反代）→ `control`（Nuxt 控制面）→ `face-service`（人脸服务）→ `engine`（真实 SeetaFace6）；另可选 `cloudflared`（Cloudflare Tunnel）。
 
 ```
-终端 ──TLS──▶ caddy ──▶ control:3000
-                  └───▶ face-service:3100 ──▶ engine:3200（Seeta 库/模型已打包在镜像 /opt/seeta）
-浏览器 ──TLS──▶ caddy ──▶ control:3000（含 /api/device/ws WebSocket）
-公网 ──▶ Cloudflare ──Tunnel──▶ cloudflared ──▶ proxy:80
+生产直连：终端/浏览器 ──TLS──▶ caddy ──▶ control:3000（含 /api/device/ws WebSocket）
+                              └───▶ face-service:3100 ──▶ engine:3200（Seeta 已打包在 /opt/seeta）
+本机验证：浏览器 ──https://localhost:8443──▶ caddy（自签，只绑定 127.0.0.1）
+Tunnel  ：公网 ──TLS──▶ Cloudflare ──Tunnel──▶ cloudflared ──▶ proxy:80（Caddy 内部 HTTP，无公网端口）
 ```
 
 ## 前置条件
@@ -32,7 +32,9 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 ```bash
 ./scripts/stack-up.sh                                   # 本机验证：https://localhost:8443（自签）
 ./scripts/stack-up.sh --config                          # 交互式配置 .env 后启动
-./scripts/stack-up.sh --site events.example.com         # 生产：80/443 + Caddy 自动证书
+./scripts/stack-up.sh --mode production --site events.example.com   # 生产直连 80/443
+./scripts/stack-up.sh --mode tunnel --site events.example.com --token-file /path/to/token.txt
+./scripts/stack-up.sh --site events.example.com         # 等同切到 production（原模式为 local/未设置时）
 ./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN> # 写入 .env 并启用 cloudflared
 ./scripts/stack-up.sh --token-file /path/to/token.txt   # 从文件读 token
 ./scripts/stack-up.sh --build                           # 改过代码、要重建镜像时
@@ -41,18 +43,18 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 ./scripts/stack-up.sh --help                            # 全部参数
 ```
 
-`--site` 和 `--token` 会写进 `.env`（保留文件其余内容，权限 600），之后的启动无需重复传参；同名环境变量 `SITE_ADDRESS` / `CLOUDFLARE_TUNNEL_TOKEN` 优先级更高。
+`--mode` / `--site` / `--token` 会写进 `.env`（保留文件其余内容，权限 600），之后的启动无需重复传参；同名环境变量 `DEPLOY_MODE` / `SITE_ADDRESS` / `CLOUDFLARE_TUNNEL_TOKEN` 优先级更高。`--mode` 会同时写入对应的端口、监听地址和 `CADDY_SCHEME`。
 
 交互式配置 `--config`（也可用 `--configure` / `-i`）会带说明逐项询问，每项都显示当前值、默认选择和用途；回车保留当前值，输入 `-` 清空，token/密钥输入不回显。`.env` 不存在时自动从 `.env.example` 创建，生成缺失的 `NUXT_APP_SECRET`，保存前打印配置摘要，最后询问是否立即启动。全新 clone、尚无 `.env` 时，直接运行 `./scripts/stack-up.sh` 也会在终端里自动进入同一套交互流程。
 
 | 配置项 | 作用 |
 | --- | --- |
-| 部署入口 / `SITE_ADDRESS` | 本机验证（`localhost:8080/8443` 自签）或生产（真实域名，80/443 自动证书） |
+| 部署入口 / `SITE_ADDRESS` | 三选一：本机验证（自签，`127.0.0.1:8080/8443`）、生产直连（真实域名，`0.0.0.0:80/443` + 自动证书）、Cloudflare Tunnel（域名 + 无公网端口，Caddy 内部 HTTP） |
 | `ADMIN_EMAILS` | 这些邮箱登录后强制为管理员 |
 | `SUPER_ADMIN_EMAILS` | 系统内不可改角色、不可封禁的超级管理员 |
 | `SETUP_TOKEN` | 首次 `/setup` 创建管理员时校验的一次性令牌，可选择自动生成/手动输入/不设置 |
 | 微软登录 | 可选；填写 Client ID / Secret / Tenant，不配也能用邮箱+密码+动态码登录 |
-| `CLOUDFLARE_TUNNEL_TOKEN` | 可选；开启后启动时自动运行 `cloudflared`，Public Hostname 指向 `http://proxy:80` |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Tunnel 模式必填；其它模式可选额外启用。Tunnel 模式 Public Hostname 指向 `http://proxy:80` |
 | `NUXT_APP_SECRET` | 会话与设备凭据加密密钥，缺失时自动生成并提示妥善保存 |
 
 人脸票据/回执密钥与 `FACE_ENGINE_TOKEN` 不在这里询问，启动时会自动检查并补齐。注册域名、自动注册策略、限流、人脸识别阈值等在管理员后台「设置」页调整；其余部署参数见 `.env.example`。
@@ -62,15 +64,17 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 手工等价命令：
 
 ```bash
-# SITE_ADDRESS 用真实域名（Caddy 自动申请证书），或 localhost 用自签做本机验证
-SITE_ADDRESS=events.example.com \
+# 生产直连：Caddy 自动申请证书；默认监听 0.0.0.0:80/443
+DEPLOY_MODE=production SITE_ADDRESS=events.example.com \
 docker compose -f compose.prod.yaml up -d --build
 ```
 
 本地验证（不占 80/443、自签证书）：
 
 ```bash
-HTTP_PORT=8080 HTTPS_PORT=8443 SITE_ADDRESS=localhost \
+DEPLOY_MODE=local SITE_ADDRESS=localhost CADDY_SCHEME=https \
+HTTP_PORT=8080 HTTPS_PORT=8443 \
+PROXY_HTTP_BIND=127.0.0.1 PROXY_HTTPS_BIND=127.0.0.1 \
 FACE_DEVICE_URL=https://localhost:8443/face \
 docker compose -f compose.prod.yaml up -d --build
 curl -k https://localhost:8443/health
@@ -124,14 +128,18 @@ docker load -i enevts-images.tgz
 ./scripts/stack-up.sh
 ```
 
-5. 生产对外地址与隧道（CLI 会持久化到 `.env`）：
+5. 选择部署入口并启动（CLI 会持久化到 `.env`）：
 
 ```bash
-./scripts/stack-up.sh --site events.example.com
-# 需要 Cloudflare Tunnel 时：
-./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN>
-# 或用文件避免 token 进 shell 历史：
-./scripts/stack-up.sh --token-file /path/to/token.txt
+# 本机验证（127.0.0.1:8080/8443，自签）
+./scripts/stack-up.sh --mode local
+
+# 生产直连（80/443，Caddy 自动申请证书）
+./scripts/stack-up.sh --mode production --site events.example.com
+
+# Cloudflare Tunnel（不开放公网端口，Caddy 内部 HTTP）
+./scripts/stack-up.sh --mode tunnel --site events.example.com \
+  --token-file /path/to/token.txt
 ```
 
 `FACE_ENGINE_TOKEN` 由 `stack-up.sh` 自动生成并写入 `.env`，无需手工处理。
@@ -169,34 +177,38 @@ SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
 
 迁移完成后检查 `./scripts/stack-up.sh` 的探活结果，并确认旧机器已 `--down`，避免两台机器同时写入各自独立的数据库。敏感文件传输后保持 `chmod 600`。
 
-## Cloudflare Tunnel（可选）
+## Cloudflare Tunnel（不开放公网端口）
 
-不想直接暴露 80/443 时，可以把入口交给 Cloudflare Tunnel：
-
-1. 在 Cloudflare Zero Trust → Networks → Tunnels 创建隧道，复制 token；
-2. 用 CLI 写入仓库根 `.env`（不要提交），或直接进入下一步让脚本写入：
+不想直接暴露 80/443 时，把部署入口选为 Cloudflare Tunnel：
 
 ```bash
-./scripts/stack-up.sh --token <你的 token>
-# 或从文件读取：
-./scripts/stack-up.sh --token-file /path/to/token.txt
+./scripts/stack-up.sh --config
+# 部署入口选：3) Cloudflare Tunnel，然后填公网域名和隧道 token
 ```
 
-3. 启动（`stack-up.sh` 会自动识别 token 并启用 `tunnel` profile）：
+或纯命令行：
 
 ```bash
-./scripts/stack-up.sh
-# 或手工：docker compose -f compose.prod.yaml --profile tunnel up -d
+./scripts/stack-up.sh --mode tunnel --site events.example.com \
+  --token-file /path/to/token.txt
 ```
 
-4. 在隧道里添加 Public Hostname，Service 填 `http://proxy:80`。
+该模式会自动写入并保证：
+
+- `DEPLOY_MODE=tunnel`、`CADDY_SCHEME=http`
+- `PROXY_HTTP_BIND=127.0.0.1`、`PROXY_HTTPS_BIND=127.0.0.1`（宿主机端口只监听回环，不暴露公网）
+- Caddy 只在内部监听 `80`，公网 TLS 由 Cloudflare 边缘终止
+- `stack-up.sh` 自动带 `--profile tunnel` 启动 `cloudflared`
+
+Cloudflare 侧：在 Zero Trust → Networks → Tunnels 创建隧道并复制 token；给隧道的 Public Hostname 添加域名，**Service 填 `http://proxy:80`**（`proxy` 是 compose 内网服务名，不是宿主机端口）。
 
 说明：
 
-- `cloudflared` 只随 `--profile tunnel` 启动；不配 token 时默认编排完全不受影响。
-- token 以 `TUNNEL_TOKEN` 环境变量传给 `cloudflared`（compose 里的变量名是 `CLOUDFLARE_TUNNEL_TOKEN`），不会出现在命令行里。
-- 走隧道后不需要公网 80/443；如需只保留本机端口，可把 `proxy` 的端口映射改成 `127.0.0.1:${HTTP_PORT:-80}:80` / `127.0.0.1:${HTTPS_PORT:-443}:443`。
-- Caddy 信任 compose 网段（`10.89.0.0/16`）传来的 `X-Forwarded-For`，应用层仍能拿到真实客户端 IP；`control` 的 `TRUSTED_PROXIES` 保持不变。
+- `tunnel` 模式必须有 `CLOUDFLARE_TUNNEL_TOKEN`，启动脚本会校验；token 以 `TUNNEL_TOKEN` 环境变量传给 `cloudflared`，不会出现在命令行里。
+- `cloudflared` 只加入专用 `tunnel` 网络（`10.90.0.0/24`），不加入应用网络；`proxy` 同时加入两个网络。
+- **真实客户端 IP**：Caddy 只信任 `tunnel` 网段（`10.90.0.0/24`）发来的 `CF-Connecting-IP` / `X-Forwarded-For`，并用解析结果覆写转发给 `control` / `face-service` 的 `X-Forwarded-For`；边缘限流键用 `{client_ip}`。这样日志、登录防爆破、设备/API 限流看到的是公网用户真实 IP，而不是 `cloudflared` 的容器 IP；同时其它容器或直接访问 Caddy 的请求无法伪造这些头。
+- 首次启动仍会在本机 `http://127.0.0.1:8080`（带 `Host` 头）做探活；最终入口显示为 `https://<域名>`。
+- 生产直连模式如果也额外配置了 `CLOUDFLARE_TUNNEL_TOKEN`，`cloudflared` 同样会启动，此时 Public Hostname 的 Service 应填 `https://proxy:443` 并处理好 Caddy 证书校验；要“不开放公网端口”请直接用 `tunnel` 模式。
 
 ## 首次初始化管理员
 
@@ -229,7 +241,8 @@ curl -k -i -N --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 ## 网络与安全
 
 - 只有 `proxy` 发布端口；`control`、`face-service`、`engine` 只在内部网络。
-- compose 网络固定为 `10.89.0.0/16`，`TRUSTED_PROXIES` 只信任该网段，避免伪造 XFF。
+- 应用网络固定为 `10.89.0.0/16`；`local` / `tunnel` 模式下 `proxy` 端口只绑定 `127.0.0.1`，`production` 模式才绑定 `0.0.0.0`。
+- `cloudflared` 在专用 `tunnel` 网络（`10.90.0.0/24`），Caddy 只信任该网段发来的 `CF-Connecting-IP` / `X-Forwarded-For`；并覆写下游 `X-Forwarded-For` 为解析后的真实客户端 IP。`control` 的 `TRUSTED_PROXIES` 只信任 compose 网络中的 Caddy，`CLIENT_IP_HEADER` 留空。
 - `face-service` 设置了 `FACE_TRUST_PROXY=true`（仅 Caddy 可达），保留终端真实 IP 的限流。
 - 引擎以 `read_only` + `cap_drop: ALL` + 只读卷运行；库/模型不进镜像。
 - 登录防爆破：第 3 次失败起图形验证码、第 5 次起指数锁定（上限 15 分钟）；动态码失败也计数。

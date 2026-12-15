@@ -16,11 +16,17 @@
 #     -f compose.prod.yaml up -d --build
 #   curl -k https://localhost:8443/health
 #
-# Cloudflare Tunnel（可选，公网入口 → cloudflared → proxy）：
-#   在 .env 里配置 CLOUDFLARE_TUNNEL_TOKEN 后：
+# 部署入口模式由 .env 的 DEPLOY_MODE 决定（一般用 ./scripts/stack-up.sh --config 选择）：
+#   local      本机验证，proxy 仅绑定 127.0.0.1:8080/8443
+#   production Caddy 直接监听 80/443（公网入口）
+#   tunnel     仅 Cloudflare Tunnel：proxy 端口只绑定 127.0.0.1，Caddy 走内部 HTTP
+#
+# Cloudflare Tunnel（公网入口 → cloudflared → proxy）：
+#   在 .env 配置 CLOUDFLARE_TUNNEL_TOKEN、DEPLOY_MODE=tunnel、CADDY_SCHEME=http 后：
 #   docker compose --env-file .env --env-file data/face-service.env \
 #     -f compose.prod.yaml --profile tunnel up -d
-#   Cloudflare 后台的 Public Hostname 指向 http://proxy:80（compose 内网地址）。
+#   Cloudflare 后台的 Public Hostname 指向 http://proxy:80（compose 内网地址）；
+#   cloudflared 在专用 tunnel 网络中，Caddy 只信任该网段传来的真实 IP 头。
 #
 # 注意：控制面是单实例架构（WebSocket、开锁去重、限流都在进程内），不要扩副本。
 name: enevts
@@ -112,8 +118,8 @@ services:
       PORT: "3000"
       HOST: 0.0.0.0
       ACCESS_LOG_DIR: /app/logs
-      # 只信任本机与 Docker 网段（172.16/12）来的 XFF。
       # 只信任本机与 compose 网络（下面固定为 10.89.0.0/16）来的 XFF。
+      # Caddy 已解析真实客户端 IP 并覆写 X-Forwarded-For，这里不再采信 CF-Connecting-IP。
       TRUSTED_PROXIES: 127.0.0.1,::1,10.89.0.0/16
       CLIENT_IP_HEADER: ""
       FACE_SERVICE_URL: http://face-service:3100
@@ -139,14 +145,21 @@ services:
     image: enevts-caddy:2.11.9
     restart: unless-stopped
     ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
+      # tunnel/local 模式默认只绑定 127.0.0.1；production 模式绑定 0.0.0.0。
+      - "${PROXY_HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${PROXY_HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      # tunnel 模式为 http（Cloudflare 终止公网 TLS，Caddy 只在内部监听 80）；
+      # local/production 为 https。
+      CADDY_SCHEME: ${CADDY_SCHEME:-https}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    networks:
+      - default
+      - tunnel
     depends_on:
       control:
         condition: service_started
@@ -173,6 +186,8 @@ services:
     depends_on:
       proxy:
         condition: service_started
+    networks:
+      - tunnel
     read_only: true
     tmpfs:
       - /tmp:size=8m,mode=1777
@@ -188,6 +203,12 @@ networks:
       config:
         # 固定网段，TRUSTED_PROXIES 才能精确到「只信任这个 compose 网络」。
         - subnet: 10.89.0.0/16
+  tunnel:
+    ipam:
+      config:
+        # 只放 proxy + cloudflared；Caddy 只信任这个网段代理过来的转发头，
+        # 避免其它容器伪造 CF-Connecting-IP / X-Forwarded-For。
+        - subnet: 10.90.0.0/24
 
 volumes:
   control-data:

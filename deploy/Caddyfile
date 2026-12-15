@@ -8,13 +8,16 @@
 # - 登录接口 60/min，后台 API 600/min，其余 1200/min，人脸服务 600/min（均按来源 IP）。
 {
 	servers {
-		# 信任 compose 网段内的上游（cloudflared / 其它反代）传来的 XFF，
-		# 这样经 Cloudflare Tunnel 进入的请求仍能拿到真实客户端 IP。
-		trusted_proxies static 10.89.0.0/16
+		# 只信任 Cloudflare Tunnel 所在网段（compose 的 tunnel 网络，仅 proxy + cloudflared）。
+		# 只有来自受信任代理的 CF-Connecting-IP / X-Forwarded-For 才会被采信。
+		trusted_proxies static 10.90.0.0/24
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
 	}
 }
 
-{$SITE_ADDRESS:localhost} {
+# tunnel 模式用 http://{$SITE_ADDRESS}（Cloudflare 终止公网 TLS，Caddy 只监听内部 80）；
+# local/production 用 https://，由 Caddy 自己提供证书。
+{$CADDY_SCHEME:https}://{$SITE_ADDRESS:localhost} {
 	encode zstd gzip
 
 	# 常见扫描路径直接 404，不进入应用。
@@ -26,13 +29,17 @@
 	# 静态资源不计数。
 	@static path /_nuxt/* /favicon.ico /robots.txt /docs/images/*
 	handle @static {
-		reverse_proxy control:3000
+		reverse_proxy control:3000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# 设备接口：边缘不按 IP 限流，交给应用层的单设备桶。
 	@device path /api/device/*
 	handle @device {
-		reverse_proxy control:3000
+		reverse_proxy control:3000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# 终端直连人脸服务：https://<域名>/face/v1/* → face-service:3100/v1/*
@@ -48,7 +55,9 @@
 				events 600
 			}
 		}
-		reverse_proxy face-service:3100
+		reverse_proxy face-service:3100 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# 登录/验证码/初始化：边缘 60/min，应用层还有 20/min 与锁定。
@@ -64,7 +73,9 @@
 				events 60
 			}
 		}
-		reverse_proxy control:3000
+		reverse_proxy control:3000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# 后台接口：边缘 600/min，应用层还有 300/min 的 per-IP 桶。
@@ -80,7 +91,9 @@
 				events 600
 			}
 		}
-		reverse_proxy control:3000
+		reverse_proxy control:3000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# 页面、登录页、/api/me、/api/_auth/session 等：1200/min。
@@ -95,6 +108,8 @@
 				events 1200
 			}
 		}
-		reverse_proxy control:3000
+		reverse_proxy control:3000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 }

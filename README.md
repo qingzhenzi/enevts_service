@@ -176,18 +176,18 @@ bun run dev
 ./scripts/stack-up.sh --down -v           # 停容器并删除数据卷
 
 # 生产
-./scripts/stack-up.sh --site events.example.com
+./scripts/stack-up.sh --mode production --site events.example.com
 
-# Cloudflare Tunnel：写入 .env 并自动启用 cloudflared
-./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN>
-./scripts/stack-up.sh --token-file /path/to/token.txt   # 避免 token 进 shell 历史
+# Cloudflare Tunnel：不开放公网端口，自动启用 cloudflared
+./scripts/stack-up.sh --mode tunnel --site events.example.com \
+  --token-file /path/to/token.txt
 
 ./scripts/stack-up.sh --help              # 查看全部参数
 ```
 
-`--site` / `--token` 会持久化到 `.env`，之后直接 `./scripts/stack-up.sh` 即可。脚本会补齐 `data/face-*.env`、`FACE_ENGINE_TOKEN`，起容器后轮询 `/health`、`/face/health` 和引擎 `healthz`（要求 `mock:false`）。Seeta 库/模型已打包进引擎镜像（约 197MB），目标机 `docker load` 后直接可跑，无需单独准备资产。等价的手工命令是 `SITE_ADDRESS=... docker compose -f compose.prod.yaml up -d --build`。
+`--mode` / `--site` / `--token` 会持久化到 `.env`，之后直接 `./scripts/stack-up.sh` 即可。脚本会补齐 `data/face-*.env`、`FACE_ENGINE_TOKEN`，起容器后轮询 `/health`、`/face/health` 和引擎 `healthz`（要求 `mock:false`）。Seeta 库/模型已打包进引擎镜像（约 197MB），目标机 `docker load` 后直接可跑，无需单独准备资产。等价的手工命令是 `DEPLOY_MODE=production SITE_ADDRESS=... docker compose -f compose.prod.yaml up -d --build`。
 
-- 只有 `proxy` 对外发布端口；`control`、`face-service`、`engine` 都在内部网络。
+- 只有 `proxy` 发布端口；`local` / `tunnel` 模式只绑定 `127.0.0.1`，`production` 才绑定公网；`control`、`face-service`、`engine` 都在内部网络。
 - 引擎按 seeta 运行，`/healthz` 必须 `"mock": false`；库/模型缺失会直接启动失败，不回退 mock。
 - 控制面是单实例架构（WebSocket、开锁去重、限流都在进程内），不要扩副本。
 - 探活：`GET /health`（DB + 进程）。

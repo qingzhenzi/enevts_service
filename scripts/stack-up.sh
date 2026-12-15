@@ -17,6 +17,11 @@
 # 交互式配置（提示输入站点/管理员/Setup token/Tunnel token，可立即启动）：
 #   ./scripts/stack-up.sh --config
 #
+# 部署入口模式（也可以直接在 --config 里选择）：
+#   ./scripts/stack-up.sh --mode local
+#   ./scripts/stack-up.sh --mode production --site events.example.com
+#   ./scripts/stack-up.sh --mode tunnel --site events.example.com --token-file /path/to/token.txt
+#
 # 改了代码要重新构建镜像时：
 #   ./scripts/stack-up.sh --build
 #
@@ -28,6 +33,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+INPUT_EOF=0
 
 say() { printf '• %s\n' "$*"; }
 ok()  { printf '✓ %s\n' "$*"; }
@@ -75,6 +82,40 @@ normalize_site() {
   printf '%s' "$v"
 }
 
+apply_deploy_mode() { # local | production | tunnel：写入模式对应的端口/监听地址/Caddy 协议
+  local mode="$1"
+  case "$mode" in
+    local)
+      set_env_var DEPLOY_MODE local
+      set_env_var SITE_ADDRESS localhost
+      set_env_var CADDY_SCHEME https
+      set_env_var HTTP_PORT 8080
+      set_env_var HTTPS_PORT 8443
+      set_env_var PROXY_HTTP_BIND 127.0.0.1
+      set_env_var PROXY_HTTPS_BIND 127.0.0.1
+      ;;
+    production)
+      set_env_var DEPLOY_MODE production
+      set_env_var CADDY_SCHEME https
+      set_env_var HTTP_PORT 80
+      set_env_var HTTPS_PORT 443
+      set_env_var PROXY_HTTP_BIND 0.0.0.0
+      set_env_var PROXY_HTTPS_BIND 0.0.0.0
+      ;;
+    tunnel)
+      set_env_var DEPLOY_MODE tunnel
+      set_env_var CADDY_SCHEME http
+      set_env_var HTTP_PORT 8080
+      set_env_var HTTPS_PORT 8443
+      set_env_var PROXY_HTTP_BIND 127.0.0.1
+      set_env_var PROXY_HTTPS_BIND 127.0.0.1
+      ;;
+    *)
+      die "未知部署模式：$mode（可选：local / production / tunnel）"
+      ;;
+  esac
+}
+
 select_option() { # 标题 默认序号(从 1 开始) 选项...
   local title="$1" def="$2"; shift 2
   local -a opts=("$@")
@@ -86,6 +127,7 @@ select_option() { # 标题 默认序号(从 1 开始) 选项...
     done
     printf '  请选择 [%s]: ' "$def"
     if ! IFS= read -r input; then
+      INPUT_EOF=1
       input="$def"
     fi
     input=$(trim "$input")
@@ -104,6 +146,7 @@ ask_yes_no() { # 问题 默认值(y/n)
   while true; do
     printf '%s %s: ' "$prompt" "$hint"
     if ! IFS= read -r ans; then
+      INPUT_EOF=1
       ans="$def"
     fi
     ans=$(trim "${ans:-$def}")
@@ -123,6 +166,7 @@ read_value() { # 提示 默认值：结果输出到 stdout；EOF 且无默认值
     printf '%s: ' "$prompt" >&2
   fi
   if ! IFS= read -r ans; then
+    INPUT_EOF=1
     [[ -n "$def" ]] || return 1
     printf '%s' "$def"
     return 0
@@ -157,7 +201,7 @@ prompt_env() { # key 标题 secret 说明：交互写入 .env
       printf '  当前：未配置（回车跳过 / 直接粘贴新值）\n'
     fi
     printf '  > '
-    IFS= read -rsp '' ans || ans=""
+    IFS= read -rsp '' ans || { INPUT_EOF=1; ans=""; }
     printf '\n'
   else
     if [[ -n "$cur" ]]; then
@@ -166,7 +210,7 @@ prompt_env() { # key 标题 secret 说明：交互写入 .env
       printf '  当前：未设置\n'
     fi
     printf '  > 回车保留 / - 清空 / 新值: '
-    IFS= read -r ans || ans=""
+    IFS= read -r ans || { INPUT_EOF=1; ans=""; }
   fi
   ans=$(trim "$ans")
   [[ -z "$ans" ]] && return 0
@@ -181,10 +225,34 @@ prompt_env() { # key 标题 secret 说明：交互写入 .env
   set_env_var "$key" "$ans"
 }
 
+read_token_from_file() {
+  local ans token
+  while true; do
+    ans=$(read_value "token 文件路径" "") || return 1
+    if [[ -z "$ans" ]]; then
+      say "文件路径不能为空"
+      continue
+    fi
+    if [[ ! -f "$ans" ]]; then
+      say "文件不存在：$ans"
+      continue
+    fi
+    token=$(tr -d '[:space:]' <"$ans")
+    if [[ -z "$token" ]]; then
+      say "文件为空：$ans"
+      continue
+    fi
+    set_env_var CLOUDFLARE_TUNNEL_TOKEN "$token"
+    printf '  → 已从文件写入 token\n'
+    return 0
+  done
+}
+
 configure_interactively() {
   local current_site def_site ans
   local cur_setup cur_cf cur_ms_id
-  local mode_default setup_default cf_default ms_default token site redirect_uri
+  local mode_default setup_default cf_default ms_default site redirect_uri
+  local deploy_mode current_mode
 
   if [[ ! -f .env ]]; then
     [[ -f .env.example ]] || die ".env 与 .env.example 都不存在"
@@ -198,17 +266,37 @@ configure_interactively() {
 
   # ---------- 部署入口 ----------
   current_site=$(get_env_var SITE_ADDRESS)
-  mode_default=1
-  if [[ -n "$current_site" && "$current_site" != "localhost" ]]; then
-    mode_default=2
+  current_mode=$(get_env_var DEPLOY_MODE)
+  if [[ -z "$current_mode" ]]; then
+    if [[ -n "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" \
+      && -n "$current_site" && "$current_site" != "localhost" ]]; then
+      current_mode=tunnel
+    elif [[ -n "$current_site" && "$current_site" != "localhost" ]]; then
+      current_mode=production
+    else
+      current_mode=local
+    fi
   fi
-  select_option $'部署入口\n  本机验证：只监听 localhost:8080/8443，自签证书，不占用 80/443。\n  生产：用真实域名监听 80/443，Caddy 自动申请证书。' "$mode_default" \
+  case "$current_mode" in
+    local) mode_default=1 ;;
+    production) mode_default=2 ;;
+    tunnel) mode_default=3 ;;
+    *) mode_default=1 ;;
+  esac
+  select_option $'部署入口（决定公网如何访问以及监听哪些地址）\n  本机验证：只绑定 127.0.0.1:8080/8443，自签证书，不占用 80/443。\n  生产直连：绑定 0.0.0.0:80/443，Caddy 直接对公网提供 HTTPS 并申请证书。\n  Cloudflare Tunnel：不开放公网端口，Caddy 只在内部提供 HTTP；\n    cloudflared 主动连 Cloudflare，由 Tunnel 把公网域名转发到 proxy:80。' "$mode_default" \
     "本机验证（localhost，8080/8443，自签）" \
-    "生产（真实域名，80/443，自动证书）"
+    "生产直连（真实域名，80/443，自动证书）" \
+    "Cloudflare Tunnel（无需公网端口，内部 HTTP）"
   if (( SELECTED_INDEX == 0 )); then
-    set_env_var SITE_ADDRESS localhost
+    deploy_mode=local
+    apply_deploy_mode local
     printf '  → 站点地址：localhost\n'
   else
+    if (( SELECTED_INDEX == 1 )); then
+      deploy_mode=production
+    else
+      deploy_mode=tunnel
+    fi
     def_site=""
     if [[ -n "$current_site" && "$current_site" != "localhost" ]]; then
       def_site="$current_site"
@@ -218,7 +306,7 @@ configure_interactively() {
         || die "未提供站点域名，已取消"
       ans=$(normalize_site "$ans")
       if [[ -z "$ans" || "$ans" == "localhost" ]]; then
-        say "生产模式需要真实域名（不能是 localhost）"
+        say "该模式需要真实域名（不能是 localhost）"
         def_site=""
         continue
       fi
@@ -227,10 +315,16 @@ configure_interactively() {
         def_site=""
         continue
       fi
+      apply_deploy_mode "$deploy_mode"
       set_env_var SITE_ADDRESS "$ans"
       printf '  → 站点地址：%s\n' "$ans"
       break
     done
+    if [[ "$deploy_mode" == "tunnel" ]]; then
+      printf '  → 入口模式：Cloudflare Tunnel（Caddy 内部 HTTP，宿主机端口仅绑定 127.0.0.1）\n'
+    else
+      printf '  → 入口模式：生产直连（Caddy 监听 80/443）\n'
+    fi
   fi
 
   # ---------- 账号与初始化 ----------
@@ -303,49 +397,59 @@ configure_interactively() {
   esac
 
   # ---------- Cloudflare Tunnel ----------
-  printf '\n-- Cloudflare Tunnel（可选） --\n'
+  if [[ "$deploy_mode" == "tunnel" ]]; then
+    printf '\n-- Cloudflare Tunnel（tunnel 模式必需） --\n'
+    printf '  必须配置：Caddy 只监听内部 HTTP，公网访问完全依赖 cloudflared。\n'
+  else
+    printf '\n-- Cloudflare Tunnel（可选） --\n'
+  fi
   printf '  是什么：cloudflared 主动连到 Cloudflare，公网请求经 Tunnel 转发给 Caddy，不必直接暴露 80/443。\n'
   printf '  准备：在 Cloudflare Zero Trust → Networks → Tunnels 创建隧道并复制 token；\n'
   printf '        该隧道的 Public Hostname → Service 填 http://proxy:80。\n'
-  cur_cf=$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)
-  if [[ -n "$cur_cf" ]]; then cf_default=4; else cf_default=1; fi
-  select_option "Cloudflare Tunnel 选择（当前：$([[ -n "$cur_cf" ]] && printf '已配置' || printf '未配置')）" "$cf_default" \
-    "不启用（清除 token）" \
-    "粘贴 token 启用" \
-    "从文件读取 token 启用" \
-    "保持当前"
-  case $SELECTED_INDEX in
-    0)
-      set_env_var CLOUDFLARE_TUNNEL_TOKEN ""
-      printf '  → 已清除 token，Cloudflare Tunnel 不启用\n'
-      ;;
-    1)
-      prompt_env CLOUDFLARE_TUNNEL_TOKEN "Cloudflare Tunnel token" 1 \
-        "直接粘贴 token；输入不回显。"
-      ;;
-    2)
-      while true; do
-        ans=$(read_value "token 文件路径" "") || die "未提供 token 文件，已取消"
-        if [[ -z "$ans" ]]; then
-          say "文件路径不能为空"
-          continue
-        fi
-        if [[ ! -f "$ans" ]]; then
-          say "文件不存在：$ans"
-          continue
-        fi
-        token=$(tr -d '[:space:]' <"$ans")
-        if [[ -z "$token" ]]; then
-          say "文件为空：$ans"
-          continue
-        fi
-        set_env_var CLOUDFLARE_TUNNEL_TOKEN "$token"
-        printf '  → 已从文件写入 token\n'
-        break
-      done
-      ;;
-    3) ;;
-  esac
+  if [[ "$deploy_mode" == "tunnel" ]]; then
+    printf '  当前模式：宿主机端口只绑定 127.0.0.1，无需开放公网 80/443。\n'
+  fi
+  while true; do
+    cur_cf=$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)
+    if [[ "$deploy_mode" == "tunnel" ]]; then
+      if [[ -n "$cur_cf" ]]; then cf_default=3; else cf_default=1; fi
+      select_option "Cloudflare Tunnel token（当前：$([[ -n "$cur_cf" ]] && printf '已配置' || printf '未配置')）" "$cf_default" \
+        "粘贴 token" \
+        "从文件读取 token" \
+        "保持当前"
+      case $SELECTED_INDEX in
+        0)
+          prompt_env CLOUDFLARE_TUNNEL_TOKEN "Cloudflare Tunnel token" 1 \
+            "直接粘贴 token；输入不回显。"
+          ;;
+        1) read_token_from_file || die "未提供 token 文件，已取消" ;;
+        2) ;;
+      esac
+      [[ -n "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]] && break
+      (( INPUT_EOF )) && die "输入结束，tunnel 模式必须配置 CLOUDFLARE_TUNNEL_TOKEN"
+      say "tunnel 模式必须配置 CLOUDFLARE_TUNNEL_TOKEN，请重新选择"
+    else
+      if [[ -n "$cur_cf" ]]; then cf_default=4; else cf_default=1; fi
+      select_option "Cloudflare Tunnel 选择（当前：$([[ -n "$cur_cf" ]] && printf '已配置' || printf '未配置')）" "$cf_default" \
+        "不启用（清除 token）" \
+        "粘贴 token 启用" \
+        "从文件读取 token 启用" \
+        "保持当前"
+      case $SELECTED_INDEX in
+        0)
+          set_env_var CLOUDFLARE_TUNNEL_TOKEN ""
+          printf '  → 已清除 token，Cloudflare Tunnel 不启用\n'
+          ;;
+        1)
+          prompt_env CLOUDFLARE_TUNNEL_TOKEN "Cloudflare Tunnel token" 1 \
+            "直接粘贴 token；输入不回显。"
+          ;;
+        2) read_token_from_file || die "未提供 token 文件，已取消" ;;
+        3) ;;
+      esac
+      break
+    fi
+  done
   if [[ -n "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
     printf '  → Tunnel 已配置：启动时会自动带 --profile tunnel 运行 cloudflared\n'
   fi
@@ -358,11 +462,17 @@ configure_interactively() {
   printf '\n== 配置摘要（已写入 .env） ==\n'
   site=$(get_env_var SITE_ADDRESS)
   site=${site:-localhost}
-  if [[ "$site" == "localhost" ]]; then
-    printf '  部署入口：本机验证 → https://localhost:8443\n'
-  else
-    printf '  部署入口：生产 → https://%s\n' "$site"
-  fi
+  case "$deploy_mode" in
+    local)
+      printf '  部署入口：本机验证 → https://localhost:%s（只绑定 127.0.0.1）\n' "$(get_env_var HTTPS_PORT)"
+      ;;
+    production)
+      printf '  部署入口：生产直连 → https://%s（80/443 对公网监听）\n' "$site"
+      ;;
+    tunnel)
+      printf '  部署入口：Cloudflare Tunnel → https://%s（Caddy 内部 HTTP，宿主机端口仅 127.0.0.1）\n' "$site"
+      ;;
+  esac
   printf '  管理员邮箱：%s\n' "$(display_env ADMIN_EMAILS)"
   printf '  超级管理员：%s\n' "$(display_env SUPER_ADMIN_EMAILS)"
   printf '  初始化令牌 SETUP_TOKEN：%s\n' "$(secret_state SETUP_TOKEN)"
@@ -370,8 +480,12 @@ configure_interactively() {
   printf '  Cloudflare Tunnel：%s\n' "$(secret_state CLOUDFLARE_TUNNEL_TOKEN)"
   printf '  NUXT_APP_SECRET：%s\n' "$(secret_state NUXT_APP_SECRET)"
   printf '  人脸密钥 / 引擎 token：启动时自动补齐（data/face-*.env、.env）\n'
-  if [[ "$site" != "localhost" && -z "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
-    printf '  提示：未启用 Tunnel，服务器 80/443 需要能从公网访问（Caddy 申请证书和访问都依赖它）。\n'
+  if [[ "$deploy_mode" == "tunnel" ]]; then
+    printf '  提示：在 Cloudflare 隧道里添加 Public Hostname → Service 填 http://proxy:80。\n'
+  elif [[ "$site" != "localhost" && -z "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
+    printf '  提示：生产直连模式需要服务器 80/443 能从公网访问（Caddy 申请证书和访问都依赖它）。\n'
+  elif [[ -n "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" && "$deploy_mode" != "tunnel" ]]; then
+    printf '  提示：非 tunnel 模式额外启用 Tunnel 时，Public Hostname 的 Service 填 https://proxy:443（并处理证书校验）。\n'
   fi
   printf '\n后台「设置」页还可调整注册域名、自动注册、限流、人脸阈值等；其他部署参数见 .env.example。\n'
 
@@ -386,6 +500,7 @@ BUILD=0
 DOWN=0
 VOLUMES=0
 INTERACTIVE=0
+MODE_ARG=""
 SITE_ARG=""
 TOKEN_ARG=""
 TOKEN_FILE=""
@@ -395,6 +510,8 @@ while (($#)); do
     --down)  DOWN=1; shift ;;
     -v|--volumes) VOLUMES=1; shift ;;
     --config|--configure|-i|--interactive) INTERACTIVE=1; shift ;;
+    --mode) [[ $# -ge 2 ]] || die "--mode 需要 local / production / tunnel"; MODE_ARG="$2"; shift 2 ;;
+    --mode=*) MODE_ARG="${1#*=}"; shift ;;
     --site) [[ $# -ge 2 ]] || die "--site 需要域名"; SITE_ARG="$2"; shift 2 ;;
     --site=*) SITE_ARG="${1#*=}"; shift ;;
     --token) [[ $# -ge 2 ]] || die "--token 需要 token 值"; TOKEN_ARG="$2"; shift 2 ;;
@@ -411,8 +528,8 @@ if (( VOLUMES && ! DOWN )); then
 fi
 if (( INTERACTIVE )); then
   (( DOWN )) && die "--config 不能与 --down 一起使用"
-  if [[ -n "$SITE_ARG" || -n "$TOKEN_ARG" || -n "$TOKEN_FILE" ]]; then
-    die "--config 不能与 --site / --token / --token-file 一起使用"
+  if [[ -n "$MODE_ARG" || -n "$SITE_ARG" || -n "$TOKEN_ARG" || -n "$TOKEN_FILE" ]]; then
+    die "--config 不能与 --mode / --site / --token / --token-file 一起使用"
   fi
 fi
 if [[ -n "$TOKEN_ARG" && -n "$TOKEN_FILE" ]]; then
@@ -427,8 +544,20 @@ elif (( ! DOWN )) && [[ ! -f .env ]] && [[ -t 0 ]] && [[ -z "$SITE_ARG$TOKEN_ARG
   configure_interactively
 fi
 
-if [[ -n "$TOKEN_ARG" || -n "$TOKEN_FILE" || -n "$SITE_ARG" ]]; then
+if [[ -n "$MODE_ARG" || -n "$TOKEN_ARG" || -n "$TOKEN_FILE" || -n "$SITE_ARG" ]]; then
   [[ -f .env ]] || die ".env 不存在：运行 ./scripts/stack-up.sh --config 交互创建"
+fi
+if [[ -n "$MODE_ARG" ]]; then
+  case "$MODE_ARG" in
+    local|production|tunnel) ;;
+    *) die "--mode 只能是 local / production / tunnel" ;;
+  esac
+  if [[ "$MODE_ARG" == "local" && -n "$SITE_ARG" ]]; then
+    die "--mode local 固定使用 localhost，不能同时指定 --site"
+  fi
+  apply_deploy_mode "$MODE_ARG"
+  export DEPLOY_MODE="$MODE_ARG"
+  say "已把部署模式设为 $MODE_ARG（并写入对应端口/监听地址）"
 fi
 if [[ -n "$TOKEN_FILE" ]]; then
   [[ -f "$TOKEN_FILE" ]] || die "--token-file 不存在：$TOKEN_FILE"
@@ -442,6 +571,14 @@ if [[ -n "$TOKEN_ARG" ]]; then
 fi
 if [[ -n "$SITE_ARG" ]]; then
   [[ -n "${SITE_ARG// /}" ]] || die "--site 不能为空"
+  if [[ -z "$MODE_ARG" ]]; then
+    current_mode=$(get_env_var DEPLOY_MODE)
+    if [[ ( -z "$current_mode" || "$current_mode" == "local" ) && "$SITE_ARG" != "localhost" ]]; then
+      apply_deploy_mode production
+      export DEPLOY_MODE=production
+      say "--site 填写了真实域名，已切换为 production 模式"
+    fi
+  fi
   set_env_var SITE_ADDRESS "$SITE_ARG"
   export SITE_ADDRESS="$SITE_ARG"
   say "已把 SITE_ADDRESS=$SITE_ARG 写入 .env"
@@ -498,28 +635,94 @@ fi
 # 若本地缺 enevts-face-engine:0.2.1 镜像且 face-engine/seeta-assets/ 不存在，
 # 构建会在 Dockerfile COPY 处直接失败——按 face-engine/README.md 第 8 节准备资产后重试。
 
-# ---------- 4. 对外地址 ----------
+# ---------- 4. 部署入口 ----------
 if [[ -z "${SITE_ADDRESS:-}" ]]; then
   SITE_ADDRESS=$(get_env_var SITE_ADDRESS)
 fi
-export SITE_ADDRESS="${SITE_ADDRESS:-}"
-if [[ "${SITE_ADDRESS:-localhost}" == "localhost" ]]; then
-  export SITE_ADDRESS=localhost
-  export HTTP_PORT="${HTTP_PORT:-8080}"
-  export HTTPS_PORT="${HTTPS_PORT:-8443}"
-  export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://localhost:${HTTPS_PORT}/face}"
-  base="https://localhost:${HTTPS_PORT}"
-  mode="本机验证（自签证书，不影响其它 80/443 服务）"
+deploy_mode="${DEPLOY_MODE:-$(get_env_var DEPLOY_MODE)}"
+tunnel_configured=0
+if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || [[ -n "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
+  tunnel_configured=1
+fi
+if [[ -z "$deploy_mode" ]]; then
+  if (( tunnel_configured )) && [[ -n "$SITE_ADDRESS" && "$SITE_ADDRESS" != "localhost" ]]; then
+    deploy_mode=tunnel
+  elif [[ -n "$SITE_ADDRESS" && "$SITE_ADDRESS" != "localhost" ]]; then
+    deploy_mode=production
+  else
+    deploy_mode=local
+  fi
+fi
+case "$deploy_mode" in
+  local)
+    if [[ -n "$SITE_ADDRESS" && "$SITE_ADDRESS" != "localhost" ]]; then
+      say "本机验证模式固定使用 localhost（忽略 SITE_ADDRESS=$SITE_ADDRESS）"
+    fi
+    SITE_ADDRESS=localhost
+    ;;
+  production|tunnel)
+    [[ -n "$SITE_ADDRESS" ]] || die "$deploy_mode 模式需要 SITE_ADDRESS（运行 ./scripts/stack-up.sh --config 配置）"
+    [[ "$SITE_ADDRESS" != "localhost" ]] || die "$deploy_mode 模式不能使用 localhost（本机验证请用 --mode local）"
+    ;;
+  *)
+    die "DEPLOY_MODE 无效：$deploy_mode（可选：local / production / tunnel）"
+    ;;
+esac
+if [[ "$deploy_mode" == "tunnel" ]]; then
+  (( tunnel_configured )) || die "tunnel 模式需要 CLOUDFLARE_TUNNEL_TOKEN（运行 ./scripts/stack-up.sh --config 配置）"
+fi
+export DEPLOY_MODE="$deploy_mode"
+export SITE_ADDRESS
+
+case "$deploy_mode" in
+  local)      def_http=8080; def_https=8443; def_bind=127.0.0.1 ;;
+  production) def_http=80;   def_https=443;  def_bind=0.0.0.0 ;;
+  tunnel)     def_http=8080; def_https=8443; def_bind=127.0.0.1 ;;
+esac
+http_port="${HTTP_PORT:-$(get_env_var HTTP_PORT)}"
+https_port="${HTTPS_PORT:-$(get_env_var HTTPS_PORT)}"
+http_bind="${PROXY_HTTP_BIND:-$(get_env_var PROXY_HTTP_BIND)}"
+https_bind="${PROXY_HTTPS_BIND:-$(get_env_var PROXY_HTTPS_BIND)}"
+export HTTP_PORT="${http_port:-$def_http}"
+export HTTPS_PORT="${https_port:-$def_https}"
+if [[ "$deploy_mode" == "tunnel" ]]; then
+  # 公网入口只走 Cloudflare Tunnel：无论 .env 里残留什么，都只监听本机回环。
+  export CADDY_SCHEME=http
+  export PROXY_HTTP_BIND="${PROXY_HTTP_BIND:-127.0.0.1}"
+  export PROXY_HTTPS_BIND="${PROXY_HTTPS_BIND:-127.0.0.1}"
+  if [[ "$PROXY_HTTP_BIND" != "127.0.0.1" && "$PROXY_HTTP_BIND" != "::1" ]]; then
+    say "警告：tunnel 模式 proxy 绑定在 $PROXY_HTTP_BIND，请确认防火墙没有把该端口暴露到公网"
+  fi
 else
-  export SITE_ADDRESS
-  export HTTP_PORT="${HTTP_PORT:-80}"
-  export HTTPS_PORT="${HTTPS_PORT:-443}"
-  export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://${SITE_ADDRESS}/face}"
-  base="https://${SITE_ADDRESS}"
-  mode="生产（$SITE_ADDRESS，Caddy 自动申请证书）"
+  export CADDY_SCHEME=https
+  export PROXY_HTTP_BIND="${http_bind:-$def_bind}"
+  export PROXY_HTTPS_BIND="${https_bind:-$def_bind}"
 fi
 
-say "模式：$mode"
+case "$deploy_mode" in
+  local)
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://localhost:${HTTPS_PORT}/face}"
+    base="https://localhost:${HTTPS_PORT}"
+    entry="$base"
+    mode_desc="本机验证（自签证书，仅监听 ${PROXY_HTTP_BIND}，不占用 80/443）"
+    ;;
+  production)
+    https_suffix=""
+    [[ "$HTTPS_PORT" == "443" ]] || https_suffix=":${HTTPS_PORT}"
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://${SITE_ADDRESS}${https_suffix}/face}"
+    base="https://${SITE_ADDRESS}${https_suffix}"
+    entry="$base"
+    mode_desc="生产直连（${SITE_ADDRESS}，Caddy 自动申请证书，监听 ${PROXY_HTTP_BIND}:${HTTP_PORT}/${HTTPS_PORT}）"
+    ;;
+  tunnel)
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://${SITE_ADDRESS}/face}"
+    base="http://127.0.0.1:${HTTP_PORT}"
+    entry="https://${SITE_ADDRESS}"
+    mode_desc="Cloudflare Tunnel（${SITE_ADDRESS} → cloudflared → proxy，Caddy 内部 HTTP，宿主机端口仅 ${PROXY_HTTP_BIND}）"
+    ;;
+esac
+
+say "模式：$mode_desc"
 # ---------- 5. 镜像：默认复用本地镜像，只有缺失或显式 --build 才构建 ----------
 images=(enevts-control:latest enevts-face-service:latest enevts-face-engine:0.2.1 enevts-caddy:2.11.9)
 missing=0
@@ -549,7 +752,7 @@ fi
 # ---------- 6. 等待健康 ----------
 wait_http() { # url timeout_sec
   local url=$1 deadline=$((SECONDS + $2))
-  until curl -skf -m 3 "$url" >/dev/null 2>&1; do
+  until curl -skf -m 3 -H "Host: ${SITE_ADDRESS}" "$url" >/dev/null 2>&1; do
     (( SECONDS < deadline )) || return 1
     sleep 2
   done
@@ -570,15 +773,18 @@ ok "真实引擎 seeta 就绪（mock:false, dim=1024）"
 # ---------- 7. 收尾 ----------
 "${COMPOSE[@]}" ps
 
-setup_state=$(curl -sk -m 5 "$base/api/auth/setup/status" || true)
+setup_state=$(curl -sk -m 5 -H "Host: ${SITE_ADDRESS}" "$base/api/auth/setup/status" || true)
 echo
 echo "完成："
-echo "  入口          $base"
-echo "  人脸健康      $base/face/health"
+echo "  入口          $entry"
+if [[ "$base" != "$entry" ]]; then
+  echo "  本机探活      $base"
+fi
+echo "  人脸健康      $entry/face/health"
 if [[ "$setup_state" == *'"available":true'* ]]; then
-  echo "  初始化管理员  $base/setup   ← 现在还没有用户，去这里建第一个管理员"
+  echo "  初始化管理员  $entry/setup   ← 现在还没有用户，去这里建第一个管理员"
 else
-  echo "  登录          $base/login   （已有管理员）"
+  echo "  登录          $entry/login   （已有管理员）"
 fi
 echo
 echo "常用命令："
