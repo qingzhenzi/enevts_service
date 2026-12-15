@@ -146,7 +146,7 @@ function goPage(next: number) {
         :data="data?.items ?? []"
         row-key="id"
         stripe
-        empty-text="没有匹配的审计记录"
+        empty-text="暂无审计记录（升级前的历史操作不回溯，新的管理操作会出现在这里）"
       >
         <el-table-column type="expand">
           <template #default="{ row }">
