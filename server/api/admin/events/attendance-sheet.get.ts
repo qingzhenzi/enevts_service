@@ -1,11 +1,12 @@
 import { and, asc, eq } from 'drizzle-orm'
 import {
   ATTENDANCE_EVENT_LIMIT,
-  ATTENDANCE_SLOTS,
+  attendanceSlotTime,
   buildAttendanceSheetRow,
   queryAttendanceEvents,
   type AttendanceEventRow,
 } from '../../../utils/attendance'
+import { getAppSettings } from '../../../utils/settings'
 import { shanghaiDayKey, shanghaiDayStart, toIso } from '../../../utils/datetime'
 
 const MAX_PERSONS = 1000
@@ -50,6 +51,8 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const dateKey = parseDateKey(query.date)
   const workStart = parseWorkStart(query.workStart)
+  const settings = await getAppSettings()
+  const slots = settings.attendanceSlots
   const deviceId = optionalId(query.deviceId, 'deviceId')
   const personId = optionalId(query.personId, 'personId')
   const department = String(query.department ?? '').trim()
@@ -113,11 +116,12 @@ export default defineEventHandler(async (event) => {
       dateKey,
       now,
       workStart.minute,
+      slots,
     )
   })
 
   const perSlot: Record<string, { present: number, absent: number, future: number, pending: number }> = {}
-  for (const slot of ATTENDANCE_SLOTS) {
+  for (const slot of slots) {
     perSlot[slot.key] = {
       present: rows.filter(row => row.slots[slot.key].state === 'present').length,
       absent: rows.filter(row => row.slots[slot.key].state === 'absent').length,
@@ -133,13 +137,13 @@ export default defineEventHandler(async (event) => {
     weekday: new Date(`${dateKey}T00:00:00Z`).getUTCDay(),
     generatedAt: toIso(now),
     workStart: workStart.text,
-    slots: ATTENDANCE_SLOTS.map(slot => ({
+    slots: slots.map(slot => ({
       key: slot.key,
       label: slot.label,
       startMinute: slot.startMinute,
       endMinute: slot.endMinute,
-      startTime: `${String(Math.floor(slot.startMinute / 60)).padStart(2, '0')}:00`,
-      endTime: slot.endMinute >= 24 * 60 ? '24:00' : `${String(Math.floor(slot.endMinute / 60)).padStart(2, '0')}:00`,
+      startTime: attendanceSlotTime(slot.startMinute),
+      endTime: attendanceSlotTime(slot.endMinute),
       started: dayStartMs + slot.startMinute * 60_000 <= now.getTime(),
     })),
     summary: {

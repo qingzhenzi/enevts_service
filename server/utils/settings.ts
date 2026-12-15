@@ -1,4 +1,9 @@
 import { eq } from 'drizzle-orm'
+import {
+  ATTENDANCE_SLOTS,
+  normalizeAttendanceSlots,
+  type AttendanceSlotDefinition,
+} from '../../shared/attendance'
 
 export interface AppSettings {
   /** 允许登录的邮箱域名；空数组表示不限制 */
@@ -15,6 +20,8 @@ export interface AppSettings {
   faceIdentifyEnabled: boolean
   /** 1:N 允许检索的分组白名单；空数组表示所有分组 */
   faceIdentifyGroups: string[]
+  /** 考勤表时段（上午/中午/下午可自定义） */
+  attendanceSlots: AttendanceSlotDefinition[]
 }
 
 const KEYS: Record<keyof AppSettings, string> = {
@@ -25,6 +32,7 @@ const KEYS: Record<keyof AppSettings, string> = {
   eventMaxAgeDays: 'device.eventMaxAgeDays',
   faceIdentifyEnabled: 'face.identifyEnabled',
   faceIdentifyGroups: 'face.identifyGroups',
+  attendanceSlots: 'attendance.slots',
 }
 
 const CACHE_TTL_MS = 10_000
@@ -63,6 +71,7 @@ export function defaultAppSettings(): AppSettings {
     faceIdentifyGroups: normalizeFaceIdentifyGroups(
       (process.env.FACE_IDENTIFY_GROUPS ?? '').split(',').map(item => item.trim()),
     ),
+    attendanceSlots: ATTENDANCE_SLOTS.map(slot => ({ ...slot })),
   }
 }
 
@@ -101,6 +110,11 @@ function applyValue(settings: AppSettings, key: string, value: unknown) {
   }
   if (key === KEYS.faceIdentifyGroups) {
     if (Array.isArray(value)) settings.faceIdentifyGroups = normalizeFaceIdentifyGroups(value)
+    return
+  }
+  if (key === KEYS.attendanceSlots) {
+    const normalized = normalizeAttendanceSlots(value)
+    if (normalized) settings.attendanceSlots = normalized
   }
 }
 

@@ -420,15 +420,113 @@ export function buildAttendanceMatrix(
   }
 }
 
-/* ---------- 按日期 + 上午/中午/下午的考勤表 ---------- */
+/* ---------- 按日期 + 自定义时段的考勤表 ---------- */
 
-export const ATTENDANCE_SLOTS = [
+export interface AttendanceSlotDefinition {
+  key: string
+  label: string
+  startMinute: number
+  endMinute: number
+}
+
+export const ATTENDANCE_SLOTS: AttendanceSlotDefinition[] = [
   { key: 'morning', label: '上午', startMinute: 0, endMinute: 12 * 60 },
   { key: 'noon', label: '中午', startMinute: 12 * 60, endMinute: 14 * 60 },
   { key: 'afternoon', label: '下午', startMinute: 14 * 60, endMinute: 24 * 60 },
-] as const
+]
 
-export type AttendanceSlotKey = typeof ATTENDANCE_SLOTS[number]['key']
+export const ATTENDANCE_SLOT_LIMIT = 8
+export const ATTENDANCE_SLOT_LABEL_MAX = 24
+
+const ATTENDANCE_SLOT_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/
+
+export type AttendanceSlotValidation =
+  | { ok: true, slots: AttendanceSlotDefinition[] }
+  | { ok: false, error: string }
+
+export function attendanceSlotTime(minute: number) {
+  const safe = Math.min(1440, Math.max(0, Math.round(minute)))
+  const hours = Math.floor(safe / 60)
+  const minutes = safe % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+/** 校验并规范化考勤时段：至少 1 个、最多 8 个、不重叠、支持到 24:00 */
+export function validateAttendanceSlots(input: unknown): AttendanceSlotValidation {
+  if (!Array.isArray(input)) {
+    return { ok: false, error: 'attendanceSlots 必须是数组' }
+  }
+  if (input.length === 0) {
+    return { ok: false, error: '至少保留一个考勤时段' }
+  }
+  if (input.length > ATTENDANCE_SLOT_LIMIT) {
+    return { ok: false, error: `考勤时段最多 ${ATTENDANCE_SLOT_LIMIT} 个` }
+  }
+
+  const usedKeys = new Set<string>()
+  const slots: AttendanceSlotDefinition[] = []
+
+  for (let index = 0; index < input.length; index++) {
+    const item = input[index]
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, error: `第 ${index + 1} 个时段格式无效` }
+    }
+    const raw = item as Record<string, unknown>
+    const label = typeof raw.label === 'string' ? raw.label.trim() : ''
+    if (!label || label.length > ATTENDANCE_SLOT_LABEL_MAX) {
+      return { ok: false, error: `第 ${index + 1} 个时段名称需为 1-${ATTENDANCE_SLOT_LABEL_MAX} 个字符` }
+    }
+
+    const startMinute = raw.startMinute === null || raw.startMinute === ''
+      ? null
+      : Number(raw.startMinute)
+    const endMinute = raw.endMinute === null || raw.endMinute === ''
+      ? null
+      : Number(raw.endMinute)
+    if (startMinute === null || !Number.isInteger(startMinute) || startMinute < 0 || startMinute >= 24 * 60) {
+      return { ok: false, error: `第 ${index + 1} 个时段开始时间无效` }
+    }
+    if (endMinute === null || !Number.isInteger(endMinute) || endMinute <= startMinute || endMinute > 24 * 60) {
+      return { ok: false, error: `第 ${index + 1} 个时段结束时间必须晚于开始时间，且不超过 24:00` }
+    }
+
+    let key = typeof raw.key === 'string' ? raw.key.trim() : ''
+    if (key && !ATTENDANCE_SLOT_KEY_RE.test(key)) {
+      return { ok: false, error: `第 ${index + 1} 个时段标识无效` }
+    }
+    if (!key || usedKeys.has(key)) {
+      let suffix = index + 1
+      do {
+        key = `slot-${suffix}`
+        suffix += 1
+      } while (usedKeys.has(key))
+    }
+    usedKeys.add(key)
+    slots.push({ key, label, startMinute, endMinute })
+  }
+
+  slots.sort((a, b) => a.startMinute - b.startMinute)
+  for (let index = 1; index < slots.length; index++) {
+    const previous = slots[index - 1]!
+    const current = slots[index]!
+    if (current.startMinute < previous.endMinute) {
+      return { ok: false, error: `时段「${previous.label}」与「${current.label}」时间重叠` }
+    }
+  }
+
+  return { ok: true, slots }
+}
+
+export function normalizeAttendanceSlots(input: unknown): AttendanceSlotDefinition[] | null {
+  const result = validateAttendanceSlots(input)
+  return result.ok ? result.slots : null
+}
+
+export function attendanceSlotsOrDefault(input: unknown): AttendanceSlotDefinition[] {
+  return normalizeAttendanceSlots(input) ?? ATTENDANCE_SLOTS.map(slot => ({ ...slot }))
+}
+
+export type AttendanceSlotKey = string
 
 export type AttendanceSheetState = AttendanceState | 'absent' | 'pending'
 
@@ -448,11 +546,11 @@ export interface AttendanceSheetRow {
   lastAtTime: string | null
   firstInTime: string | null
   lastOutTime: string | null
-  slots: Record<AttendanceSlotKey, AttendanceSlotCell>
+  slots: Record<string, AttendanceSlotCell>
 }
 
 /**
- * 把一个人当天的打卡压成「在场区间」，再判断上午/中午/下午是否到场。
+ * 把一个人当天的打卡压成「在场区间」，再判断各时段是否到场。
  *
  * 只看打卡点会漏掉「09:00 进、18:00 出」这种跨时段在场，所以这里按
  * 进入/离开配对出区间；没有签退的历史日期按到当天结束处理（状态会标未签退），
@@ -464,17 +562,15 @@ export function buildAttendanceSheetRow(
   dateKey: string,
   now: Date = new Date(),
   workStartMinute = 9 * 60,
+  slotsDefinition: AttendanceSlotDefinition[] = ATTENDANCE_SLOTS,
 ): AttendanceSheetRow {
   const dayStart = new Date(`${dateKey}T00:00:00+08:00`).getTime()
   const dayEnd = dayStart + 86_400_000
   const nowMs = now.getTime()
   const isToday = shanghaiDayKey(now) === dateKey
   const safeWorkStart = Math.min(1439, Math.max(0, Math.round(workStartMinute)))
-  const expectedStart: Record<AttendanceSlotKey, number> = {
-    morning: safeWorkStart,
-    noon: 12 * 60,
-    afternoon: 14 * 60,
-  }
+  const effectiveSlots = slotsDefinition.length ? slotsDefinition : ATTENDANCE_SLOTS
+  const firstExpectedStart = Math.max(safeWorkStart, effectiveSlots[0]!.startMinute)
 
   const punches = events
     .map(row => ({
@@ -522,11 +618,15 @@ export function buildAttendanceSheetRow(
     intervals.push([openIn, Math.max(openIn, end)])
   }
 
-  const slots = {} as Record<AttendanceSlotKey, AttendanceSlotCell>
-  for (const slot of ATTENDANCE_SLOTS) {
+  const slots = {} as Record<string, AttendanceSlotCell>
+  for (let index = 0; index < effectiveSlots.length; index++) {
+    const slot = effectiveSlots[index]!
     const slotStart = dayStart + slot.startMinute * 60_000
     const slotEnd = dayStart + slot.endMinute * 60_000
-    const expectedAt = dayStart + expectedStart[slot.key] * 60_000
+    const expectedMinute = index === 0
+      ? Math.max(safeWorkStart, slot.startMinute)
+      : slot.startMinute
+    const expectedAt = dayStart + expectedMinute * 60_000
     const future = slotStart > nowMs
     const pending = isToday && !future && nowMs < expectedAt
     const inSlot = punches.filter(punch => {
@@ -551,7 +651,7 @@ export function buildAttendanceSheetRow(
     if (lastDirection === 'in') state = isToday ? 'inside' : 'missing-out'
     else if (lastDirection === 'out') state = 'left'
     else state = 'unknown'
-  } else if (isToday && nowMs < dayStart + safeWorkStart * 60_000) {
+  } else if (isToday && nowMs < dayStart + firstExpectedStart * 60_000) {
     state = 'pending'
   }
 

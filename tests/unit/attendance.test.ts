@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  attendanceSlotTime,
   buildAttendanceMatrix,
   buildAttendanceSheetRow,
   buildAttendanceTrend,
   groupAttendanceSessions,
   shanghaiTime,
+  validateAttendanceSlots,
   type AttendanceEventRow,
 } from '../../shared/attendance'
 
@@ -214,5 +216,48 @@ describe('attendance sheet by slot', () => {
     expect(row.slots.noon.state).toBe('absent')
     expect(row.slots.afternoon.state).toBe('present')
     expect(row.slots.afternoon.time).toBe('18:00')
+  })
+})
+
+describe('custom attendance slot configuration', () => {
+  const person = { id: 1, uid: 'U1', name: '张三', department: '研发部' }
+
+  it('validates and normalizes custom slots', () => {
+    const result = validateAttendanceSlots([
+      { label: '下午班', startMinute: 13 * 60, endMinute: 18 * 60, key: 'pm' },
+      { label: '上午班', startMinute: 8 * 60, endMinute: 12 * 60, key: 'am' },
+    ])
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.slots.map(slot => slot.key)).toEqual(['am', 'pm'])
+    expect(attendanceSlotTime(result.slots[0]!.startMinute)).toBe('08:00')
+    expect(attendanceSlotTime(24 * 60)).toBe('24:00')
+  })
+
+  it('rejects overlapping, malformed or empty slots', () => {
+    expect(validateAttendanceSlots([]).ok).toBe(false)
+    expect(validateAttendanceSlots('bad').ok).toBe(false)
+    expect(validateAttendanceSlots([
+      { label: 'A', startMinute: 9 * 60, endMinute: 12 * 60 },
+      { label: 'B', startMinute: 11 * 60, endMinute: 13 * 60 },
+    ]).ok).toBe(false)
+    expect(validateAttendanceSlots([
+      { label: '空', startMinute: null, endMinute: 12 * 60 },
+    ]).ok).toBe(false)
+  })
+
+  it('evaluates attendance against the configured custom slots', () => {
+    const slots = [
+      { key: 'am', label: '上午班', startMinute: 8 * 60, endMinute: 12 * 60 },
+      { key: 'pm', label: '下午班', startMinute: 13 * 60, endMinute: 18 * 60 },
+    ]
+    const row = buildAttendanceSheetRow(person, [
+      event({ occurredAt: '2026-12-10T01:00:00.000Z', direction: 'in' }),
+      event({ id: 2, occurredAt: '2026-12-10T09:00:00.000Z', direction: 'out' }),
+    ], '2026-12-10', new Date('2026-12-10T12:00:00.000Z'), 9 * 60, slots)
+
+    expect(Object.keys(row.slots)).toEqual(['am', 'pm'])
+    expect(row.slots.am).toMatchObject({ state: 'present', time: '09:00' })
+    expect(row.slots.pm).toMatchObject({ state: 'present', time: '17:00' })
   })
 })

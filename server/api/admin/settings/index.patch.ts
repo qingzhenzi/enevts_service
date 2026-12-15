@@ -1,3 +1,5 @@
+import { validateAttendanceSlots } from '~~/shared/attendance'
+
 const DOMAIN_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i
 
 export default defineEventHandler(async (event) => {
@@ -57,6 +59,14 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, message: 'eventMaxAgeDays 需为 1-3650 的整数' })
     }
     patch.eventMaxAgeDays = value
+  }
+
+  if ('attendanceSlots' in body) {
+    const result = validateAttendanceSlots(body.attendanceSlots)
+    if (!result.ok) {
+      throw createError({ statusCode: 400, message: result.error })
+    }
+    patch.attendanceSlots = result.slots
   }
 
   if (Object.keys(patch).length === 0) {
