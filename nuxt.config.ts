@@ -2,6 +2,8 @@ import { DEFAULT_LOCALE, I18N_LOCALE_COOKIE, LOCALES } from './shared/i18n'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
+  // 纯客户端渲染（SPA）：页面由浏览器渲染，Nitro 仍负责 /api、/health 和 WebSocket。
+  ssr: false,
   modules: ['@element-plus/nuxt', 'nuxt-auth-utils', '@nuxtjs/i18n'],
 
   elementPlus: {
