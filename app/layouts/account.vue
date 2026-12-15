@@ -40,8 +40,8 @@ async function logout() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 24px;
+  gap: 12px;
+  padding: 12px 24px;
   background: var(--surface, #fff);
   border-bottom: 1px solid var(--border, #e4e7ec);
   position: sticky;
@@ -62,7 +62,7 @@ async function logout() {
 .account-top-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .account-email {
@@ -73,12 +73,12 @@ async function logout() {
 .account-main {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 28px 24px 64px;
+  padding: 20px 24px 40px;
 }
 
 @media (max-width: 640px) {
   .account-top {
-    padding: 12px 16px;
+    padding: 10px 16px;
   }
 
   .account-email {
@@ -86,7 +86,7 @@ async function logout() {
   }
 
   .account-main {
-    padding: 20px 16px 48px;
+    padding: 16px 16px 32px;
   }
 }
 </style>

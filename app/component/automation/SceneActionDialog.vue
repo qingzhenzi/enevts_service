@@ -272,37 +272,58 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <style scoped>
 .action-dialog {
   width: min(640px, 100%);
+  padding: 16px;
+}
+
+.action-dialog .modal-head {
+  margin-bottom: 10px;
+  gap: 10px;
 }
 
 .dialog-subtitle {
-  font-size: 13px;
+  font-size: 12px;
   margin-top: 2px;
 }
 
 .dialog-note {
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-radius: 8px;
   background: #f9fafb;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.6;
-  margin-bottom: 14px;
+  line-height: 1.5;
+  margin-bottom: 10px;
 }
 
 .dialog-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .dialog-form .checkbox {
   grid-column: auto;
 }
 
+.dialog-form .error {
+  margin-top: 0;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding-top: 4px;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    padding: 12px;
+  }
+
+  .action-dialog {
+    padding: 14px;
+    max-height: calc(100vh - 24px);
+  }
 }
 </style>

@@ -204,39 +204,49 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <style scoped>
 .settings-dialog {
   width: min(680px, 100%);
+  padding: 16px;
+}
+
+.settings-dialog .modal-head {
+  margin-bottom: 10px;
+  gap: 10px;
 }
 
 .settings-subtitle {
-  font-size: 13px;
+  font-size: 12px;
   margin-top: 2px;
 }
 
 .settings-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .settings-note {
   font-size: 11.5px;
-  line-height: 1.7;
+  line-height: 1.5;
+}
+
+.settings-dialog .error {
+  margin-top: 0;
 }
 
 .settings-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
 }
 
 .versions {
-  margin-top: 20px;
-  padding-top: 16px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
@@ -245,7 +255,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .versions-head h3 {
@@ -263,7 +273,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .versions-item {
@@ -271,14 +281,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 10px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 12px;
 }
 
 .versions-time {
-  margin-left: 8px;
+  margin-left: 6px;
   font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    padding: 12px;
+  }
+
+  .settings-dialog {
+    padding: 14px;
+    max-height: calc(100vh - 24px);
+  }
 }
 </style>

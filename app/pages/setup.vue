@@ -90,7 +90,7 @@ async function submit() {
         </button>
       </form>
 
-      <p class="muted" style="margin-top: 16px;">
+      <p class="muted setup-hint">
         密码至少 10 位，需同时包含字母和数字。创建后建议立即开启动态码（TOTP）。
       </p>
     </template>
@@ -98,25 +98,54 @@ async function submit() {
 </template>
 
 <style scoped>
+.auth-card {
+  padding: 24px;
+}
+
+.auth-card h1 {
+  margin-bottom: 6px;
+}
+
+.auth-card p {
+  margin-bottom: 10px;
+}
+
+.auth-card p.error {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 10px;
+  margin-top: 10px;
   max-width: 360px;
 }
 
 .auth-form label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   font-size: 14px;
 }
 
 .auth-form input {
-  padding: 9px 11px;
+  padding: 8px 10px;
   border: 1px solid var(--border, #d0d5dd);
   border-radius: 8px;
   font-size: 15px;
+}
+
+.setup-hint {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 20px;
+  }
 }
 </style>

@@ -438,7 +438,7 @@ function cooldownLabel(rule: any) {
 </script>
 
 <template>
-  <section>
+  <section class="rules-page">
     <header class="page-head">
       <div>
         <h1>联动规则</h1>
@@ -447,7 +447,7 @@ function cooldownLabel(rule: any) {
       <span class="muted">{{ total }} 条</span>
     </header>
 
-    <p v-if="formNotice" class="notice" style="padding: 10px 12px; border-radius: 8px; margin-bottom: 12px;">
+    <p v-if="formNotice" class="notice page-notice">
       {{ formNotice }}
     </p>
     <p v-if="actionError" class="error">{{ actionError }}</p>
@@ -499,7 +499,7 @@ function cooldownLabel(rule: any) {
           </label>
         </div>
 
-        <h3 class="detail-title" style="margin-top: 18px;">动作链（1-8 个）</h3>
+        <h3 class="detail-title action-title">动作链（1-8 个）</h3>
         <div v-for="(action, index) in form.actions" :key="index" class="action-row">
           <div class="form-grid">
             <label class="field">
@@ -573,17 +573,17 @@ function cooldownLabel(rule: any) {
           </p>
         </div>
 
-        <div style="margin-top: 10px;">
+        <div class="action-add">
           <button class="btn btn-sm" type="button" @click="addAction">添加动作</button>
         </div>
 
-        <p v-if="form.conditions.length" class="muted" style="margin-top: 12px;">
+        <p v-if="form.conditions.length" class="muted condition-note">
           这条规则还带有 {{ form.conditions.length }} 个条件（当前表单不编辑条件，保存时会原样保留）。
         </p>
 
         <p v-if="formError" class="error">{{ formError }}</p>
 
-        <div style="margin-top: 12px;" class="actions">
+        <div class="actions form-submit">
           <button class="btn btn-primary" type="submit" :disabled="saving">
             {{ saving ? '保存中…' : (form.id ? '保存修改' : '创建规则') }}
           </button>
@@ -593,7 +593,7 @@ function cooldownLabel(rule: any) {
 
     <div class="card">
       <div class="toolbar">
-        <form class="search" @submit.prevent="applyFilters">
+        <form class="search filter-search" @submit.prevent="applyFilters">
           <input v-model="filters.q" class="input" placeholder="搜索规则名称" />
           <select v-model="filters.enabled" class="select" style="width: auto;">
             <option value="">全部状态</option>
@@ -612,7 +612,7 @@ function cooldownLabel(rule: any) {
         <button class="btn btn-primary" type="button" @click="startCreate">新建规则</button>
       </div>
 
-      <p v-if="filteredDevice" class="muted" style="margin-bottom: 12px;">
+      <p v-if="filteredDevice" class="muted device-filter-note">
         正在查看设备「{{ filteredDevice.name }}」相关的规则（触发终端或动作目标）。
         <button class="btn btn-sm" type="button" @click="clearDeviceFilter">清除设备筛选</button>
       </p>
@@ -620,7 +620,7 @@ function cooldownLabel(rule: any) {
       <p v-if="error" class="error">加载失败：{{ apiErrorMessage(error) }}</p>
 
       <div v-else class="table-wrap">
-        <table class="table">
+        <table class="table table-sm rules-table">
           <thead>
             <tr>
               <th>名称</th>
@@ -683,11 +683,89 @@ function cooldownLabel(rule: any) {
 </template>
 
 <style scoped>
+.rules-page .page-head {
+  margin-bottom: 10px;
+}
+
+.rules-page .card {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.rules-page .toolbar {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.rules-page .empty {
+  padding: 20px;
+}
+
+.rules-page .pagination {
+  gap: 8px;
+}
+
+.page-notice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+
+.filter-search {
+  gap: 6px;
+}
+
+.filter-search .btn {
+  padding: 5px 10px;
+}
+
+.device-filter-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.rules-table {
+  line-height: 1.45;
+}
+
+.rules-table th,
+.rules-table td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.rules-table .actions {
+  gap: 4px;
+}
+
+.rules-table .actions .btn {
+  padding: 4px 8px;
+}
+
 .action-row {
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px;
-  margin-top: 10px;
+  padding: 9px 10px;
+  margin-top: 8px;
   background: #fcfcfd;
+}
+
+.action-title {
+  margin-top: 10px;
+}
+
+.action-add {
+  margin-top: 8px;
+}
+
+.condition-note {
+  margin-top: 8px;
+}
+
+.form-submit {
+  margin-top: 10px;
 }
 </style>

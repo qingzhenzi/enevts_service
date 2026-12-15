@@ -14,3 +14,33 @@
     <slot />
   </div>
 </template>
+
+<style scoped>
+.docs-shell {
+  padding: 18px 20px 56px;
+}
+
+.docs-top {
+  gap: 10px 16px;
+  padding-bottom: 10px;
+  margin-bottom: 16px;
+}
+
+.docs-nav {
+  gap: 8px 12px;
+}
+
+@media (max-width: 640px) {
+  .docs-shell {
+    padding: 14px 14px 40px;
+  }
+
+  .docs-top {
+    margin-bottom: 12px;
+  }
+
+  .docs-brand {
+    font-size: 17px;
+  }
+}
+</style>

@@ -115,8 +115,9 @@ function onPortPointerDown(event: PointerEvent) {
   position: absolute;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 10px;
   background: #fff;
   border: 1px solid var(--border);
   border-left: 4px solid #98a2b3;

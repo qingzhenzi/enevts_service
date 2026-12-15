@@ -86,3 +86,25 @@ function tooltip(day: { date: string, persons: number, events: number, inCount: 
     </div>
   </div>
 </template>
+
+<style scoped>
+.trend-plot {
+  height: 120px;
+  padding: 6px 2px 0;
+}
+
+.trend-foot {
+  margin-top: 6px;
+}
+
+.trend-empty {
+  margin: 4px 0;
+}
+
+@media (max-width: 560px) {
+  .trend-plot {
+    height: 100px;
+    gap: 1px;
+  }
+}
+</style>

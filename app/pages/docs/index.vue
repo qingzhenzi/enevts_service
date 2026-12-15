@@ -23,3 +23,42 @@ useHead({ title: '文档 · Enevts' })
     </div>
   </section>
 </template>
+
+<style scoped>
+.docs-title {
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+
+.docs-lead {
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.docs-cards {
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+
+.docs-card {
+  padding: 14px 16px;
+}
+
+.docs-card h2 {
+  margin-bottom: 4px;
+}
+
+.docs-card p {
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .docs-title {
+    font-size: 24px;
+  }
+
+  .docs-cards {
+    gap: 10px;
+  }
+}
+</style>

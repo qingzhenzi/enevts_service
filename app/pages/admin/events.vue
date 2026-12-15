@@ -411,3 +411,31 @@ function deltaClass(delta: number) {
     </div>
   </section>
 </template>
+
+<style scoped>
+.events-head {
+  margin-bottom: 10px;
+}
+
+section > .card,
+.insight-grid > .card {
+  padding: 10px 12px;
+}
+
+section > .card {
+  margin-bottom: 10px;
+}
+
+.card-head {
+  margin-bottom: 8px;
+}
+
+.card-head p {
+  margin-top: 1px;
+}
+
+.legend {
+  gap: 8px;
+}
+
+</style>

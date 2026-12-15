@@ -1636,13 +1636,14 @@ onBeforeUnmount(() => {
 
 .page-head {
   align-items: flex-start;
+  margin-bottom: 8px;
 }
 
 .page-head-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -1655,10 +1656,10 @@ onBeforeUnmount(() => {
 .scene-statusbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
-  padding: 8px 12px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
@@ -1671,9 +1672,9 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 12px;
+  padding: 6px 10px;
   border-radius: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   border: 1px solid #fedf89;
   background: #fffcf5;
   font-size: 12px;
@@ -1720,8 +1721,8 @@ onBeforeUnmount(() => {
 
 .scene-shell {
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr) 280px;
-  gap: 14px;
+  grid-template-columns: 200px minmax(0, 1fr) 264px;
+  gap: 10px;
   align-items: start;
 }
 
@@ -1729,15 +1730,15 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .scene-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
-  padding: 7px 10px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
@@ -1746,7 +1747,7 @@ onBeforeUnmount(() => {
 .scene-toolbar-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .zoom-label {
@@ -1764,9 +1765,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 7px 10px;
+  padding: 5px 8px;
   border: 1px dashed #fedf89;
   border-radius: 8px;
   background: #fffcf5;
@@ -1775,7 +1776,7 @@ onBeforeUnmount(() => {
 
 .scene-foot {
   display: flex;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
   font-size: 11px;
   padding: 0 2px;
@@ -1786,7 +1787,7 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid #b2ddff;
   border-radius: 8px;
   background: #eff8ff;
@@ -1808,41 +1809,21 @@ onBeforeUnmount(() => {
 .scene-inspector-col {
   min-width: 0;
   position: sticky;
-  top: 12px;
-  max-height: calc(100vh - 24px);
+  top: 8px;
+  max-height: clamp(520px, calc(100vh - 260px), 880px);
   overflow: auto;
+}
+
+.scenes-page .empty {
+  padding: 20px;
 }
 
 @media (max-width: 1120px) {
   .scene-shell {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 196px minmax(0, 1fr);
   }
 
-  .scene-guide {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid #b2ddff;
-  border-radius: 8px;
-  background: #eff8ff;
-  font-size: 12px;
-  color: #175cd3;
-}
-
-.scene-guide > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  align-items: baseline;
-}
-
-.scene-guide strong {
-  font-size: 13px;
-}
-
-.scene-inspector-col {
+  .scene-inspector-col {
     grid-column: 1 / -1;
   }
 }
@@ -1852,31 +1833,7 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .scene-guide {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid #b2ddff;
-  border-radius: 8px;
-  background: #eff8ff;
-  font-size: 12px;
-  color: #175cd3;
-}
-
-.scene-guide > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  align-items: baseline;
-}
-
-.scene-guide strong {
-  font-size: 13px;
-}
-
-.scene-inspector-col {
+  .scene-inspector-col {
     grid-column: auto;
   }
 }

@@ -29,16 +29,43 @@ async function logout() {
 
     <template v-if="currentUser">
       <p class="muted">当前账号：{{ currentUser.email }}</p>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
+      <div class="home-actions">
         <NuxtLink v-if="isAdmin" class="btn btn-primary" to="/admin/devices">进入管理后台</NuxtLink>
         <button class="btn" type="button" @click="logout">退出登录</button>
       </div>
     </template>
 
     <template v-else>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
+      <div class="home-actions">
         <NuxtLink class="btn btn-primary" to="/login">登录</NuxtLink>
       </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.auth-card {
+  padding: 24px;
+}
+
+.auth-card h1 {
+  margin-bottom: 6px;
+}
+
+.auth-card p {
+  margin-bottom: 10px;
+}
+
+.home-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 20px;
+  }
+}
+</style>

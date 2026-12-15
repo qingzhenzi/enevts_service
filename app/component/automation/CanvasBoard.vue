@@ -1084,7 +1084,7 @@ defineExpose({ zoomBy, resetView, fitView, cancelInteraction })
 .canvas-root {
   position: relative;
   width: 100%;
-  height: clamp(520px, 66vh, 760px);
+  height: clamp(520px, calc(100vh - 260px), 880px);
   overflow: hidden;
   background: #eef1f4;
   border: 1px solid var(--border);
@@ -1232,12 +1232,12 @@ defineExpose({ zoomBy, resetView, fitView, cancelInteraction })
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   color: var(--muted);
   font-size: 13px;
   pointer-events: none;
   text-align: center;
-  padding: 24px;
+  padding: 16px;
 }
 
 .canvas-empty strong {
@@ -1247,8 +1247,8 @@ defineExpose({ zoomBy, resetView, fitView, cancelInteraction })
 
 .canvas-readonly-tip {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
+  left: 8px;
+  bottom: 8px;
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(16, 24, 40, 0.78);

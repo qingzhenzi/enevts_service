@@ -306,15 +306,29 @@ function formatDate(value: string | null) {
 </template>
 
 <style scoped>
+.page-head {
+  margin-bottom: 10px;
+}
+
+.page-head p {
+  font-size: 13px;
+}
+
+.error,
+.ok-banner {
+  margin: 8px 0 10px;
+}
+
 .account-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 14px;
   align-items: start;
 }
 
 .account-grid > .card {
   margin-bottom: 0;
+  padding: 12px 14px;
 }
 
 .span-2 {
@@ -325,8 +339,8 @@ function formatDate(value: string | null) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: 10px;
+  margin-bottom: 6px;
 }
 
 .card-title h2 {
@@ -336,14 +350,14 @@ function formatDate(value: string | null) {
 .card-desc {
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.6;
-  margin-bottom: 16px;
+  line-height: 1.55;
+  margin-bottom: 10px;
 }
 
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .field small {
@@ -353,8 +367,8 @@ function formatDate(value: string | null) {
 
 .actions {
   display: flex;
-  gap: 10px;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .ok-banner {
@@ -363,12 +377,11 @@ function formatDate(value: string | null) {
   border: 1px solid #abefc6;
   border-radius: var(--radius);
   padding: 8px 12px;
-  margin-top: 12px;
 }
 
 .totp-setup {
   border-top: 1px dashed var(--border);
-  padding-top: 14px;
+  padding-top: 10px;
 }
 
 .steps {
@@ -376,18 +389,18 @@ function formatDate(value: string | null) {
   padding-left: 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   font-size: 13px;
   color: var(--muted);
 }
 
 .steps li > span {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .qr-wrap {
-  padding: 10px;
+  padding: 8px;
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -402,14 +415,14 @@ function formatDate(value: string | null) {
 }
 
 .manual {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .manual summary {
   cursor: pointer;
   font-size: 12px;
   color: var(--muted);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .secret-row {
@@ -421,7 +434,7 @@ function formatDate(value: string | null) {
 
 .secret {
   flex: 1 1 220px;
-  padding: 8px 10px;
+  padding: 7px 9px;
   background: var(--bg, #f2f4f7);
   border-radius: 8px;
   word-break: break-all;
@@ -434,14 +447,14 @@ function formatDate(value: string | null) {
 
 .otpauth {
   display: inline-block;
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 12px;
 }
 
 .recovery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 
 .recovery-code {
@@ -453,6 +466,16 @@ function formatDate(value: string | null) {
 }
 
 .recovery-card .actions {
-  margin-top: 14px;
+  margin-top: 10px;
+}
+
+@media (max-width: 640px) {
+  .account-grid {
+    gap: 12px;
+  }
+
+  .account-grid > .card {
+    padding: 12px;
+  }
 }
 </style>

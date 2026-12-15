@@ -179,7 +179,7 @@ async function save() {
         </el-form>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 12px;">
+      <el-card shadow="never" style="margin-top: 8px;">
         <template #header>
           <div class="card-head">
             <h2>人脸服务</h2>
@@ -309,7 +309,7 @@ async function save() {
         </template>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 12px;">
+      <el-card shadow="never" style="margin-top: 8px;">
         <template #header>
           <div class="card-head">
             <h2>环境变量级设置</h2>
@@ -332,6 +332,7 @@ async function save() {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  margin-bottom: 0;
 }
 
 .card-head h2 {
@@ -345,15 +346,15 @@ async function save() {
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 12px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
+  gap: 2px;
+  padding: 8px 10px;
   background: var(--bg, #f7f8fa);
   border-radius: 10px;
 }
@@ -364,12 +365,12 @@ async function save() {
 }
 
 .stat strong {
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .face-config {
-  margin-top: 18px;
-  padding-top: 16px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--border, #e5e7eb);
 }
 
@@ -377,4 +378,21 @@ async function save() {
   margin: 0;
   font-size: 15px;
 }
+
+:deep(.el-card__header) {
+  padding: 8px 12px;
+}
+
+:deep(.el-card__body) {
+  padding: 10px 12px;
+}
+
+.el-card :deep(.el-form-item) {
+  margin-bottom: 8px;
+}
+
+.el-card :deep(.el-divider--horizontal) {
+  margin: 12px 0;
+}
+
 </style>

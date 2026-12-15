@@ -390,3 +390,92 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
     </p>
   </div>
 </template>
+
+<style scoped>
+.sheet-toolbar {
+  gap: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.sheet-date-nav {
+  gap: 4px;
+}
+
+.sheet-date-nav .btn-sm {
+  padding: 4px 8px;
+}
+
+.sheet-toolbar .field-inline {
+  gap: 2px;
+}
+
+.sheet.is-compact .sheet-toolbar {
+  margin-bottom: 6px;
+}
+
+.sheet-summary {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.sheet-stat {
+  padding: 6px 8px;
+}
+
+.sheet-stat strong {
+  font-size: 16px;
+}
+
+.sheet.is-compact .sheet-summary-compact {
+  gap: 2px 10px;
+}
+
+.sheet-table {
+  line-height: 1.35;
+}
+
+.sheet.is-compact .sheet-table th,
+.sheet.is-compact .sheet-table td {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.sheet.is-compact .sheet-table th {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.sheet.is-compact .sheet-table td {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.sheet-cards {
+  gap: 6px;
+}
+
+.sheet-card {
+  padding: 8px 10px;
+}
+
+.sheet-card-sub {
+  margin-top: 1px;
+}
+
+.sheet-card-slots {
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.sheet-card-slot {
+  padding: 4px 6px;
+}
+
+.sheet-foot {
+  margin: 6px 0 0;
+}
+
+.empty {
+  padding: 18px;
+}
+</style>

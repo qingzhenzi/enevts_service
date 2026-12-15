@@ -142,7 +142,7 @@ async function logout() {
 
     <template v-if="loggedIn">
       <p>已登录为 {{ user?.email }}</p>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
+      <div class="auth-actions">
         <NuxtLink v-if="isAdmin" class="btn btn-primary" to="/admin">进入后台</NuxtLink>
         <NuxtLink class="btn" to="/account">账号安全</NuxtLink>
         <button class="btn" type="button" @click="logout">退出</button>
@@ -201,12 +201,12 @@ async function logout() {
         </button>
       </form>
 
-      <p v-if="setupAvailable" class="muted" style="margin-top: 18px;">
+      <p v-if="setupAvailable" class="muted auth-hint">
         首次使用？<NuxtLink to="/setup">初始化管理员账号</NuxtLink>
       </p>
 
-      <p class="muted" style="margin-top: 18px;">或者</p>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
+      <p class="muted auth-divider">或者</p>
+      <div class="auth-actions auth-actions-alt">
         <a class="btn" href="/auth/microsoft">使用 Microsoft 登录</a>
         <NuxtLink class="btn" to="/">返回首页</NuxtLink>
       </div>
@@ -215,26 +215,63 @@ async function logout() {
 </template>
 
 <style scoped>
+.auth-card {
+  padding: 24px;
+}
+
+.auth-card h1 {
+  margin-bottom: 6px;
+}
+
+.auth-card p {
+  margin-bottom: 10px;
+}
+
+.auth-card p.error {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 10px;
+  margin-top: 10px;
   max-width: 360px;
 }
 
 .auth-form label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   font-size: 14px;
 }
 
 .auth-form input {
-  padding: 9px 11px;
+  padding: 8px 10px;
   border: 1px solid var(--border, #d0d5dd);
   border-radius: 8px;
   font-size: 15px;
+}
+
+.auth-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.auth-actions-alt {
+  margin-top: 6px;
+}
+
+.auth-hint {
+  margin-top: 10px;
+}
+
+.auth-card p.auth-divider {
+  margin-top: 10px;
+  margin-bottom: 4px;
 }
 
 .captcha {
@@ -245,7 +282,7 @@ async function logout() {
 }
 
 .captcha img {
-  height: 44px;
+  height: 40px;
   border: 1px solid var(--border, #d0d5dd);
   border-radius: 8px;
   cursor: pointer;
@@ -255,5 +292,11 @@ async function logout() {
 .captcha-input {
   flex: 1 1 120px;
   min-width: 100px;
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 20px;
+  }
 }
 </style>

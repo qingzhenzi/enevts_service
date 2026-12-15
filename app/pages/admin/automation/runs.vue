@@ -65,7 +65,7 @@ async function reload() {
 </script>
 
 <template>
-  <section>
+  <section class="runs-page">
     <header class="page-head">
       <div>
         <h1>联动运行记录</h1>
@@ -191,13 +191,26 @@ async function reload() {
 </template>
 
 <style scoped>
+.runs-page :deep(.el-card__body) {
+  padding: 12px;
+}
+
+.runs-page :deep(.el-table .el-table__cell) {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.runs-page :deep(.el-table .cell) {
+  line-height: 1.4;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
 .toolbar :deep(.el-form-item) {
@@ -205,18 +218,18 @@ async function reload() {
 }
 
 .run-detail {
-  padding: 8px 12px 12px;
+  padding: 6px 8px 8px;
 }
 
 .run-trace {
   font-size: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
   overflow-wrap: anywhere;
 }
 
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 14px;
+  margin-top: 8px;
 }
 </style>

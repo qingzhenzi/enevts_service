@@ -320,3 +320,91 @@ function goPage(next: number) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.session-table {
+  min-width: 700px;
+  line-height: 1.35;
+}
+
+.session-table th,
+.session-table td {
+  padding: 5px 8px;
+}
+
+.session-person {
+  min-width: 132px;
+}
+
+.session-device {
+  max-width: 130px;
+}
+
+.session-toggle-col {
+  width: 50px;
+}
+
+.day-row td {
+  padding: 5px 8px;
+}
+
+.punch-row td {
+  padding: 0 8px 6px;
+}
+
+.punch-wrap {
+  margin-left: 6px;
+  padding: 6px 8px;
+}
+
+.punch-head {
+  margin-bottom: 4px;
+}
+
+.punch {
+  gap: 8px;
+}
+
+.punch-list {
+  gap: 3px;
+}
+
+.session-cards {
+  gap: 8px;
+}
+
+.session-day {
+  gap: 6px;
+}
+
+.session-card {
+  padding: 8px 10px;
+}
+
+.session-card-times {
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 0;
+}
+
+.session-card-foot {
+  margin-top: 6px;
+}
+
+.session-card-detail {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+.session-card-detail .punch-list {
+  padding-left: 6px;
+}
+
+.pagination {
+  gap: 8px;
+}
+
+.empty {
+  padding: 18px;
+}
+</style>

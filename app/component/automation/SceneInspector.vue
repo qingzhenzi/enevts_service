@@ -307,10 +307,10 @@ function capabilityLabel(capability: string) {
 .scene-inspector {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 10px;
   margin-bottom: 0;
-  max-height: clamp(560px, 76vh, 860px);
+  max-height: clamp(520px, calc(100vh - 260px), 880px);
   overflow-y: auto;
 }
 
@@ -323,13 +323,13 @@ function capabilityLabel(capability: string) {
 
 .inspector-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .inspector-empty {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   font-size: 12px;
 }
 
@@ -338,14 +338,14 @@ function capabilityLabel(capability: string) {
   padding-left: 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  line-height: 1.6;
+  gap: 3px;
+  line-height: 1.5;
 }
 
 .inspector-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .inspector-title {
@@ -358,13 +358,13 @@ function capabilityLabel(capability: string) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  border-radius: 8px;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 6px;
   background: #f2f4f7;
   color: #475467;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -402,8 +402,8 @@ function capabilityLabel(capability: string) {
 .inspector-meta {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #f9fafb;
@@ -426,8 +426,8 @@ function capabilityLabel(capability: string) {
 .inspector-caps {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding-top: 2px;
+  gap: 3px;
+  padding-top: 1px;
 }
 
 .inspector-subtitle {
@@ -439,7 +439,7 @@ function capabilityLabel(capability: string) {
 
 .inspector-note {
   font-size: 11px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .rule-list {
@@ -448,15 +448,15 @@ function capabilityLabel(capability: string) {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .rule-item,
 .edge-rule {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 9px 10px;
+  gap: 4px;
+  padding: 7px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
@@ -494,8 +494,8 @@ function capabilityLabel(capability: string) {
 .action-params {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 3px;
+  padding: 5px 7px;
   border-radius: 7px;
   background: #f9fafb;
   font-size: 11px;
@@ -514,9 +514,9 @@ function capabilityLabel(capability: string) {
 
 .inspector-footer {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  padding-top: 4px;
+  padding-top: 2px;
   border-top: 1px solid #f0f2f5;
 }
 </style>

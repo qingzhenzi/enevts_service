@@ -95,10 +95,11 @@ function goPage(next: number) {
           v-model="qInput"
           placeholder="搜索操作者、动作、对象、IP"
           clearable
-          style="width: 230px;"
+          size="small"
+          style="width: 210px;"
           @keyup.enter="applyFilters"
         />
-        <el-select v-model="filters.action" placeholder="动作" clearable filterable style="width: 170px;">
+        <el-select v-model="filters.action" placeholder="动作" clearable filterable size="small" style="width: 160px;">
           <el-option
             v-for="item in AUDIT_ACTION_OPTIONS"
             :key="item.value"
@@ -106,7 +107,7 @@ function goPage(next: number) {
             :value="item.value"
           />
         </el-select>
-        <el-select v-model="filters.targetType" placeholder="对象类型" clearable style="width: 130px;">
+        <el-select v-model="filters.targetType" placeholder="对象类型" clearable size="small" style="width: 120px;">
           <el-option
             v-for="item in AUDIT_TARGET_TYPE_OPTIONS"
             :key="item.value"
@@ -114,7 +115,7 @@ function goPage(next: number) {
             :value="item.value"
           />
         </el-select>
-        <el-select v-model="filters.outcome" placeholder="结果" clearable style="width: 100px;">
+        <el-select v-model="filters.outcome" placeholder="结果" clearable size="small" style="width: 96px;">
           <el-option label="成功" value="success" />
           <el-option label="失败" value="failure" />
         </el-select>
@@ -125,7 +126,8 @@ function goPage(next: number) {
           range-separator="至"
           start-placeholder="开始日期"
           end-placeholder="结束日期"
-          style="width: 250px;"
+          size="small"
+          style="width: 230px;"
         />
         <el-button type="primary" size="small" @click="applyFilters">筛选</el-button>
         <el-button size="small" @click="resetFilters">重置</el-button>
@@ -154,13 +156,13 @@ function goPage(next: number) {
           </template>
         </el-table-column>
 
-        <el-table-column label="时间" width="165">
+        <el-table-column label="时间" width="160">
           <template #default="{ row }">
             <span class="muted">{{ formatDateTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作者" min-width="190">
+        <el-table-column label="操作者" min-width="180">
           <template #default="{ row }">
             <template v-if="row.actorName || row.actorEmail">
               <div>{{ row.actorName || row.actorEmail }}</div>
@@ -170,7 +172,7 @@ function goPage(next: number) {
           </template>
         </el-table-column>
 
-        <el-table-column label="动作" min-width="150">
+        <el-table-column label="动作" min-width="140">
           <template #default="{ row }">
             <el-tag size="small" effect="plain">{{ auditActionLabel(row.action) }}</el-tag>
           </template>
@@ -195,7 +197,7 @@ function goPage(next: number) {
           </template>
         </el-table-column>
 
-        <el-table-column label="来源 IP" width="135">
+        <el-table-column label="来源 IP" width="125">
           <template #default="{ row }">
             <span class="mono muted">{{ row.ip || '—' }}</span>
           </template>
@@ -220,14 +222,29 @@ function goPage(next: number) {
 .audit-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 10px;
+  margin-top: 8px;
+}
+
+:deep(.el-card__body) {
+  padding: 10px 12px;
+}
+
+:deep(.el-table td.el-table__cell),
+:deep(.el-table th.el-table__cell) {
+  padding: 5px 0;
 }
 </style>

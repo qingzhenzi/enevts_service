@@ -159,10 +159,10 @@ function addDevice(device: SceneDevice) {
 .scene-palette {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px;
+  gap: 6px;
+  padding: 10px;
   margin-bottom: 0;
-  max-height: clamp(560px, 76vh, 860px);
+  max-height: clamp(520px, calc(100vh - 260px), 880px);
   overflow-y: auto;
 }
 
@@ -175,11 +175,12 @@ function addDevice(device: SceneDevice) {
 
 .palette-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .palette-toggle {
   grid-column: auto;
+  gap: 6px;
   font-size: 12px;
 }
 
@@ -196,20 +197,20 @@ function addDevice(device: SceneDevice) {
 .palette-groups {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .palette-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .palette-group-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px 4px;
+  padding: 1px 2px 3px;
   font-size: 12px;
   color: var(--muted);
   border-bottom: 1px solid #f0f2f5;
@@ -246,8 +247,8 @@ function addDevice(device: SceneDevice) {
 .palette-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 7px;
+  gap: 6px;
+  padding: 4px 6px;
   border: 1px solid transparent;
   border-radius: 8px;
   cursor: grab;
@@ -314,7 +315,7 @@ function addDevice(device: SceneDevice) {
 }
 
 .palette-empty {
-  padding: 14px 6px;
+  padding: 10px 4px;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -326,7 +327,7 @@ function addDevice(device: SceneDevice) {
 
 .palette-foot {
   margin-top: auto;
-  padding-top: 6px;
+  padding-top: 4px;
   border-top: 1px solid #f0f2f5;
   font-size: 11px;
 }

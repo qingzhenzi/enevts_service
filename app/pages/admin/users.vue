@@ -34,6 +34,15 @@ function roleLabel(role: string) {
   return '普通用户'
 }
 
+/** 姓名 / 用户名 / 邮箱只展示去重后的补充信息，避免三行重复 */
+function userMeta(row: any) {
+  const primary = row.name || row.username
+  const parts: string[] = []
+  if (row.username && row.username !== primary) parts.push(row.username)
+  if (row.email && row.email !== primary && row.email !== row.username) parts.push(row.email)
+  return parts.join(' · ')
+}
+
 const createVisible = ref(false)
 const creating = ref(false)
 const createForm = reactive({
@@ -151,7 +160,7 @@ async function toggleStatus(target: any) {
               v-model="qInput"
               placeholder="搜索用户名、姓名或邮箱"
               clearable
-              style="width: 260px;"
+              class="search-input"
               @keyup.enter="applySearch"
             />
           </el-form-item>
@@ -179,22 +188,21 @@ async function toggleStatus(target: any) {
         stripe
         empty-text="没有匹配的用户"
       >
-        <el-table-column label="用户" min-width="240">
+        <el-table-column label="用户" min-width="220">
           <template #default="{ row }">
             <div class="user-cell">
               <div class="user-name">
                 {{ row.name || row.username }}
                 <el-tag v-if="row.bootstrapAdmin" type="warning" size="small">ADMIN_EMAILS</el-tag>
               </div>
-              <div class="muted">{{ row.email || '—' }}</div>
-              <div class="muted mono">{{ row.username }}</div>
+              <div v-if="userMeta(row)" class="muted user-sub">{{ userMeta(row) }}</div>
             </div>
           </template>
         </el-table-column>
 
-        <el-table-column label="登录方式" prop="provider" width="110" />
+        <el-table-column label="登录方式" prop="provider" width="100" />
 
-        <el-table-column label="角色" width="180">
+        <el-table-column label="角色" width="160">
           <template #default="{ row }">
             <el-tag v-if="row.superadmin" type="warning" effect="light">超级管理员</el-tag>
             <el-tag v-else-if="row.dbId === me?.dbId" type="info" effect="light">{{ roleLabel(row.role) }}（本人）</el-tag>
@@ -211,7 +219,7 @@ async function toggleStatus(target: any) {
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="row.status === 'active' ? 'success' : 'danger'" effect="light">
               {{ row.status === 'active' ? '正常' : '已封禁' }}
@@ -219,13 +227,13 @@ async function toggleStatus(target: any) {
           </template>
         </el-table-column>
 
-        <el-table-column label="最近登录" width="180">
+        <el-table-column label="最近登录" width="170">
           <template #default="{ row }">
             <span class="muted">{{ formatDateTime(row.lastLoginAt) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="110" align="right">
+        <el-table-column label="操作" width="100" align="right">
           <template #default="{ row }">
             <el-button
               v-if="canToggle(row)"
@@ -300,18 +308,23 @@ async function toggleStatus(target: any) {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .toolbar :deep(.el-form-item) {
   margin-bottom: 0;
+  margin-right: 8px;
+}
+
+.search-input {
+  width: 240px;
 }
 
 .user-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  line-height: 1.5;
+  gap: 1px;
+  line-height: 1.4;
 }
 
 .user-name {
@@ -321,15 +334,30 @@ async function toggleStatus(target: any) {
   font-weight: 600;
 }
 
+.user-sub {
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .head-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 14px;
+  margin-top: 10px;
+}
+
+:deep(.el-card__body) {
+  padding: 10px 12px;
+}
+
+:deep(.el-table td.el-table__cell),
+:deep(.el-table th.el-table__cell) {
+  padding: 5px 0;
 }
 </style>

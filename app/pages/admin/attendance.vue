@@ -61,3 +61,19 @@ const { data: sheet, pending: sheetPending, error: sheetError } = await useAsync
     </div>
   </section>
 </template>
+
+<style scoped>
+.events-head {
+  margin-bottom: 10px;
+}
+
+.card {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+
+.card .error {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+</style>

@@ -631,7 +631,7 @@ async function onExpandChange(row: any, rows: any[]) {
       </template>
 
       <el-form label-position="top" @submit.prevent="createDevice">
-        <el-row :gutter="16">
+        <el-row :gutter="12">
           <el-col :sm="12" :md="8">
             <el-form-item label="名称">
               <el-input v-model="form.name" placeholder="前台打卡机" />
@@ -735,7 +735,7 @@ async function onExpandChange(row: any, rows: any[]) {
       <div class="toolbar">
         <el-form inline @submit.prevent="applySearch">
           <el-form-item>
-            <el-input v-model="qInput" placeholder="搜索名称或 publicId" clearable style="width: 240px;" @keyup.enter="applySearch" />
+            <el-input v-model="qInput" placeholder="搜索名称或 publicId" clearable class="search-input" @keyup.enter="applySearch" />
           </el-form-item>
           <el-form-item>
             <el-button type="primary" @click="applySearch">搜索</el-button>
@@ -784,7 +784,7 @@ async function onExpandChange(row: any, rows: any[]) {
                                 </el-descriptions>
 
                                 <el-form label-position="top" class="device-config" @submit.prevent>
-                                  <el-row :gutter="12">
+                                  <el-row :gutter="10">
                                     <el-col :span="8">
                                       <el-form-item label="设备类型">
                                         <el-select
@@ -984,7 +984,7 @@ async function onExpandChange(row: any, rows: any[]) {
           </template>
         </el-table-column>
 
-        <el-table-column label="设备" min-width="200">
+        <el-table-column label="设备" min-width="180">
           <template #default="{ row: device }">
             <div class="strong">{{ device.name }}</div>
             <div class="muted mono">{{ device.publicId }}</div>
@@ -998,13 +998,13 @@ async function onExpandChange(row: any, rows: any[]) {
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="90">
           <template #default="{ row: device }">
             <el-tag :type="tagType(statusBadge(device).class)" effect="light">{{ statusBadge(device).label }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="凭据" width="130">
+        <el-table-column label="凭据" width="120">
           <template #default="{ row: device }">
             <el-tag :type="device.signingKeySet ? 'success' : 'danger'" effect="light">
               {{ device.signingKeySet ? '令牌 + HMAC' : '缺少签名密钥' }}
@@ -1012,17 +1012,17 @@ async function onExpandChange(row: any, rows: any[]) {
           </template>
         </el-table-column>
 
-        <el-table-column label="最后活跃" width="170">
+        <el-table-column label="最后活跃" width="160">
           <template #default="{ row: device }">
             <span class="muted">{{ formatDateTime(device.lastSeenAt) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="有效令牌" width="90">
+        <el-table-column label="有效令牌" width="80">
           <template #default="{ row: device }">{{ device.activeTokens }}</template>
         </el-table-column>
 
-        <el-table-column label="操作" width="240" align="right">
+        <el-table-column label="操作" width="210" align="right">
           <template #default="{ row: device }">
             <div class="row-actions">
               <el-button
@@ -1054,3 +1054,109 @@ async function onExpandChange(row: any, rows: any[]) {
     </el-card>
   </section>
 </template>
+
+<style scoped>
+.card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.search-input {
+  width: 230px;
+}
+
+.toolbar {
+  margin-bottom: 8px;
+}
+
+.toolbar :deep(.el-form .el-form-item) {
+  margin-bottom: 0;
+  margin-right: 8px;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+:deep(.el-card__header) {
+  padding: 8px 12px;
+}
+
+:deep(.el-card__body) {
+  padding: 10px 12px;
+}
+
+.el-card :deep(.el-form-item) {
+  margin-bottom: 8px;
+}
+
+.el-card :deep(.el-form-item__label) {
+  line-height: 1.4;
+  margin-bottom: 2px;
+}
+
+:deep(.el-table td.el-table__cell),
+:deep(.el-table th.el-table__cell) {
+  padding: 5px 0;
+}
+
+.detail-title {
+  margin: 4px 0 2px;
+}
+
+.history-block {
+  gap: 8px;
+}
+
+.history-summary .stat {
+  padding: 8px 10px;
+}
+
+.history-summary .stat strong {
+  font-size: 15px;
+}
+
+.history-grid {
+  gap: 10px;
+}
+
+.activity-list {
+  gap: 4px;
+}
+
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.secret-row .secret {
+  flex: 1;
+  min-width: 0;
+  margin: 4px 0;
+  padding: 6px 10px;
+}
+
+.secret-head {
+  margin-bottom: 4px;
+}
+
+.secret-card {
+  margin-top: 10px;
+}
+</style>

@@ -330,7 +330,7 @@ async function deleteFace() {
               v-model="qInput"
               placeholder="搜索编号、uid、姓名或部门"
               clearable
-              style="width: 260px;"
+              class="search-input"
               @keyup.enter="applySearch"
             />
           </el-form-item>
@@ -366,51 +366,51 @@ async function deleteFace() {
         stripe
         empty-text="还没有人员，点右上角新增"
       >
-        <el-table-column label="编号" width="130">
+        <el-table-column label="编号" width="120">
           <template #default="{ row }">
             <span class="mono muted">{{ row.code || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="uid" width="140">
+        <el-table-column label="uid" width="130">
           <template #default="{ row }">
             <span class="mono">{{ row.uid }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="姓名" min-width="110">
+        <el-table-column label="姓名" min-width="100">
           <template #default="{ row }">
             <el-input v-if="editingId === row.id" v-model="editForm.name" size="small" />
             <span v-else class="strong">{{ row.name }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="部门" min-width="100">
+        <el-table-column label="部门" min-width="90">
           <template #default="{ row }">
             <el-input v-if="editingId === row.id" v-model="editForm.department" size="small" />
             <span v-else>{{ row.department || '—' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="80">
+        <el-table-column label="状态" width="76">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.status)" effect="light">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="人脸" width="90">
+        <el-table-column label="人脸" width="84">
           <template #default="{ row }">
             <el-tag :type="faceTagType(row.face?.status)" effect="light">{{ faceStatusLabel(row.face?.status) }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="创建时间" width="165">
+        <el-table-column label="创建时间" width="160">
           <template #default="{ row }">
             <span class="muted">{{ formatDateTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="230" align="right">
+        <el-table-column label="操作" width="210" align="right">
           <template #default="{ row }">
             <template v-if="editingId === row.id">
               <el-button size="small" type="primary" @click="saveEdit(row)">保存</el-button>
@@ -608,7 +608,11 @@ async function deleteFace() {
 .head-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.search-input {
+  width: 240px;
 }
 
 .toolbar {
@@ -627,7 +631,7 @@ async function deleteFace() {
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 .row-actions {
@@ -635,6 +639,10 @@ async function deleteFace() {
   justify-content: flex-end;
   align-items: center;
   gap: 8px;
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .face-actions {
@@ -718,5 +726,14 @@ async function deleteFace() {
   align-items: center;
   gap: 10px;
   font-size: 13px;
+}
+
+:deep(.el-card__body) {
+  padding: 10px 12px;
+}
+
+:deep(.el-table td.el-table__cell),
+:deep(.el-table th.el-table__cell) {
+  padding: 5px 0;
 }
 </style>

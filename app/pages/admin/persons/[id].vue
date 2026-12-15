@@ -156,7 +156,7 @@ async function toggleArchive() {
         </p>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 12px;">
+      <el-card shadow="never" style="margin-top: 8px;">
         <template #header>
           <div class="card-head">
             <h2>近 30 天打卡分布</h2>
@@ -178,7 +178,7 @@ async function toggleArchive() {
         </div>
       </el-card>
 
-      <el-card shadow="never" style="margin-top: 12px;">
+      <el-card shadow="never" style="margin-top: 8px;">
         <template #header>
           <div class="card-head">
             <h2>打卡记录</h2>
@@ -256,7 +256,7 @@ async function toggleArchive() {
 .head-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .card-head {
@@ -264,6 +264,7 @@ async function toggleArchive() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 0;
 }
 
 .card-head h2 {
@@ -279,8 +280,8 @@ async function toggleArchive() {
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
+  gap: 2px;
+  padding: 7px 10px;
   background: var(--bg, #f7f8fa);
   border-radius: 10px;
 }
@@ -298,7 +299,7 @@ async function toggleArchive() {
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  height: 110px;
+  height: 90px;
   padding-top: 4px;
 }
 
@@ -328,7 +329,7 @@ async function toggleArchive() {
 
 .meta-json {
   margin: 0;
-  padding: 12px;
+  padding: 8px 10px;
   background: #101828;
   color: #e4e7ec;
   border-radius: 8px;
@@ -339,6 +340,19 @@ async function toggleArchive() {
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 10px;
+  margin-top: 8px;
+}
+
+:deep(.el-card__header) {
+  padding: 8px 12px;
+}
+
+:deep(.el-card__body) {
+  padding: 10px 12px;
+}
+
+:deep(.el-table td.el-table__cell),
+:deep(.el-table th.el-table__cell) {
+  padding: 5px 0;
 }
 </style>
