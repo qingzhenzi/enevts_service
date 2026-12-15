@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# enevts 全栈一键启动：4 个容器（proxy → control → face-service → engine）。
+# enevts 全栈一键启动：4 个容器（proxy → control → face-service → engine），可选 cloudflared。
 #
 # 本机验证（默认，8080/8443，自签证书）：
 #   ./scripts/stack-up.sh
 #   → 打开 https://localhost:8443
 #
 # 生产（Caddy 自动申请证书，需要 80/443 可达）：
-#   SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
+#   ./scripts/stack-up.sh --site events.example.com
+#   # 或 SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
+#
+# Cloudflare Tunnel（写入 .env 并自动启用 tunnel profile）：
+#   ./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN>
+#   # 或从文件读，避免 token 进 shell 历史：
+#   ./scripts/stack-up.sh --token-file /path/to/token.txt
 #
 # 改了代码要重新构建镜像时：
 #   ./scripts/stack-up.sh --build
@@ -15,7 +21,7 @@
 #       ./scripts/stack-up.sh --down -v      （连数据一起删）
 #
 # 可选环境变量：HTTP_PORT / HTTPS_PORT / FACE_BURST_MIN_FRAMES / FACE_ENGINE_WORKERS
-# 另：.env 里配置 CLOUDFLARE_TUNNEL_TOKEN 即自动启用 cloudflared（tunnel profile）。
+# --site / --token 会持久化到 .env；SITE_ADDRESS / CLOUDFLARE_TUNNEL_TOKEN 环境变量仍可覆盖。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,20 +30,84 @@ say() { printf '• %s\n' "$*"; }
 ok()  { printf '✓ %s\n' "$*"; }
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
+usage() {
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+}
+
+set_env_var() { # key value：更新 .env（不存在则追加），保留文件其余内容
+  local key="$1" value="$2" tmp
+  tmp=$(mktemp .env.XXXXXX)
+  if ! awk -v k="$key" -v v="$value" '
+    index($0, k "=") == 1 { print k "=" v; found = 1; next }
+    { print }
+    END { if (!found) print k "=" v }
+  ' .env >"$tmp"; then
+    rm -f "$tmp"
+    die "写入 .env 失败"
+  fi
+  chmod 600 "$tmp"
+  mv "$tmp" .env
+}
+
+get_env_var() { # key：读取 .env 中最后一个同名项
+  local key="$1"
+  awk -v k="$key" '
+    index($0, k "=") == 1 { v = substr($0, length(k) + 2) }
+    END { print v }
+  ' .env 2>/dev/null || true
+}
+
 command -v docker >/dev/null 2>&1 || die "未安装 docker"
 docker compose version >/dev/null 2>&1 || die "需要 docker compose v2（docker compose version）"
 
 COMPOSE=(docker compose -f compose.prod.yaml)
 BUILD=0
 DOWN=0
-for arg in "$@"; do
-  case "$arg" in
-    --build) BUILD=1 ;;
-    --down)  DOWN=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
-    *) die "未知参数：$arg（可用：--build / --down）" ;;
+VOLUMES=0
+SITE_ARG=""
+TOKEN_ARG=""
+TOKEN_FILE=""
+while (($#)); do
+  case "$1" in
+    --build) BUILD=1; shift ;;
+    --down)  DOWN=1; shift ;;
+    -v|--volumes) VOLUMES=1; shift ;;
+    --site) [[ $# -ge 2 ]] || die "--site 需要域名"; SITE_ARG="$2"; shift 2 ;;
+    --site=*) SITE_ARG="${1#*=}"; shift ;;
+    --token) [[ $# -ge 2 ]] || die "--token 需要 token 值"; TOKEN_ARG="$2"; shift 2 ;;
+    --token=*) TOKEN_ARG="${1#*=}"; shift ;;
+    --token-file) [[ $# -ge 2 ]] || die "--token-file 需要文件路径"; TOKEN_FILE="$2"; shift 2 ;;
+    --token-file=*) TOKEN_FILE="${1#*=}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "未知参数：$1（--help 查看用法）" ;;
   esac
 done
+
+if (( VOLUMES && ! DOWN )); then
+  die "-v 只能与 --down 一起使用"
+fi
+if [[ -n "$TOKEN_ARG" && -n "$TOKEN_FILE" ]]; then
+  die "--token 与 --token-file 只能二选一"
+fi
+if [[ -n "$TOKEN_ARG" || -n "$TOKEN_FILE" || -n "$SITE_ARG" ]]; then
+  [[ -f .env ]] || die ".env 不存在：cp .env.example .env 后填 NUXT_APP_SECRET"
+fi
+if [[ -n "$TOKEN_FILE" ]]; then
+  [[ -f "$TOKEN_FILE" ]] || die "--token-file 不存在：$TOKEN_FILE"
+  TOKEN_ARG=$(tr -d '[:space:]' <"$TOKEN_FILE")
+fi
+if [[ -n "$TOKEN_ARG" ]]; then
+  [[ -n "${TOKEN_ARG// /}" ]] || die "--token 不能为空"
+  set_env_var CLOUDFLARE_TUNNEL_TOKEN "$TOKEN_ARG"
+  export CLOUDFLARE_TUNNEL_TOKEN="$TOKEN_ARG"
+  say "已把 CLOUDFLARE_TUNNEL_TOKEN 写入 .env"
+fi
+if [[ -n "$SITE_ARG" ]]; then
+  [[ -n "${SITE_ARG// /}" ]] || die "--site 不能为空"
+  set_env_var SITE_ADDRESS "$SITE_ARG"
+  export SITE_ADDRESS="$SITE_ARG"
+  say "已把 SITE_ADDRESS=$SITE_ARG 写入 .env"
+fi
 
 # 配了 Cloudflare Tunnel token 才启用 cloudflared（compose profile: tunnel）。
 if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.\+' .env 2>/dev/null; then
@@ -46,8 +116,13 @@ if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || grep -q '^CLOUDFLARE_TUNNEL_TOKEN=
 fi
 
 if (( DOWN )); then
-  say "停止容器（数据卷保留，--down -v 才删数据）"
-  "${COMPOSE[@]}" down
+  if (( VOLUMES )); then
+    say "停止容器并删除数据卷"
+    "${COMPOSE[@]}" down -v
+  else
+    say "停止容器（数据卷保留，--down -v 才删数据）"
+    "${COMPOSE[@]}" down
+  fi
   ok "已停止"
   exit 0
 fi
@@ -83,6 +158,10 @@ fi
 # 构建会在 Dockerfile COPY 处直接失败——按 face-engine/README.md 第 8 节准备资产后重试。
 
 # ---------- 4. 对外地址 ----------
+if [[ -z "${SITE_ADDRESS:-}" ]]; then
+  SITE_ADDRESS=$(get_env_var SITE_ADDRESS)
+fi
+export SITE_ADDRESS="${SITE_ADDRESS:-}"
 if [[ "${SITE_ADDRESS:-localhost}" == "localhost" ]]; then
   export SITE_ADDRESS=localhost
   export HTTP_PORT="${HTTP_PORT:-8080}"

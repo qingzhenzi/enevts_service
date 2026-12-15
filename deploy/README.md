@@ -31,13 +31,18 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 
 ```bash
 ./scripts/stack-up.sh                                   # 本机验证：https://localhost:8443（自签）
-SITE_ADDRESS=events.example.com \
-  ./scripts/stack-up.sh                                 # 生产：80/443 + Caddy 自动证书
+./scripts/stack-up.sh --site events.example.com         # 生产：80/443 + Caddy 自动证书
+./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN> # 写入 .env 并启用 cloudflared
+./scripts/stack-up.sh --token-file /path/to/token.txt   # 从文件读 token
 ./scripts/stack-up.sh --build                           # 改过代码、要重建镜像时
 ./scripts/stack-up.sh --down                            # 停容器（保留数据卷）
+./scripts/stack-up.sh --down -v                         # 连数据卷一起删
+./scripts/stack-up.sh --help                            # 全部参数
 ```
 
-脚本做的事：检查 `.env`/`NUXT_APP_SECRET` → 缺 `data/face-*.env` 就 `pnpm face:keys` → 缺 `FACE_ENGINE_TOKEN` 就生成并写进 `.env` → `up -d`（默认复用本地镜像，缺镜像才构建；引擎镜像已打包 Seeta 资产）→ 轮询 `/health`、`/face/health`、引擎 `healthz` 并确认 `mock:false`。
+`--site` 和 `--token` 会写进 `.env`（保留文件其余内容，权限 600），之后的启动无需重复传参；同名环境变量 `SITE_ADDRESS` / `CLOUDFLARE_TUNNEL_TOKEN` 优先级更高。
+
+脚本做的事：检查 `.env`/`NUXT_APP_SECRET` → 缺 `data/face-*.env` 就 `node scripts/face-keys.mjs` → 缺 `FACE_ENGINE_TOKEN` 就生成并写进 `.env` → `up -d`（默认复用本地镜像，缺镜像才构建；引擎镜像已打包 Seeta 资产）→ 轮询 `/health`、`/face/health`、引擎 `healthz` 并确认 `mock:false`。
 
 手工等价命令：
 
@@ -103,12 +108,14 @@ docker load -i enevts-images.tgz
 ./scripts/stack-up.sh
 ```
 
-5. 生产对外地址与隧道：
+5. 生产对外地址与隧道（CLI 会持久化到 `.env`）：
 
 ```bash
-SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
-# 需要 Cloudflare Tunnel 时，先在 .env 写 CLOUDFLARE_TUNNEL_TOKEN；
-# stack-up.sh 会自动带上 --profile tunnel。
+./scripts/stack-up.sh --site events.example.com
+# 需要 Cloudflare Tunnel 时：
+./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN>
+# 或用文件避免 token 进 shell 历史：
+./scripts/stack-up.sh --token-file /path/to/token.txt
 ```
 
 `FACE_ENGINE_TOKEN` 由 `stack-up.sh` 自动生成并写入 `.env`，无需手工处理。
@@ -151,10 +158,12 @@ SITE_ADDRESS=events.example.com ./scripts/stack-up.sh
 不想直接暴露 80/443 时，可以把入口交给 Cloudflare Tunnel：
 
 1. 在 Cloudflare Zero Trust → Networks → Tunnels 创建隧道，复制 token；
-2. 写入仓库根 `.env`（不要提交）：
+2. 用 CLI 写入仓库根 `.env`（不要提交），或直接进入下一步让脚本写入：
 
 ```bash
-echo "CLOUDFLARE_TUNNEL_TOKEN=<你的 token>" >> .env
+./scripts/stack-up.sh --token <你的 token>
+# 或从文件读取：
+./scripts/stack-up.sh --token-file /path/to/token.txt
 ```
 
 3. 启动（`stack-up.sh` 会自动识别 token 并启用 `tunnel` profile）：
