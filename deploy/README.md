@@ -31,6 +31,7 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 
 ```bash
 ./scripts/stack-up.sh                                   # 本机验证：https://localhost:8443（自签）
+./scripts/stack-up.sh --config                          # 交互式配置 .env 后启动
 ./scripts/stack-up.sh --site events.example.com         # 生产：80/443 + Caddy 自动证书
 ./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN> # 写入 .env 并启用 cloudflared
 ./scripts/stack-up.sh --token-file /path/to/token.txt   # 从文件读 token
@@ -41,6 +42,8 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 ```
 
 `--site` 和 `--token` 会写进 `.env`（保留文件其余内容，权限 600），之后的启动无需重复传参；同名环境变量 `SITE_ADDRESS` / `CLOUDFLARE_TUNNEL_TOKEN` 优先级更高。
+
+交互式配置 `--config`（也可用 `--configure` / `-i`）会逐项询问：站点地址、管理员邮箱、`SETUP_TOKEN`、`CLOUDFLARE_TUNNEL_TOKEN`；回车保留当前值，输入 `-` 清空，token 输入不回显。`.env` 不存在时自动从 `.env.example` 创建，生成缺失的 `NUXT_APP_SECRET`，最后询问是否立即启动。全新 clone、尚无 `.env` 时，直接运行 `./scripts/stack-up.sh` 也会在终端里自动进入同一套交互流程。
 
 脚本做的事：检查 `.env`/`NUXT_APP_SECRET` → 缺 `data/face-*.env` 就 `node scripts/face-keys.mjs` → 缺 `FACE_ENGINE_TOKEN` 就生成并写进 `.env` → `up -d`（默认复用本地镜像，缺镜像才构建；引擎镜像已打包 Seeta 资产）→ 轮询 `/health`、`/face/health`、引擎 `healthz` 并确认 `mock:false`。
 
@@ -77,11 +80,12 @@ curl -k https://localhost:8443/health
 ### 全新部署（不需要旧数据）
 
 1. 安装 Docker Engine + Compose v2；另需 Node（只用于生成人脸密钥，`node scripts/face-keys.mjs` 不依赖 `pnpm install`）。
-2. `git clone` 后进入仓库，复制环境配置并填写：
+2. `git clone` 后进入仓库，交互式生成 `.env`（或手工从示例复制）：
 
 ```bash
-cp .env.example .env
-# 必填：NUXT_APP_SECRET=$(openssl rand -base64 32)、ADMIN_EMAILS、SETUP_TOKEN 等
+./scripts/stack-up.sh --config
+# 此时还没有引擎镜像/资产，最后一句“现在启动？”可以答 n；稍后按第 4 步启动。
+# 或手工：cp .env.example .env，再填 NUXT_APP_SECRET、ADMIN_EMAILS 等
 ```
 
 3. 生成人脸密钥：

@@ -170,6 +170,7 @@ bun run dev
 
 ```bash
 ./scripts/stack-up.sh                     # 本机验证 → https://localhost:8443（自签）
+./scripts/stack-up.sh --config            # 交互式写入 .env 后启动
 ./scripts/stack-up.sh --build             # 改过代码、要重建镜像
 ./scripts/stack-up.sh --down              # 停容器，保留数据卷
 ./scripts/stack-up.sh --down -v           # 停容器并删除数据卷

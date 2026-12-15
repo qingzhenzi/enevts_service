@@ -14,6 +14,9 @@
 #   # 或从文件读，避免 token 进 shell 历史：
 #   ./scripts/stack-up.sh --token-file /path/to/token.txt
 #
+# 交互式配置（提示输入站点/管理员/Setup token/Tunnel token，可立即启动）：
+#   ./scripts/stack-up.sh --config
+#
 # 改了代码要重新构建镜像时：
 #   ./scripts/stack-up.sh --build
 #
@@ -57,13 +60,81 @@ get_env_var() { # key：读取 .env 中最后一个同名项
   ' .env 2>/dev/null || true
 }
 
-command -v docker >/dev/null 2>&1 || die "未安装 docker"
-docker compose version >/dev/null 2>&1 || die "需要 docker compose v2（docker compose version）"
+trim() {
+  local v="$1"
+  v="${v#"${v%%[![:space:]]*}"}"
+  v="${v%"${v##*[![:space:]]}"}"
+  printf '%s' "$v"
+}
+
+prompt_env() { # key 说明 [secret]：交互写入 .env
+  local key="$1" label="$2" secret="${3:-0}" cur ans
+  cur=$(get_env_var "$key")
+  if (( secret )); then
+    if [[ -n "$cur" ]]; then
+      printf '%s：已配置（回车保留，输入 - 清空，直接粘贴新值覆盖）\n' "$label"
+    else
+      printf '%s：未配置（回车跳过，直接粘贴新值）\n' "$label"
+    fi
+    IFS= read -rsp '  > ' ans || ans=""
+    printf '\n'
+  else
+    if [[ -n "$cur" ]]; then
+      printf '%s（当前：%s）\n' "$label" "$cur"
+    else
+      printf '%s（当前未设置）\n' "$label"
+    fi
+    IFS= read -rp '  > 回车保留 / - 清空 / 新值: ' ans || ans=""
+  fi
+  ans=$(trim "$ans")
+  [[ -z "$ans" ]] && return 0
+  if [[ "$ans" == "-" ]]; then
+    set_env_var "$key" ""
+    return 0
+  fi
+  if [[ "$key" == "SITE_ADDRESS" ]]; then
+    ans="${ans#http://}"
+    ans="${ans#https://}"
+    ans="${ans%/}"
+    [[ -n "$ans" ]] || die "站点地址不能为空"
+  fi
+  set_env_var "$key" "$ans"
+}
+
+configure_interactively() {
+  local start
+  if [[ ! -f .env ]]; then
+    [[ -f .env.example ]] || die ".env 与 .env.example 都不存在"
+    cp .env.example .env
+    chmod 600 .env
+    say "已从 .env.example 创建 .env"
+  fi
+  printf '\n== enevts 交互配置 ==\n'
+  printf '回车保留当前值；输入 - 清空。token 类输入不回显。\n\n'
+  prompt_env SITE_ADDRESS "站点地址（留空=localhost 本机验证）"
+  prompt_env ADMIN_EMAILS "管理员邮箱（逗号分隔）"
+  prompt_env SETUP_TOKEN "首次初始化令牌 SETUP_TOKEN（可选）" 1
+  prompt_env CLOUDFLARE_TUNNEL_TOKEN "Cloudflare Tunnel token（可选）" 1
+
+  if ! grep -q '^NUXT_APP_SECRET=.\+' .env 2>/dev/null; then
+    set_env_var NUXT_APP_SECRET "$(openssl rand -base64 32)"
+    say "已生成 NUXT_APP_SECRET"
+  fi
+  chmod 600 .env
+  say "配置已写入 .env"
+
+  IFS= read -rp $'\n现在启动？[Y/n] ' start || start=""
+  case "${start:-Y}" in
+    [Yy]|[Yy][Ee][Ss]) ;;
+    *) say "已保存配置；稍后执行 ./scripts/stack-up.sh 启动"; exit 0 ;;
+  esac
+}
 
 COMPOSE=(docker compose -f compose.prod.yaml)
 BUILD=0
 DOWN=0
 VOLUMES=0
+INTERACTIVE=0
 SITE_ARG=""
 TOKEN_ARG=""
 TOKEN_FILE=""
@@ -72,6 +143,7 @@ while (($#)); do
     --build) BUILD=1; shift ;;
     --down)  DOWN=1; shift ;;
     -v|--volumes) VOLUMES=1; shift ;;
+    --config|--configure|-i|--interactive) INTERACTIVE=1; shift ;;
     --site) [[ $# -ge 2 ]] || die "--site 需要域名"; SITE_ARG="$2"; shift 2 ;;
     --site=*) SITE_ARG="${1#*=}"; shift ;;
     --token) [[ $# -ge 2 ]] || die "--token 需要 token 值"; TOKEN_ARG="$2"; shift 2 ;;
@@ -86,11 +158,26 @@ done
 if (( VOLUMES && ! DOWN )); then
   die "-v 只能与 --down 一起使用"
 fi
+if (( INTERACTIVE )); then
+  (( DOWN )) && die "--config 不能与 --down 一起使用"
+  if [[ -n "$SITE_ARG" || -n "$TOKEN_ARG" || -n "$TOKEN_FILE" ]]; then
+    die "--config 不能与 --site / --token / --token-file 一起使用"
+  fi
+fi
 if [[ -n "$TOKEN_ARG" && -n "$TOKEN_FILE" ]]; then
   die "--token 与 --token-file 只能二选一"
 fi
+
+# 交互配置：显式 --config，或缺 .env 且在终端里直接启动。
+if (( INTERACTIVE )); then
+  configure_interactively
+elif (( ! DOWN )) && [[ ! -f .env ]] && [[ -t 0 ]] && [[ -z "$SITE_ARG$TOKEN_ARG$TOKEN_FILE" ]]; then
+  say "未找到 .env，进入交互配置"
+  configure_interactively
+fi
+
 if [[ -n "$TOKEN_ARG" || -n "$TOKEN_FILE" || -n "$SITE_ARG" ]]; then
-  [[ -f .env ]] || die ".env 不存在：cp .env.example .env 后填 NUXT_APP_SECRET"
+  [[ -f .env ]] || die ".env 不存在：运行 ./scripts/stack-up.sh --config 交互创建"
 fi
 if [[ -n "$TOKEN_FILE" ]]; then
   [[ -f "$TOKEN_FILE" ]] || die "--token-file 不存在：$TOKEN_FILE"
@@ -108,6 +195,9 @@ if [[ -n "$SITE_ARG" ]]; then
   export SITE_ADDRESS="$SITE_ARG"
   say "已把 SITE_ADDRESS=$SITE_ARG 写入 .env"
 fi
+
+command -v docker >/dev/null 2>&1 || die "未安装 docker"
+docker compose version >/dev/null 2>&1 || die "需要 docker compose v2（docker compose version）"
 
 # 配了 Cloudflare Tunnel token 才启用 cloudflared（compose profile: tunnel）。
 if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.\+' .env 2>/dev/null; then
@@ -128,9 +218,9 @@ if (( DOWN )); then
 fi
 
 # ---------- 1. 控制面 .env ----------
-[[ -f .env ]] || die ".env 不存在：cp .env.example .env 后填 NUXT_APP_SECRET"
+[[ -f .env ]] || die ".env 不存在：运行 ./scripts/stack-up.sh --config 交互创建"
 grep -q '^NUXT_APP_SECRET=.\+' .env \
-  || die ".env 缺少 NUXT_APP_SECRET（生成：openssl rand -hex 32）"
+  || die ".env 缺少 NUXT_APP_SECRET（openssl rand -base64 32，或运行 ./scripts/stack-up.sh --config）"
 
 # ---------- 2. 人脸票据/回执密钥 ----------
 if [[ ! -f data/face-control.env || ! -f data/face-service.env ]]; then
