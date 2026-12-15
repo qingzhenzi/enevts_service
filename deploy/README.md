@@ -43,7 +43,19 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 
 `--site` 和 `--token` 会写进 `.env`（保留文件其余内容，权限 600），之后的启动无需重复传参；同名环境变量 `SITE_ADDRESS` / `CLOUDFLARE_TUNNEL_TOKEN` 优先级更高。
 
-交互式配置 `--config`（也可用 `--configure` / `-i`）会逐项询问：站点地址、管理员邮箱、`SETUP_TOKEN`、`CLOUDFLARE_TUNNEL_TOKEN`；回车保留当前值，输入 `-` 清空，token 输入不回显。`.env` 不存在时自动从 `.env.example` 创建，生成缺失的 `NUXT_APP_SECRET`，最后询问是否立即启动。全新 clone、尚无 `.env` 时，直接运行 `./scripts/stack-up.sh` 也会在终端里自动进入同一套交互流程。
+交互式配置 `--config`（也可用 `--configure` / `-i`）会带说明逐项询问，每项都显示当前值、默认选择和用途；回车保留当前值，输入 `-` 清空，token/密钥输入不回显。`.env` 不存在时自动从 `.env.example` 创建，生成缺失的 `NUXT_APP_SECRET`，保存前打印配置摘要，最后询问是否立即启动。全新 clone、尚无 `.env` 时，直接运行 `./scripts/stack-up.sh` 也会在终端里自动进入同一套交互流程。
+
+| 配置项 | 作用 |
+| --- | --- |
+| 部署入口 / `SITE_ADDRESS` | 本机验证（`localhost:8080/8443` 自签）或生产（真实域名，80/443 自动证书） |
+| `ADMIN_EMAILS` | 这些邮箱登录后强制为管理员 |
+| `SUPER_ADMIN_EMAILS` | 系统内不可改角色、不可封禁的超级管理员 |
+| `SETUP_TOKEN` | 首次 `/setup` 创建管理员时校验的一次性令牌，可选择自动生成/手动输入/不设置 |
+| 微软登录 | 可选；填写 Client ID / Secret / Tenant，不配也能用邮箱+密码+动态码登录 |
+| `CLOUDFLARE_TUNNEL_TOKEN` | 可选；开启后启动时自动运行 `cloudflared`，Public Hostname 指向 `http://proxy:80` |
+| `NUXT_APP_SECRET` | 会话与设备凭据加密密钥，缺失时自动生成并提示妥善保存 |
+
+人脸票据/回执密钥与 `FACE_ENGINE_TOKEN` 不在这里询问，启动时会自动检查并补齐。注册域名、自动注册策略、限流、人脸识别阈值等在管理员后台「设置」页调整；其余部署参数见 `.env.example`。
 
 脚本做的事：检查 `.env`/`NUXT_APP_SECRET` → 缺 `data/face-*.env` 就 `node scripts/face-keys.mjs` → 缺 `FACE_ENGINE_TOKEN` 就生成并写进 `.env` → `up -d`（默认复用本地镜像，缺镜像才构建；引擎镜像已打包 Seeta 资产）→ 轮询 `/health`、`/face/health`、引擎 `healthz` 并确认 `mock:false`。
 

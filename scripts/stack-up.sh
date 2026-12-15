@@ -67,24 +67,106 @@ trim() {
   printf '%s' "$v"
 }
 
-prompt_env() { # key 说明 [secret]：交互写入 .env
-  local key="$1" label="$2" secret="${3:-0}" cur ans
+normalize_site() {
+  local v="$1"
+  v="${v#http://}"
+  v="${v#https://}"
+  v="${v%/}"
+  printf '%s' "$v"
+}
+
+select_option() { # 标题 默认序号(从 1 开始) 选项...
+  local title="$1" def="$2"; shift 2
+  local -a opts=("$@")
+  local i input
+  while true; do
+    printf '\n%s\n' "$title"
+    for i in "${!opts[@]}"; do
+      printf '  %d) %s\n' "$((i + 1))" "${opts[$i]}"
+    done
+    printf '  请选择 [%s]: ' "$def"
+    if ! IFS= read -r input; then
+      input="$def"
+    fi
+    input=$(trim "$input")
+    [[ -z "$input" ]] && input="$def"
+    if [[ "$input" =~ ^[0-9]+$ ]] && (( input >= 1 && input <= ${#opts[@]} )); then
+      SELECTED_INDEX=$((input - 1))
+      return 0
+    fi
+    say "无效选择：请输入 1-${#opts[@]} 的数字"
+  done
+}
+
+ask_yes_no() { # 问题 默认值(y/n)
+  local prompt="$1" def="${2:-y}" hint ans
+  if [[ "$def" == "n" ]]; then hint="[y/N]"; else hint="[Y/n]"; fi
+  while true; do
+    printf '%s %s: ' "$prompt" "$hint"
+    if ! IFS= read -r ans; then
+      ans="$def"
+    fi
+    ans=$(trim "${ans:-$def}")
+    case "${ans,,}" in
+      y|yes|是) return 0 ;;
+      n|no|否) return 1 ;;
+      *) say "请输入 y 或 n" ;;
+    esac
+  done
+}
+
+read_value() { # 提示 默认值：结果输出到 stdout；EOF 且无默认值时返回 1
+  local prompt="$1" def="${2:-}" ans
+  if [[ -n "$def" ]]; then
+    printf '%s [%s]: ' "$prompt" "$def" >&2
+  else
+    printf '%s: ' "$prompt" >&2
+  fi
+  if ! IFS= read -r ans; then
+    [[ -n "$def" ]] || return 1
+    printf '%s' "$def"
+    return 0
+  fi
+  ans=$(trim "$ans")
+  printf '%s' "${ans:-$def}"
+}
+
+display_env() { # key：展示当前值
+  local v
+  v=$(get_env_var "$1")
+  printf '%s' "${v:-（未设置）}"
+}
+
+secret_state() { # key：只显示是否已设置
+  if [[ -n "$(get_env_var "$1")" ]]; then
+    printf '已设置'
+  else
+    printf '未设置'
+  fi
+}
+
+prompt_env() { # key 标题 secret 说明：交互写入 .env
+  local key="$1" label="$2" secret="${3:-0}" desc="${4:-}" cur ans
   cur=$(get_env_var "$key")
+  printf '\n%s\n' "$label"
+  [[ -n "$desc" ]] && printf '  说明：%s\n' "$desc"
   if (( secret )); then
     if [[ -n "$cur" ]]; then
-      printf '%s：已配置（回车保留，输入 - 清空，直接粘贴新值覆盖）\n' "$label"
+      printf '  当前：已配置（回车保留 / - 清空 / 直接粘贴新值覆盖）\n'
     else
-      printf '%s：未配置（回车跳过，直接粘贴新值）\n' "$label"
+      printf '  当前：未配置（回车跳过 / 直接粘贴新值）\n'
     fi
-    IFS= read -rsp '  > ' ans || ans=""
+    printf '  > '
+    IFS= read -rsp '' ans || ans=""
     printf '\n'
   else
     if [[ -n "$cur" ]]; then
-      printf '%s（当前：%s）\n' "$label" "$cur"
+      printf '  当前：%s\n' "$cur"
     else
-      printf '%s（当前未设置）\n' "$label"
+      printf '  当前：未设置\n'
     fi
-    IFS= read -rp '  > 回车保留 / - 清空 / 新值: ' ans || ans=""
+    printf '  > 回车保留 / - 清空 / 新值: '
+    IFS= read -r ans || ans=""
   fi
   ans=$(trim "$ans")
   [[ -z "$ans" ]] && return 0
@@ -93,16 +175,17 @@ prompt_env() { # key 说明 [secret]：交互写入 .env
     return 0
   fi
   if [[ "$key" == "SITE_ADDRESS" ]]; then
-    ans="${ans#http://}"
-    ans="${ans#https://}"
-    ans="${ans%/}"
+    ans=$(normalize_site "$ans")
     [[ -n "$ans" ]] || die "站点地址不能为空"
   fi
   set_env_var "$key" "$ans"
 }
 
 configure_interactively() {
-  local start
+  local current_site def_site ans
+  local cur_setup cur_cf cur_ms_id
+  local mode_default setup_default cf_default ms_default token site redirect_uri
+
   if [[ ! -f .env ]]; then
     [[ -f .env.example ]] || die ".env 与 .env.example 都不存在"
     cp .env.example .env
@@ -110,24 +193,192 @@ configure_interactively() {
     say "已从 .env.example 创建 .env"
   fi
   printf '\n== enevts 交互配置 ==\n'
-  printf '回车保留当前值；输入 - 清空。token 类输入不回显。\n\n'
-  prompt_env SITE_ADDRESS "站点地址（留空=localhost 本机验证）"
-  prompt_env ADMIN_EMAILS "管理员邮箱（逗号分隔）"
-  prompt_env SETUP_TOKEN "首次初始化令牌 SETUP_TOKEN（可选）" 1
-  prompt_env CLOUDFLARE_TUNNEL_TOKEN "Cloudflare Tunnel token（可选）" 1
+  printf '修改写入仓库根 .env（权限 600）。回车使用方括号里的默认值；输入 - 可清空对应项。\n'
+  printf 'token / 密钥输入不回显。\n'
+
+  # ---------- 部署入口 ----------
+  current_site=$(get_env_var SITE_ADDRESS)
+  mode_default=1
+  if [[ -n "$current_site" && "$current_site" != "localhost" ]]; then
+    mode_default=2
+  fi
+  select_option $'部署入口\n  本机验证：只监听 localhost:8080/8443，自签证书，不占用 80/443。\n  生产：用真实域名监听 80/443，Caddy 自动申请证书。' "$mode_default" \
+    "本机验证（localhost，8080/8443，自签）" \
+    "生产（真实域名，80/443，自动证书）"
+  if (( SELECTED_INDEX == 0 )); then
+    set_env_var SITE_ADDRESS localhost
+    printf '  → 站点地址：localhost\n'
+  else
+    def_site=""
+    if [[ -n "$current_site" && "$current_site" != "localhost" ]]; then
+      def_site="$current_site"
+    fi
+    while true; do
+      ans=$(read_value "站点域名（如 events.example.com，不要带 http://）" "$def_site") \
+        || die "未提供站点域名，已取消"
+      ans=$(normalize_site "$ans")
+      if [[ -z "$ans" || "$ans" == "localhost" ]]; then
+        say "生产模式需要真实域名（不能是 localhost）"
+        def_site=""
+        continue
+      fi
+      if [[ "$ans" =~ [[:space:]] || "$ans" == */* ]]; then
+        say "域名格式不正确，只填域名（如 events.example.com）"
+        def_site=""
+        continue
+      fi
+      set_env_var SITE_ADDRESS "$ans"
+      printf '  → 站点地址：%s\n' "$ans"
+      break
+    done
+  fi
+
+  # ---------- 账号与初始化 ----------
+  printf '\n-- 账号与初始化 --\n'
+  prompt_env ADMIN_EMAILS "管理员邮箱 ADMIN_EMAILS" 0 \
+    "逗号分隔。这些邮箱登录后强制为 admin，可进入后台；留空不影响已有管理员。"
+  prompt_env SUPER_ADMIN_EMAILS "超级管理员邮箱 SUPER_ADMIN_EMAILS" 0 \
+    "逗号分隔。系统内不可修改角色、不可封禁；建议填你自己控制的邮箱。"
+
+  printf '\n首次初始化令牌 SETUP_TOKEN\n'
+  printf '  有什么用：users 表为空时，访问 /setup 创建第一个管理员必须输入它；创建成功后入口自动关闭。\n'
+  printf '  公网部署建议设置，避免别人抢先创建管理员。\n'
+  cur_setup=$(get_env_var SETUP_TOKEN)
+  if [[ -n "$cur_setup" ]]; then setup_default=1; else setup_default=2; fi
+  select_option "SETUP_TOKEN 选择（当前：$([[ -n "$cur_setup" ]] && printf '已设置' || printf '未设置')）" "$setup_default" \
+    "保持当前" \
+    "自动生成随机 token（推荐）" \
+    "手动输入" \
+    "不设置（清空）"
+  case $SELECTED_INDEX in
+    0) ;;
+    1)
+      set_env_var SETUP_TOKEN "$(openssl rand -hex 24)"
+      printf '  → 已生成 48 位十六进制 token 并写入 .env\n'
+      ;;
+    2) prompt_env SETUP_TOKEN "SETUP_TOKEN" 1 "输入后保存；回车保留当前值。" ;;
+    3) set_env_var SETUP_TOKEN ""; printf '  → 已清空 SETUP_TOKEN\n' ;;
+  esac
+
+  # ---------- 微软登录 ----------
+  printf '\n-- 微软登录（可选） --\n'
+  site=$(get_env_var SITE_ADDRESS)
+  site=${site:-localhost}
+  if [[ "$site" == "localhost" ]]; then
+    redirect_uri="https://localhost:8443/auth/microsoft"
+  else
+    redirect_uri="https://${site}/auth/microsoft"
+  fi
+  printf '  不配置也能用邮箱 + 密码 + 动态码登录。\n'
+  printf '  配置后在 Azure Portal → Entra ID → 应用注册 中把 Redirect URI 设为：%s\n' "$redirect_uri"
+  cur_ms_id=$(get_env_var NUXT_OAUTH_MICROSOFT_CLIENT_ID)
+  if [[ -n "$cur_ms_id" ]]; then ms_default=3; else ms_default=1; fi
+  select_option "微软登录选择（当前：$([[ -n "$cur_ms_id" ]] && printf '已配置' || printf '未配置')）" "$ms_default" \
+    "不配置（清除，使用邮箱+密码+动态码）" \
+    "配置微软登录" \
+    "保持当前"
+  case $SELECTED_INDEX in
+    0)
+      set_env_var NUXT_OAUTH_MICROSOFT_CLIENT_ID ""
+      set_env_var NUXT_OAUTH_MICROSOFT_CLIENT_SECRET ""
+      set_env_var NUXT_OAUTH_MICROSOFT_TENANT ""
+      printf '  → 已清除微软登录配置\n'
+      ;;
+    1)
+      prompt_env NUXT_OAUTH_MICROSOFT_CLIENT_ID "微软登录 Client ID" 0 \
+        "Azure 应用注册里的 Application (client) ID。"
+      prompt_env NUXT_OAUTH_MICROSOFT_CLIENT_SECRET "微软登录 Client Secret" 1 \
+        "Azure 应用注册里生成的客户端密码；输入不回显。"
+      prompt_env NUXT_OAUTH_MICROSOFT_TENANT "微软登录租户 Tenant" 0 \
+        "填组织/目录(租户) ID 可限制只允许该组织账号；留空则使用 common（多租户）。"
+      if [[ -z "$(get_env_var NUXT_OAUTH_MICROSOFT_TENANT)" ]]; then
+        set_env_var NUXT_OAUTH_MICROSOFT_TENANT common
+      fi
+      if [[ -z "$(get_env_var NUXT_OAUTH_MICROSOFT_CLIENT_ID)" \
+        || -z "$(get_env_var NUXT_OAUTH_MICROSOFT_CLIENT_SECRET)" ]]; then
+        say "警告：Client ID 或 Client Secret 为空，微软登录暂不可用（可稍后再次 --config 补全）"
+      fi
+      ;;
+    2) ;;
+  esac
+
+  # ---------- Cloudflare Tunnel ----------
+  printf '\n-- Cloudflare Tunnel（可选） --\n'
+  printf '  是什么：cloudflared 主动连到 Cloudflare，公网请求经 Tunnel 转发给 Caddy，不必直接暴露 80/443。\n'
+  printf '  准备：在 Cloudflare Zero Trust → Networks → Tunnels 创建隧道并复制 token；\n'
+  printf '        该隧道的 Public Hostname → Service 填 http://proxy:80。\n'
+  cur_cf=$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)
+  if [[ -n "$cur_cf" ]]; then cf_default=4; else cf_default=1; fi
+  select_option "Cloudflare Tunnel 选择（当前：$([[ -n "$cur_cf" ]] && printf '已配置' || printf '未配置')）" "$cf_default" \
+    "不启用（清除 token）" \
+    "粘贴 token 启用" \
+    "从文件读取 token 启用" \
+    "保持当前"
+  case $SELECTED_INDEX in
+    0)
+      set_env_var CLOUDFLARE_TUNNEL_TOKEN ""
+      printf '  → 已清除 token，Cloudflare Tunnel 不启用\n'
+      ;;
+    1)
+      prompt_env CLOUDFLARE_TUNNEL_TOKEN "Cloudflare Tunnel token" 1 \
+        "直接粘贴 token；输入不回显。"
+      ;;
+    2)
+      while true; do
+        ans=$(read_value "token 文件路径" "") || die "未提供 token 文件，已取消"
+        if [[ -z "$ans" ]]; then
+          say "文件路径不能为空"
+          continue
+        fi
+        if [[ ! -f "$ans" ]]; then
+          say "文件不存在：$ans"
+          continue
+        fi
+        token=$(tr -d '[:space:]' <"$ans")
+        if [[ -z "$token" ]]; then
+          say "文件为空：$ans"
+          continue
+        fi
+        set_env_var CLOUDFLARE_TUNNEL_TOKEN "$token"
+        printf '  → 已从文件写入 token\n'
+        break
+      done
+      ;;
+    3) ;;
+  esac
+  if [[ -n "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
+    printf '  → Tunnel 已配置：启动时会自动带 --profile tunnel 运行 cloudflared\n'
+  fi
 
   if ! grep -q '^NUXT_APP_SECRET=.\+' .env 2>/dev/null; then
     set_env_var NUXT_APP_SECRET "$(openssl rand -base64 32)"
-    say "已生成 NUXT_APP_SECRET"
+    printf '\n• 已自动生成 NUXT_APP_SECRET（会话加密密钥；丢失会导致登录态和设备凭据失效）\n'
   fi
   chmod 600 .env
-  say "配置已写入 .env"
+  printf '\n== 配置摘要（已写入 .env） ==\n'
+  site=$(get_env_var SITE_ADDRESS)
+  site=${site:-localhost}
+  if [[ "$site" == "localhost" ]]; then
+    printf '  部署入口：本机验证 → https://localhost:8443\n'
+  else
+    printf '  部署入口：生产 → https://%s\n' "$site"
+  fi
+  printf '  管理员邮箱：%s\n' "$(display_env ADMIN_EMAILS)"
+  printf '  超级管理员：%s\n' "$(display_env SUPER_ADMIN_EMAILS)"
+  printf '  初始化令牌 SETUP_TOKEN：%s\n' "$(secret_state SETUP_TOKEN)"
+  printf '  微软登录：%s\n' "$(secret_state NUXT_OAUTH_MICROSOFT_CLIENT_ID)"
+  printf '  Cloudflare Tunnel：%s\n' "$(secret_state CLOUDFLARE_TUNNEL_TOKEN)"
+  printf '  NUXT_APP_SECRET：%s\n' "$(secret_state NUXT_APP_SECRET)"
+  printf '  人脸密钥 / 引擎 token：启动时自动补齐（data/face-*.env、.env）\n'
+  if [[ "$site" != "localhost" && -z "$(get_env_var CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
+    printf '  提示：未启用 Tunnel，服务器 80/443 需要能从公网访问（Caddy 申请证书和访问都依赖它）。\n'
+  fi
+  printf '\n后台「设置」页还可调整注册域名、自动注册、限流、人脸阈值等；其他部署参数见 .env.example。\n'
 
-  IFS= read -rp $'\n现在启动？[Y/n] ' start || start=""
-  case "${start:-Y}" in
-    [Yy]|[Yy][Ee][Ss]) ;;
-    *) say "已保存配置；稍后执行 ./scripts/stack-up.sh 启动"; exit 0 ;;
-  esac
+  if ! ask_yes_no $'\n配置已保存，现在启动？' y; then
+    say "已保存配置；稍后执行 ./scripts/stack-up.sh 启动"
+    exit 0
+  fi
 }
 
 COMPOSE=(docker compose -f compose.prod.yaml)
