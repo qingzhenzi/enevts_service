@@ -116,6 +116,15 @@ const dateText = computed(() => new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
 }).format(clockNow.value))
 
+const modeLabel = computed(() => config.value?.mode === 'verify' ? '1:1' : '1:N')
+
+const modeParameters = computed(() => {
+  const meta = config.value?.meta ?? {}
+  const security = typeof meta.securityLevel === 'string' ? meta.securityLevel : 'L1'
+  const frame = typeof meta.frameMode === 'string' ? meta.frameMode : 'off'
+  return `${security} · ${frame}`
+})
+
 const setupTitle = computed(() => config.value ? '刷脸终端设置' : '注册刷脸终端')
 
 const setupDescription = computed(() => config.value
@@ -1027,7 +1036,7 @@ onBeforeUnmount(cleanup)
           <div class="face-brand">
             <div>
               <strong>{{ displayLabel }}</strong>
-              <span>{{ config.mode === 'verify' ? '1:1 核验' : '1:N 自动识别' }} · {{ config.direction === 'out' ? '离开打卡' : '进入打卡' }}</span>
+              <span>{{ modeLabel }} · {{ modeParameters }}</span>
             </div>
           </div>
           <div class="face-top-actions">
@@ -1254,7 +1263,7 @@ onBeforeUnmount(cleanup)
   display: block;
   margin-top: 2px;
   color: rgba(248, 250, 252, 0.66);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .face-top-actions {
@@ -1274,13 +1283,13 @@ onBeforeUnmount(cleanup)
 
 .face-clock small {
   color: rgba(248, 250, 252, 0.62);
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .face-clock strong {
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .face-action,
