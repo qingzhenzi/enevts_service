@@ -1,8 +1,5 @@
 export type CheckinDirection = 'in' | 'out'
 
-/** 同一设备上同一人员的刷脸打卡冷却（服务端强制） */
-export const FACE_CHECKIN_COOLDOWN_MS = 60_000
-
 /**
  * 归一化打卡方向。
  * - null：没传

@@ -526,6 +526,34 @@ export function attendanceSlotsOrDefault(input: unknown): AttendanceSlotDefiniti
   return normalizeAttendanceSlots(input) ?? ATTENDANCE_SLOTS.map(slot => ({ ...slot }))
 }
 
+export interface AttendanceSlotWindow {
+  slot: AttendanceSlotDefinition
+  dayKey: string
+  start: Date
+  end: Date
+}
+
+/** 找出某个时刻所在的考勤时段（按东八区自然日）；不在任何时段内返回 null */
+export function attendanceSlotAt(
+  date: Date | string | number,
+  slots: AttendanceSlotDefinition[] = ATTENDANCE_SLOTS,
+): AttendanceSlotWindow | null {
+  const at = date instanceof Date ? date : new Date(date)
+  if (Number.isNaN(at.getTime())) return null
+  const dayKey = shanghaiDayKey(at)
+  const dayStart = new Date(`${dayKey}T00:00:00+08:00`).getTime()
+  const minute = (at.getTime() - dayStart) / 60_000
+  if (minute < 0 || minute >= 24 * 60) return null
+  const slot = slots.find(item => minute >= item.startMinute && minute < item.endMinute)
+  if (!slot) return null
+  return {
+    slot,
+    dayKey,
+    start: new Date(dayStart + slot.startMinute * 60_000),
+    end: new Date(dayStart + slot.endMinute * 60_000),
+  }
+}
+
 export type AttendanceSlotKey = string
 
 export type AttendanceSheetState = AttendanceState | 'absent' | 'pending'

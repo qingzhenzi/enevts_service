@@ -13,6 +13,13 @@ import {
   type FaceClientDirection,
   type FaceClientMode,
 } from '~/utils/face-client'
+import {
+  ATTENDANCE_SLOTS,
+  ATTENDANCE_SLOT_LIMIT,
+  attendanceSlotTime,
+  validateAttendanceSlots,
+  type AttendanceSlotDefinition,
+} from '~~/shared/attendance'
 
 definePageMeta({ layout: false })
 useHead({ title: '刷脸打卡终端 · Enevts' })
@@ -25,6 +32,13 @@ interface TerminalResult {
   title: string
   message: string
   personName?: string
+}
+
+interface SlotDraft {
+  key: string
+  label: string
+  start: string
+  end: string
 }
 
 const booted = ref(false)
@@ -47,11 +61,14 @@ const hintText = ref('请正对摄像头')
 const result = ref<TerminalResult | null>(null)
 const clockNow = ref(Date.now())
 const videoEl = ref<HTMLVideoElement | null>(null)
+const slotDraft = ref<SlotDraft[]>([])
+const slotLoading = ref(false)
+const slotError = ref('')
+const slotsLoaded = ref(false)
 
 const form = reactive({
   deviceToken: '',
   hmacSecret: '',
-  label: '',
   mode: 'identify' as FaceClientMode,
   personUid: '',
   direction: 'in' as FaceClientDirection,
@@ -73,7 +90,12 @@ let clockTimer: ReturnType<typeof setInterval> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let autoBeforeSettings = true
 
-const displayLabel = computed(() => config.value?.label || '刷脸打卡终端')
+const displayLabel = computed(() => (
+  config.value?.deviceName
+  || config.value?.devicePublicId
+  || config.value?.label
+  || '刷脸打卡终端'
+))
 
 const clockText = computed(() => new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
@@ -109,7 +131,7 @@ const idleHint = computed(() => {
 const setupTitle = computed(() => config.value ? '刷脸终端设置' : '注册刷脸终端')
 
 const setupDescription = computed(() => config.value
-  ? '修改只影响当前浏览器；保存后会自动重新启用自动打卡。'
+  ? '设备凭据和摄像头设置只影响当前浏览器；重复打卡时段保存到服务端，与考勤表共用。'
   : '把当前浏览器注册为刷脸终端。凭据仅保存在本机浏览器，不同浏览器可以分别注册不同的终端。')
 
 function sleep(ms: number) {
@@ -132,6 +154,96 @@ function friendlyMediaError(error: any) {
 function errorMessage(error: unknown) {
   if (error instanceof FaceClientError) return error.message
   return (error as Error)?.message || '操作失败'
+}
+
+function parseSlotTime(value: string, allow24: boolean) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim())
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (minutes < 0 || minutes > 59) return null
+  if (hours === 24 && minutes === 0 && allow24) return 24 * 60
+  if (hours < 0 || hours > 23) return null
+  return hours * 60 + minutes
+}
+
+function slotDraftFromServer(slots: AttendanceSlotDefinition[]) {
+  return slots.map(slot => ({
+    key: slot.key,
+    label: slot.label,
+    start: attendanceSlotTime(slot.startMinute),
+    end: attendanceSlotTime(slot.endMinute),
+  }))
+}
+
+const lastSlotAtEnd = computed(() => {
+  const last = slotDraft.value[slotDraft.value.length - 1]
+  return Boolean(last && (parseSlotTime(last.end, true) ?? 0) >= 24 * 60)
+})
+
+async function loadAttendanceSlots() {
+  const current = config.value
+  if (!current) {
+    slotDraft.value = []
+    slotsLoaded.value = false
+    slotError.value = ''
+    return
+  }
+  slotLoading.value = true
+  slotError.value = ''
+  slotsLoaded.value = false
+  try {
+    const data = await deviceRequest<{ slots: AttendanceSlotDefinition[] }>(
+      current,
+      '/api/device/attendance-slots',
+      { method: 'GET' },
+    )
+    slotDraft.value = slotDraftFromServer(data.slots ?? [])
+    slotsLoaded.value = true
+  } catch (error) {
+    slotError.value = errorMessage(error)
+  } finally {
+    slotLoading.value = false
+  }
+}
+
+function addSlotDraft() {
+  slotError.value = ''
+  if (slotDraft.value.length >= ATTENDANCE_SLOT_LIMIT) {
+    slotError.value = `重复打卡时段最多 ${ATTENDANCE_SLOT_LIMIT} 个`
+    return
+  }
+  const last = slotDraft.value[slotDraft.value.length - 1]
+  const lastEnd = last ? parseSlotTime(last.end, true) : 0
+  if (lastEnd === null || lastEnd >= 24 * 60) {
+    slotError.value = '最后一个时段已到 24:00，请先调整结束时间再添加'
+    return
+  }
+  slotDraft.value.push({
+    key: `slot-${Date.now()}-${slotDraft.value.length + 1}`,
+    label: `时段 ${slotDraft.value.length + 1}`,
+    start: attendanceSlotTime(lastEnd),
+    end: attendanceSlotTime(Math.min(24 * 60, lastEnd + 60)),
+  })
+}
+
+function removeSlotDraft(index: number) {
+  slotError.value = ''
+  if (slotDraft.value.length <= 1) {
+    slotError.value = '至少保留一个重复打卡时段'
+    return
+  }
+  slotDraft.value.splice(index, 1)
+}
+
+function resetSlotDraft() {
+  slotError.value = ''
+  slotDraft.value = ATTENDANCE_SLOTS.map(slot => ({
+    key: slot.key,
+    label: slot.label,
+    start: attendanceSlotTime(slot.startMinute),
+    end: attendanceSlotTime(slot.endMinute),
+  }))
 }
 
 function showResult(next: TerminalResult | null, durationMs?: number) {
@@ -452,11 +564,10 @@ async function runFaceRecognition() {
       securityLevel: challenge.securityLevel,
     })
     if (event.alreadyScanned) {
-      const remainingSec = Number(event.cooldownRemainingSec) || 0
       showResult({
         tone: 'info',
-        title: '已经扫描',
-        message: `${person.name || person.uid} 1 分钟内已打卡${remainingSec ? `，${remainingSec} 秒后可再次打卡` : ''}`,
+        title: '请勿重复打卡',
+        message: `${person.name || person.uid} · ${event.message || '同一时间段请勿重复打卡'}`,
       })
       scanCooldownUntil = Date.now() + 3000
       return
@@ -561,7 +672,6 @@ function openSettings() {
   autoEnabled.value = false
   form.deviceToken = current?.deviceToken ?? ''
   form.hmacSecret = current?.hmacSecret ?? ''
-  form.label = current?.label ?? ''
   form.mode = current?.mode ?? 'identify'
   form.personUid = current?.personUid ?? ''
   form.direction = current?.direction ?? 'in'
@@ -569,6 +679,7 @@ function openSettings() {
   formError.value = credentialsInvalid.value ? '设备凭据无效，请重新填写设备 Token 和 HMAC 密钥' : ''
   settingsOpen.value = true
   void refreshCameras()
+  void loadAttendanceSlots()
 }
 
 function closeSettings() {
@@ -581,14 +692,29 @@ function closeSettings() {
 async function saveSettings() {
   if (saving.value) return
   formError.value = ''
+  const wasSetup = !config.value
+  let slotsToSave: AttendanceSlotDefinition[] | null = null
+  if (!wasSetup && slotsLoaded.value) {
+    const payload = slotDraft.value.map(slot => ({
+      key: slot.key,
+      label: slot.label.trim(),
+      startMinute: parseSlotTime(slot.start, false),
+      endMinute: parseSlotTime(slot.end, true),
+    }))
+    const validation = validateAttendanceSlots(payload)
+    if (!validation.ok) {
+      formError.value = validation.error
+      return
+    }
+    slotsToSave = validation.slots
+  }
+
   saving.value = true
   try {
-    const wasSetup = !config.value
     const previousCameraId = config.value?.cameraId ?? ''
     const next = await registerFaceClient({
       deviceToken: form.deviceToken,
       hmacSecret: form.hmacSecret,
-      label: form.label,
       mode: form.mode,
       personUid: form.personUid,
       direction: form.direction,
@@ -598,10 +724,19 @@ async function saveSettings() {
     credentialsInvalid.value = false
     deviceOnline.value = true
     deviceError.value = ''
-    settingsOpen.value = false
     formError.value = ''
+    if (slotsToSave) {
+      const saved = await deviceRequest<{ slots: AttendanceSlotDefinition[] }>(
+        next,
+        '/api/device/attendance-slots',
+        { method: 'PATCH', body: { attendanceSlots: slotsToSave } },
+      )
+      slotDraft.value = slotDraftFromServer(saved.slots ?? slotsToSave)
+      slotsLoaded.value = true
+      slotError.value = ''
+    }
+    settingsOpen.value = false
     autoEnabled.value = true
-    form.label = next.label
     if (wasSetup || next.cameraId !== previousCameraId || !cameraReady.value) {
       await openCamera()
     }
@@ -611,7 +746,7 @@ async function saveSettings() {
     showResult({
       tone: 'info',
       title: wasSetup ? '终端已注册' : '设置已保存',
-      message: `${next.label} 已启用自动打卡`,
+      message: `${next.deviceName || next.label} 已启用自动打卡`,
     }, 4000)
   } catch (error) {
     formError.value = errorMessage(error)
@@ -630,12 +765,15 @@ function unregisterBrowser() {
   deviceError.value = ''
   credentialsInvalid.value = false
   formError.value = ''
+  slotDraft.value = []
+  slotsLoaded.value = false
+  slotError.value = ''
+  slotLoading.value = false
   stopCamera()
   showResult(null)
   Object.assign(form, {
     deviceToken: '',
     hmacSecret: '',
-    label: '',
     mode: 'identify',
     personUid: '',
     direction: 'in',
@@ -754,10 +892,6 @@ onBeforeUnmount(cleanup)
               <span>设备 HMAC 密钥</span>
               <input v-model="form.hmacSecret" class="face-input" type="password" placeholder="创建或重置设备凭据时显示一次" autocomplete="off" />
             </label>
-            <label class="face-field">
-              <span>终端显示名称</span>
-              <input v-model="form.label" class="face-input" placeholder="例如：大厅刷脸终端" />
-            </label>
             <div class="face-field-row">
               <label class="face-field">
                 <span>识别模式</span>
@@ -788,8 +922,42 @@ onBeforeUnmount(cleanup)
               </select>
             </label>
 
+            <p v-if="!config" class="face-form-note">终端显示名称取自后台「设备」页的设备名称；注册后可在设置里修改重复打卡时段。</p>
+
+            <div v-if="config" class="face-slot-section">
+              <div class="face-slot-head">
+                <strong>重复打卡时间段</strong>
+                <span>同一人员同一时段内，进入、离开各允许一次刷脸打卡</span>
+              </div>
+              <p v-if="slotLoading" class="face-form-note">正在从服务端读取时段…</p>
+              <template v-else-if="slotError && !slotsLoaded">
+                <p class="face-form-error">{{ slotError }}</p>
+                <button class="face-text-button" type="button" @click="loadAttendanceSlots">重新读取</button>
+              </template>
+              <template v-else-if="slotsLoaded">
+                <div class="face-slot-row face-slot-row-head">
+                  <span>名称</span>
+                  <span>开始</span>
+                  <span>结束</span>
+                  <span />
+                </div>
+                <div v-for="(slot, index) in slotDraft" :key="slot.key" class="face-slot-row">
+                  <input v-model="slot.label" class="face-input" placeholder="时段名称" />
+                  <input v-model="slot.start" class="face-input" placeholder="HH:mm" inputmode="numeric" />
+                  <input v-model="slot.end" class="face-input" placeholder="HH:mm" inputmode="numeric" />
+                  <button class="face-slot-remove" type="button" aria-label="删除时段" @click="removeSlotDraft(index)">×</button>
+                </div>
+                <div class="face-slot-actions">
+                  <button class="face-text-button" type="button" :disabled="lastSlotAtEnd" @click="addSlotDraft">添加时段</button>
+                  <button class="face-text-button" type="button" @click="resetSlotDraft">恢复默认</button>
+                </div>
+                <p class="face-form-note">时段保存在服务端，与考勤表共用；不重叠且至少保留一个。</p>
+                <p v-if="slotError" class="face-form-error">{{ slotError }}</p>
+              </template>
+            </div>
+
             <p class="face-form-note">
-              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。同一人员 1 分钟内重复刷脸由服务端判定为已扫描，不会重复打卡。
+              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。显示名称取自后台设备名称。重复打卡由服务端按上面的时间段查重。
             </p>
             <p v-if="formError" class="face-form-error">{{ formError }}</p>
 
@@ -1218,6 +1386,84 @@ onBeforeUnmount(cleanup)
 .face-input:focus {
   border-color: #38bdf8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+}
+
+.face-slot-section {
+  margin-top: 2px;
+  padding: 10px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.035);
+}
+
+.face-slot-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.face-slot-head strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.face-slot-head span {
+  color: rgba(248, 250, 252, 0.48);
+  font-size: 11px;
+  text-align: right;
+}
+
+.face-slot-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(78px, 0.7fr) minmax(78px, 0.7fr) 30px;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.face-slot-row-head {
+  margin-bottom: 3px;
+  color: rgba(248, 250, 252, 0.48);
+  font-size: 10px;
+}
+
+.face-slot-row .face-input {
+  padding: 7px 8px;
+  font-size: 12px;
+}
+
+.face-slot-remove {
+  width: 30px;
+  height: 30px;
+  align-self: center;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: 7px;
+  background: rgba(127, 29, 29, 0.24);
+  color: #fca5a5;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.face-slot-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 4px;
+}
+
+.face-slot-actions .face-text-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.face-slot-section .face-form-note {
+  margin-top: 2px;
+}
+
+.face-slot-section .face-form-error {
+  margin-top: 6px;
 }
 
 .face-form-note {

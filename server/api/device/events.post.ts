@@ -1,4 +1,5 @@
-import { and, desc, eq, gte } from 'drizzle-orm'
+import { and, desc, eq, gte, lt } from 'drizzle-orm'
+import { attendanceSlotAt, attendanceSlotTime } from '~~/shared/attendance'
 import { triggerAutomation } from '~~/server/utils/automation/engine'
 import { currentTrace } from '~~/server/utils/trace'
 
@@ -93,52 +94,61 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 刷脸打卡的服务端冷却：同一设备 + 同一人员 1 分钟内只落一条。
-  // 卡片/PIN 等其它方式不参与该冷却。
+  // 刷脸打卡的服务端查重：同一设备 + 同一人员 + 同一时段 + 同一方向只落一条。
+  // 卡片/PIN 等其它方式不参与该规则。
   if (method === 'face') {
-    const recent = await db
-      .select({
-        id: tables.checkinEvents.id,
-        direction: tables.checkinEvents.direction,
-        receivedAt: tables.checkinEvents.receivedAt,
-        meta: tables.checkinEvents.meta,
-      })
-      .from(tables.checkinEvents)
-      .where(and(
-        eq(tables.checkinEvents.deviceId, device.id),
-        eq(tables.checkinEvents.personId, person.id),
-        gte(tables.checkinEvents.receivedAt, new Date(now - FACE_CHECKIN_COOLDOWN_MS)),
+    const slotWindow = attendanceSlotAt(occurredAt, settings.attendanceSlots)
+    if (slotWindow) {
+      const existingRows = await db
+        .select({
+          id: tables.checkinEvents.id,
+          direction: tables.checkinEvents.direction,
+          occurredAt: tables.checkinEvents.occurredAt,
+          meta: tables.checkinEvents.meta,
+        })
+        .from(tables.checkinEvents)
+        .where(and(
+          eq(tables.checkinEvents.deviceId, device.id),
+          eq(tables.checkinEvents.personId, person.id),
+          gte(tables.checkinEvents.occurredAt, slotWindow.start),
+          lt(tables.checkinEvents.occurredAt, slotWindow.end),
+        ))
+        .orderBy(desc(tables.checkinEvents.occurredAt), desc(tables.checkinEvents.id))
+
+      const duplicate = existingRows.find(row => (
+        normalizeCheckinMethod(
+          row.meta && typeof row.meta === 'object'
+            ? (row.meta as Record<string, unknown>).method
+            : undefined,
+        ) === 'face'
+        && (row.direction ?? null) === (direction ?? null)
       ))
-      .orderBy(desc(tables.checkinEvents.receivedAt), desc(tables.checkinEvents.id))
-      .limit(20)
 
-    const recentFace = recent.find(row => normalizeCheckinMethod(
-      row.meta && typeof row.meta === 'object'
-        ? (row.meta as Record<string, unknown>).method
-        : undefined,
-    ) === 'face')
-
-    if (recentFace) {
-      const remainingMs = Math.max(
-        0,
-        new Date(recentFace.receivedAt).getTime() + FACE_CHECKIN_COOLDOWN_MS - now,
-      )
-      const cooldownRemainingSec = Math.max(1, Math.ceil(remainingMs / 1000))
-      log.info('device.event.already_scanned', {
-        device: device.publicId,
-        personId: person.id,
-        eventId: recentFace.id,
-        cooldownRemainingSec,
-      })
-      return {
-        ok: true,
-        alreadyScanned: true,
-        deduplicated: true,
-        eventId: recentFace.id,
-        direction: recentFace.direction ?? null,
-        receivedAt: new Date(now).toISOString(),
-        cooldownRemainingSec,
-        message: '该人员 1 分钟内已打卡',
+      if (duplicate) {
+        const message = `同一时间段请勿重复打卡（${slotWindow.slot.label} ${attendanceSlotTime(slotWindow.slot.startMinute)}-${attendanceSlotTime(slotWindow.slot.endMinute)}）`
+        log.info('device.event.already_scanned', {
+          device: device.publicId,
+          personId: person.id,
+          eventId: duplicate.id,
+          slotKey: slotWindow.slot.key,
+          slotLabel: slotWindow.slot.label,
+          direction: direction ?? null,
+        })
+        return {
+          ok: true,
+          alreadyScanned: true,
+          deduplicated: true,
+          eventId: duplicate.id,
+          direction: duplicate.direction ?? null,
+          receivedAt: new Date(now).toISOString(),
+          slot: {
+            key: slotWindow.slot.key,
+            label: slotWindow.slot.label,
+            startTime: attendanceSlotTime(slotWindow.slot.startMinute),
+            endTime: attendanceSlotTime(slotWindow.slot.endMinute),
+          },
+          message,
+        }
       }
     }
   }

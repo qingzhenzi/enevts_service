@@ -177,48 +177,50 @@ describe('device api e2e', () => {
     expect(second.data.eventId).toBe(first.data.eventId)
   })
 
-  it('cooldowns face check-ins on the server for one minute', async () => {
-    const faceBody = () => JSON.stringify({
+  it('blocks duplicate face check-ins within a time slot', async () => {
+    const shanghaiDay = new Date(Date.now() + 8 * 3_600_000 - 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    const body = (clientEventId: string, occurredAt: string, direction = 'in', method = 'face') => JSON.stringify({
       personUid: 'E2E-COOL',
-      occurredAt: new Date().toISOString(),
-      clientEventId: randomUUID(),
-      direction: 'in',
-      meta: { method: 'face' },
+      clientEventId,
+      occurredAt,
+      direction,
+      meta: { method },
     })
 
-    const firstBody = faceBody()
+    const morning = `${shanghaiDay}T02:00:00.000Z`
+    const noon = `${shanghaiDay}T04:30:00.000Z`
+
+    const firstBody = body(randomUUID(), morning)
     const first = await post('/api/device/events', firstBody, authHeaders('/api/device/events', firstBody))
     expect(first.status).toBe(201)
     expect(first.data.alreadyScanned).toBe(false)
 
-    const secondBody = faceBody()
+    const secondBody = body(randomUUID(), morning)
     const second = await post('/api/device/events', secondBody, authHeaders('/api/device/events', secondBody))
     expect(second.status).toBe(200)
     expect(second.data.alreadyScanned).toBe(true)
     expect(second.data.deduplicated).toBe(true)
     expect(second.data.eventId).toBe(first.data.eventId)
-    expect(second.data.cooldownRemainingSec).toBeGreaterThan(0)
-    expect(second.data.cooldownRemainingSec).toBeLessThanOrEqual(60)
+    expect(second.data.slot.label).toBe('上午')
+    expect(second.data.message).toContain('同一时间段请勿重复打卡')
 
-    const pinBody = JSON.stringify({
-      personUid: 'E2E-COOL',
-      occurredAt: new Date().toISOString(),
-      clientEventId: randomUUID(),
-      direction: 'in',
-      meta: { method: 'pin' },
-    })
+    const outBody = body(randomUUID(), morning, 'out')
+    const out = await post('/api/device/events', outBody, authHeaders('/api/device/events', outBody))
+    expect(out.status).toBe(201)
+
+    const pinBody = body(randomUUID(), morning, 'in', 'pin')
     const pin = await post('/api/device/events', pinBody, authHeaders('/api/device/events', pinBody))
     expect(pin.status).toBe(201)
 
-    db.prepare('update checkin_events set received_at = ? where id = ?')
-      .run(Math.floor(Date.now() / 1000) - 61, first.data.eventId)
-    const afterCooldownBody = faceBody()
-    const afterCooldown = await post(
+    const nextSlotBody = body(randomUUID(), noon)
+    const nextSlot = await post(
       '/api/device/events',
-      afterCooldownBody,
-      authHeaders('/api/device/events', afterCooldownBody),
+      nextSlotBody,
+      authHeaders('/api/device/events', nextSlotBody),
     )
-    expect(afterCooldown.status).toBe(201)
+    expect(nextSlot.status).toBe(201)
   })
 
   it('accepts a meta payload up to 128 KB', async () => {
@@ -312,6 +314,61 @@ describe('device api e2e', () => {
   it('protects admin endpoints without a session', async () => {
     const response = await request('/api/admin/devices', { method: 'GET' })
     expect(response.status).toBe(401)
+  })
+
+  it('lets a device read and update the server-side face time slots', async () => {
+    const path = '/api/device/attendance-slots'
+    const getSigned = sign(path, '', 'GET')
+    const getResponse = await request(path, {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-timestamp': getSigned.timestamp,
+        'x-nonce': getSigned.nonce,
+        'x-signature': getSigned.signature,
+      },
+    })
+    expect(getResponse.status).toBe(200)
+    expect(Array.isArray(getResponse.data.slots)).toBe(true)
+
+    const body = JSON.stringify({
+      attendanceSlots: [
+        { key: 'night', label: '夜班', startMinute: 18 * 60, endMinute: 24 * 60 },
+      ],
+    })
+    const patchSigned = sign(path, body, 'PATCH')
+    const patchResponse = await request(path, {
+      method: 'PATCH',
+      body,
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-timestamp': patchSigned.timestamp,
+        'x-nonce': patchSigned.nonce,
+        'x-signature': patchSigned.signature,
+      },
+    })
+    expect(patchResponse.status).toBe(200)
+    expect(patchResponse.data.slots[0].label).toBe('夜班')
+    expect(patchResponse.data.slots[0].startMinute).toBe(18 * 60)
+
+    const shanghaiDay = new Date(Date.now() + 8 * 3_600_000 - 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    const nightBody = () => JSON.stringify({
+      personUid: 'E2E-COOL',
+      occurredAt: `${shanghaiDay}T11:00:00.000Z`,
+      clientEventId: randomUUID(),
+      direction: 'in',
+      meta: { method: 'face' },
+    })
+    const firstBody = nightBody()
+    const first = await post('/api/device/events', firstBody, authHeaders('/api/device/events', firstBody))
+    expect(first.status).toBe(201)
+    const secondBody = nightBody()
+    const second = await post('/api/device/events', secondBody, authHeaders('/api/device/events', secondBody))
+    expect(second.status).toBe(200)
+    expect(second.data.slot.label).toBe('夜班')
   })
 
   it('serves the web documentation', async () => {

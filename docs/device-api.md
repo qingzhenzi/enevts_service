@@ -141,7 +141,30 @@ X-Timestamp / X-Nonce / X-Signature ...
 
 - 新建返回 `201`；重复上报返回 `200` 且 `deduplicated: true`，`eventId` 是已有记录。
 - 幂等范围是 `(deviceId, clientEventId)`，只对同一台设备生效。
-- 刷脸打卡（`meta.method=face`）有服务端 1 分钟冷却：同一设备同一人员 1 分钟内再次上报时返回 `200`、`alreadyScanned: true`、`deduplicated: true`，`eventId` 是首次记录，`cooldownRemainingSec` 是剩余冷却秒数；不会写入新记录。卡片/PIN 等其它方式不受该冷却影响。
+- 刷脸打卡（`meta.method=face`）按服务端考勤时段查重：同一设备、同一人员、同一时段、同一方向再次上报时返回 `200`、`alreadyScanned: true`、`deduplicated: true`、`slot`（`key/label/startTime/endTime`）和 `message`，`eventId` 是首次记录；不会写入新记录。进入/离开两个方向各允许一条；卡片/PIN 等其它方式不受影响。
+
+### 3.1 刷脸重复打卡时段
+
+刷脸查重使用的时段与考勤表共用，保存在服务端 `app_settings` 的 `attendance.slots`：
+
+```
+GET  /api/device/attendance-slots
+PATCH /api/device/attendance-slots
+```
+
+需要设备 HMAC 认证。`PATCH` 请求体：
+
+```json
+{
+  "attendanceSlots": [
+    { "key": "morning", "label": "上午", "startMinute": 0, "endMinute": 720 },
+    { "key": "noon", "label": "中午", "startMinute": 720, "endMinute": 840 },
+    { "key": "afternoon", "label": "下午", "startMinute": 840, "endMinute": 1440 }
+  ]
+}
+```
+
+要求至少 1 个、最多 8 个，名称 1-24 字符，时间不重叠；最后一个时段可到 `1440`（24:00）。未落在任何时段内的时间不做刷脸查重。
 
 错误码：
 

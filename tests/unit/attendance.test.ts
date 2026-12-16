@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  attendanceSlotAt,
   attendanceSlotTime,
   buildAttendanceMatrix,
   buildAttendanceSheetRow,
@@ -244,6 +245,19 @@ describe('custom attendance slot configuration', () => {
     expect(validateAttendanceSlots([
       { label: '空', startMinute: null, endMinute: 12 * 60 },
     ]).ok).toBe(false)
+  })
+
+  it('finds the slot window for a point in time', () => {
+    const slots = [
+      { key: 'morning', label: '上午', startMinute: 8 * 60, endMinute: 12 * 60 },
+      { key: 'afternoon', label: '下午', startMinute: 14 * 60, endMinute: 18 * 60 },
+    ]
+    const morning = attendanceSlotAt('2026-12-10T01:00:00.000Z', slots)
+    expect(morning?.slot.key).toBe('morning')
+    expect(morning?.dayKey).toBe('2026-12-10')
+    expect(morning?.start.toISOString()).toBe('2026-12-10T00:00:00.000Z')
+    expect(morning?.end.toISOString()).toBe('2026-12-10T04:00:00.000Z')
+    expect(attendanceSlotAt('2026-12-10T05:00:00.000Z', slots)).toBeNull()
   })
 
   it('evaluates attendance against the configured custom slots', () => {

@@ -28,7 +28,6 @@ export interface FaceClientConfig {
 export interface FaceClientRegistrationInput {
   deviceToken: string
   hmacSecret: string
-  label?: string
   mode?: FaceClientMode
   personUid?: string
   direction?: FaceClientDirection
@@ -312,7 +311,8 @@ export async function registerFaceClient(input: FaceClientRegistrationInput): Pr
   const devicePublicId = typeof device.publicId === 'string' ? device.publicId : ''
   const config: FaceClientConfig = {
     version: 1,
-    label: input.label?.trim() || deviceName || devicePublicId || '刷脸终端',
+    // 显示名称由后台设备名称决定，浏览器只保存一份快照用于离线显示。
+    label: deviceName || devicePublicId || '刷脸终端',
     deviceToken,
     hmacSecret,
     mode,
@@ -426,7 +426,7 @@ export async function recordFaceCheckin(
     eventId: number | null
     deduplicated: boolean
     alreadyScanned?: boolean
-    cooldownRemainingSec?: number
+    slot?: { key: string, label: string, startTime: string, endTime: string }
     message?: string
     direction: FaceClientDirection | null
   }>(config, '/api/device/events', {
