@@ -134,12 +134,14 @@ X-Timestamp / X-Nonce / X-Signature ...
   "ok": true,
   "eventId": 1,
   "deduplicated": false,
+  "alreadyScanned": false,
   "receivedAt": "2026-12-07T10:00:00.084Z"
 }
 ```
 
 - 新建返回 `201`；重复上报返回 `200` 且 `deduplicated: true`，`eventId` 是已有记录。
 - 幂等范围是 `(deviceId, clientEventId)`，只对同一台设备生效。
+- 刷脸打卡（`meta.method=face`）有服务端 1 分钟冷却：同一设备同一人员 1 分钟内再次上报时返回 `200`、`alreadyScanned: true`、`deduplicated: true`，`eventId` 是首次记录，`cooldownRemainingSec` 是剩余冷却秒数；不会写入新记录。卡片/PIN 等其它方式不受该冷却影响。
 
 错误码：
 

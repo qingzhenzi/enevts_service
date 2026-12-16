@@ -59,8 +59,6 @@ export class FaceClientError extends Error {
 }
 
 const STORAGE_KEY = 'enevts.face-client.v1'
-const CHECKIN_KEY = 'enevts.face-client.checkins.v1'
-export const FACE_CLIENT_CHECKIN_COOLDOWN_MS = 60_000
 
 function asMeta(value: unknown): FaceClientDeviceMeta {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -117,7 +115,6 @@ export function clearFaceClientStorage() {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.removeItem(STORAGE_KEY)
-    window.localStorage.removeItem(CHECKIN_KEY)
   } catch {
     // ignore
   }
@@ -428,6 +425,9 @@ export async function recordFaceCheckin(
     ok: boolean
     eventId: number | null
     deduplicated: boolean
+    alreadyScanned?: boolean
+    cooldownRemainingSec?: number
+    message?: string
     direction: FaceClientDirection | null
   }>(config, '/api/device/events', {
     body: {
@@ -444,41 +444,4 @@ export async function recordFaceCheckin(
       },
     },
   })
-}
-
-function readCheckins(): Record<string, number> {
-  if (typeof window === 'undefined') return {}
-  try {
-    const raw = window.localStorage.getItem(CHECKIN_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const result: Record<string, number> = {}
-    for (const [uid, value] of Object.entries(parsed)) {
-      if (typeof value === 'number' && Number.isFinite(value)) result[uid] = value
-    }
-    return result
-  } catch {
-    return {}
-  }
-}
-
-export function checkinRemainingMs(personUid: string, now = Date.now()) {
-  const last = readCheckins()[personUid]
-  if (!last) return 0
-  return Math.max(0, last + FACE_CLIENT_CHECKIN_COOLDOWN_MS - now)
-}
-
-export function markFaceClientCheckin(personUid: string, at = Date.now()) {
-  if (typeof window === 'undefined') return
-  const map = readCheckins()
-  for (const [uid, value] of Object.entries(map)) {
-    if (at - value > FACE_CLIENT_CHECKIN_COOLDOWN_MS * 2) delete map[uid]
-  }
-  map[personUid] = at
-  try {
-    window.localStorage.setItem(CHECKIN_KEY, JSON.stringify(map))
-  } catch {
-    // ignore
-  }
 }

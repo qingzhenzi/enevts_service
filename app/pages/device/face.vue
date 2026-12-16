@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import {
   FaceClientError,
-  checkinRemainingMs,
   clearFaceClientStorage,
   deviceRequest,
   loadFaceClientConfig,
-  markFaceClientCheckin,
   recordFaceCheckin,
   registerFaceClient,
   requestFaceChallenge,
@@ -446,17 +444,6 @@ async function runFaceRecognition() {
       return
     }
 
-    const remaining = checkinRemainingMs(person.uid)
-    if (remaining > 0) {
-      showResult({
-        tone: 'info',
-        title: '刚刚已打卡',
-        message: `${person.name || person.uid} 1 分钟内已打卡，${Math.ceil(remaining / 1000)} 秒后可再次打卡`,
-      })
-      scanCooldownUntil = Date.now() + 3000
-      return
-    }
-
     const event = await recordFaceCheckin(current, {
       personUid: person.uid,
       challengeId: challenge.challengeId,
@@ -464,7 +451,16 @@ async function runFaceRecognition() {
       decision: recognition.decision || 'identified',
       securityLevel: challenge.securityLevel,
     })
-    markFaceClientCheckin(person.uid)
+    if (event.alreadyScanned) {
+      const remainingSec = Number(event.cooldownRemainingSec) || 0
+      showResult({
+        tone: 'info',
+        title: '已经扫描',
+        message: `${person.name || person.uid} 1 分钟内已打卡${remainingSec ? `，${remainingSec} 秒后可再次打卡` : ''}`,
+      })
+      scanCooldownUntil = Date.now() + 3000
+      return
+    }
     const direction = event.direction === 'out' || current.direction === 'out' ? '离开' : '进入'
     showResult({
       tone: 'success',
@@ -793,7 +789,7 @@ onBeforeUnmount(cleanup)
             </label>
 
             <p class="face-form-note">
-              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。同一人员 1 分钟内重复刷脸不会重复打卡。
+              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。同一人员 1 分钟内重复刷脸由服务端判定为已扫描，不会重复打卡。
             </p>
             <p v-if="formError" class="face-form-error">{{ formError }}</p>
 

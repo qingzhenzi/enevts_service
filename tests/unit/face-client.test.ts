@@ -1,10 +1,8 @@
 import { createHash, createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  checkinRemainingMs,
   createDeviceHeaders,
   loadFaceClientConfig,
-  markFaceClientCheckin,
   saveFaceClientConfig,
 } from '../../app/utils/face-client'
 
@@ -45,7 +43,7 @@ describe('browser face client protocol', () => {
     expect(headers['x-nonce']).toMatch(/^[0-9a-f]{24}$/)
   })
 
-  it('persists per-browser config and enforces a one-minute per-person cooldown', () => {
+  it('persists per-browser config', () => {
     const storage = memoryStorage()
     vi.stubGlobal('window', { localStorage: storage })
 
@@ -65,11 +63,5 @@ describe('browser face client protocol', () => {
     }
     saveFaceClientConfig(config)
     expect(loadFaceClientConfig()).toEqual(config)
-
-    const at = 1_000_000
-    markFaceClientCheckin('U1', at)
-    expect(checkinRemainingMs('U1', at + 30_000)).toBe(30_000)
-    expect(checkinRemainingMs('U1', at + 60_000)).toBe(0)
-    expect(checkinRemainingMs('U2', at + 1_000)).toBe(0)
   })
 })

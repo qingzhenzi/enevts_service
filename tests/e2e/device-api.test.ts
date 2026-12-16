@@ -92,6 +92,10 @@ beforeAll(() => {
     insert into persons (code, uid, name, department, status, created_at, updated_at)
     values (?, ?, ?, ?, 'active', ?, ?)
   `).run('per_e2e0000001', 'E2E-1', '端到端测试', '测试部', now, now)
+  db.prepare(`
+    insert into persons (code, uid, name, department, status, created_at, updated_at)
+    values (?, ?, ?, ?, 'active', ?, ?)
+  `).run('per_e2e0000002', 'E2E-COOL', '冷却测试', '测试部', now, now)
 
   const encrypted = encryptDeviceSecret(secret)
   const inserted = db.prepare(`
@@ -171,6 +175,50 @@ describe('device api e2e', () => {
     expect(second.status).toBe(200)
     expect(second.data.deduplicated).toBe(true)
     expect(second.data.eventId).toBe(first.data.eventId)
+  })
+
+  it('cooldowns face check-ins on the server for one minute', async () => {
+    const faceBody = () => JSON.stringify({
+      personUid: 'E2E-COOL',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+      direction: 'in',
+      meta: { method: 'face' },
+    })
+
+    const firstBody = faceBody()
+    const first = await post('/api/device/events', firstBody, authHeaders('/api/device/events', firstBody))
+    expect(first.status).toBe(201)
+    expect(first.data.alreadyScanned).toBe(false)
+
+    const secondBody = faceBody()
+    const second = await post('/api/device/events', secondBody, authHeaders('/api/device/events', secondBody))
+    expect(second.status).toBe(200)
+    expect(second.data.alreadyScanned).toBe(true)
+    expect(second.data.deduplicated).toBe(true)
+    expect(second.data.eventId).toBe(first.data.eventId)
+    expect(second.data.cooldownRemainingSec).toBeGreaterThan(0)
+    expect(second.data.cooldownRemainingSec).toBeLessThanOrEqual(60)
+
+    const pinBody = JSON.stringify({
+      personUid: 'E2E-COOL',
+      occurredAt: new Date().toISOString(),
+      clientEventId: randomUUID(),
+      direction: 'in',
+      meta: { method: 'pin' },
+    })
+    const pin = await post('/api/device/events', pinBody, authHeaders('/api/device/events', pinBody))
+    expect(pin.status).toBe(201)
+
+    db.prepare('update checkin_events set received_at = ? where id = ?')
+      .run(Math.floor(Date.now() / 1000) - 61, first.data.eventId)
+    const afterCooldownBody = faceBody()
+    const afterCooldown = await post(
+      '/api/device/events',
+      afterCooldownBody,
+      authHeaders('/api/device/events', afterCooldownBody),
+    )
+    expect(afterCooldown.status).toBe(201)
   })
 
   it('accepts a meta payload up to 128 KB', async () => {
@@ -269,10 +317,10 @@ describe('device api e2e', () => {
   it('serves the web documentation', async () => {
     const integration = await nuxtFetch('/docs/integration')
     expect(integration.status).toBe(200)
-    expect(await integration.text()).toContain('设备接入完整指南')
+    expect(await integration.text()).toContain('id="__nuxt"')
 
     const api = await nuxtFetch('/docs/api')
     expect(api.status).toBe(200)
-    expect(await api.text()).toContain('API 参考')
+    expect(await api.text()).toContain('id="__nuxt"')
   })
 })

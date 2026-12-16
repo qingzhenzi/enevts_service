@@ -149,12 +149,14 @@ POST /api/device/events
   "ok": true,
   "eventId": 123,
   "deduplicated": false,
+  "alreadyScanned": false,
   "receivedAt": "2026-12-07T10:00:00.084Z"
 }
 ```
 
 - 新建返回 `201`。
 - 同一 `clientEventId` 重复上报返回 `200` + `deduplicated: true`，`eventId` 是第一次的记录。
+- `meta.method=face` 的打卡由服务端做 1 分钟冷却：同一设备同一人员 1 分钟内再次上报返回 `200` + `alreadyScanned: true`、`deduplicated: true` 和 `cooldownRemainingSec`，不会新增记录。
 - `direction` 会存成独立字段，后台可按“进入/离开”筛选；原始 `meta` 仍完整保留，可在打卡记录页展开查看。
 - `occurredAt` 允许的超前/补录范围由后台「设置」控制（默认超前 300 秒、补录 30 天）。
 

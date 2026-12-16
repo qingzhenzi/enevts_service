@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq, gte } from 'drizzle-orm'
 import { triggerAutomation } from '~~/server/utils/automation/engine'
 import { currentTrace } from '~~/server/utils/trace'
 
@@ -93,6 +93,56 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // 刷脸打卡的服务端冷却：同一设备 + 同一人员 1 分钟内只落一条。
+  // 卡片/PIN 等其它方式不参与该冷却。
+  if (method === 'face') {
+    const recent = await db
+      .select({
+        id: tables.checkinEvents.id,
+        direction: tables.checkinEvents.direction,
+        receivedAt: tables.checkinEvents.receivedAt,
+        meta: tables.checkinEvents.meta,
+      })
+      .from(tables.checkinEvents)
+      .where(and(
+        eq(tables.checkinEvents.deviceId, device.id),
+        eq(tables.checkinEvents.personId, person.id),
+        gte(tables.checkinEvents.receivedAt, new Date(now - FACE_CHECKIN_COOLDOWN_MS)),
+      ))
+      .orderBy(desc(tables.checkinEvents.receivedAt), desc(tables.checkinEvents.id))
+      .limit(20)
+
+    const recentFace = recent.find(row => normalizeCheckinMethod(
+      row.meta && typeof row.meta === 'object'
+        ? (row.meta as Record<string, unknown>).method
+        : undefined,
+    ) === 'face')
+
+    if (recentFace) {
+      const remainingMs = Math.max(
+        0,
+        new Date(recentFace.receivedAt).getTime() + FACE_CHECKIN_COOLDOWN_MS - now,
+      )
+      const cooldownRemainingSec = Math.max(1, Math.ceil(remainingMs / 1000))
+      log.info('device.event.already_scanned', {
+        device: device.publicId,
+        personId: person.id,
+        eventId: recentFace.id,
+        cooldownRemainingSec,
+      })
+      return {
+        ok: true,
+        alreadyScanned: true,
+        deduplicated: true,
+        eventId: recentFace.id,
+        direction: recentFace.direction ?? null,
+        receivedAt: new Date(now).toISOString(),
+        cooldownRemainingSec,
+        message: '该人员 1 分钟内已打卡',
+      }
+    }
+  }
+
   const values = {
     deviceId: device.id,
     personId: person.id,
@@ -153,6 +203,7 @@ export default defineEventHandler(async (event) => {
       ok: true,
       eventId: inserted[0].id,
       deduplicated: false,
+      alreadyScanned: false,
       direction,
       receivedAt: new Date(now).toISOString(),
       // 刷卡/PIN 终端也走同一套开锁确认；没配联动时不返回该字段
@@ -174,6 +225,7 @@ export default defineEventHandler(async (event) => {
     ok: true,
     eventId: existing[0]?.id ?? null,
     deduplicated: true,
+    alreadyScanned: false,
     direction: existing[0]?.direction ?? null,
     receivedAt: new Date(now).toISOString(),
   }
