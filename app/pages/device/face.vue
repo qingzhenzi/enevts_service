@@ -848,9 +848,6 @@ onBeforeUnmount(cleanup)
             <strong>{{ cameraError || '正在打开摄像头…' }}</strong>
             <button v-if="cameraError" class="face-action" type="button" @click="openCamera">重试打开摄像头</button>
           </div>
-          <div v-else-if="modelState === 'loading'" class="face-camera-message is-subtle">
-            正在初始化人脸检测…
-          </div>
           <div v-else-if="modelState === 'error'" class="face-camera-message">
             <strong>人脸检测不可用，请刷新页面或检查摄像头</strong>
           </div>
@@ -1006,8 +1003,7 @@ onBeforeUnmount(cleanup)
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    linear-gradient(180deg, rgba(3, 7, 18, 0.68) 0%, transparent 24%, transparent 66%, rgba(3, 7, 18, 0.82) 100%);
+  background: linear-gradient(180deg, rgba(3, 7, 18, 0.68) 0%, transparent 26%);
 }
 
 .face-topbar {
@@ -1155,24 +1151,23 @@ onBeforeUnmount(cleanup)
   justify-content: center;
   pointer-events: none;
   text-align: center;
-  border-top: 1px solid rgba(248, 250, 252, 0.18);
-  background: rgba(4, 8, 16, 0.82);
-  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(248, 250, 252, 0.28);
+  background: rgba(4, 8, 16, 0.55);
 }
 
 .face-bottom.is-success {
-  border-top-color: rgba(34, 197, 94, 0.35);
-  background: linear-gradient(180deg, rgba(5, 35, 20, 0.78), rgba(5, 35, 20, 0.96));
+  border-top-color: rgba(34, 197, 94, 0.55);
+  background: linear-gradient(180deg, rgba(5, 35, 20, 0.28), rgba(5, 35, 20, 0.72));
 }
 
 .face-bottom.is-info {
-  border-top-color: rgba(56, 189, 248, 0.35);
-  background: linear-gradient(180deg, rgba(7, 20, 38, 0.82), rgba(5, 15, 30, 0.96));
+  border-top-color: rgba(56, 189, 248, 0.55);
+  background: linear-gradient(180deg, rgba(7, 20, 38, 0.32), rgba(5, 15, 30, 0.72));
 }
 
 .face-bottom.is-error {
-  border-top-color: rgba(248, 113, 113, 0.35);
-  background: linear-gradient(180deg, rgba(45, 12, 16, 0.82), rgba(30, 8, 12, 0.96));
+  border-top-color: rgba(248, 113, 113, 0.55);
+  background: linear-gradient(180deg, rgba(45, 12, 16, 0.30), rgba(30, 8, 12, 0.72));
 }
 
 .face-person-prompt,
@@ -1187,9 +1182,10 @@ onBeforeUnmount(cleanup)
 }
 
 .face-prompt-title {
-  color: rgba(248, 250, 252, 0.72);
-  font-size: clamp(12px, 1.8vh, 16px);
+  color: rgba(248, 250, 252, 0.82);
+  font-size: clamp(13px, 2vh, 18px);
   letter-spacing: 0.16em;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
 .face-bottom.is-success .face-prompt-title {
@@ -1208,40 +1204,44 @@ onBeforeUnmount(cleanup)
   max-width: 94vw;
   margin-top: 2px;
   color: #fff;
-  font-size: clamp(30px, 5.2vh, 54px);
+  font-size: clamp(34px, 6.2vh, 64px);
   font-weight: 760;
   line-height: 1.08;
-  text-shadow: 0 4px 22px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 3px 22px rgba(0, 0, 0, 0.82);
   overflow-wrap: anywhere;
 }
 
 .face-prompt-name.is-success {
-  font-size: clamp(38px, 7.8vh, 78px);
+  font-size: clamp(44px, 8.6vh, 88px);
 }
 
 .face-prompt-uid {
   margin-top: 4px;
-  color: rgba(248, 250, 252, 0.78);
+  color: rgba(248, 250, 252, 0.86);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: clamp(13px, 2.1vh, 20px);
+  font-size: clamp(14px, 2.3vh, 22px);
   letter-spacing: 0.08em;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
 .face-prompt-message {
   margin-top: 4px;
-  color: rgba(248, 250, 252, 0.76);
-  font-size: clamp(13px, 2vh, 18px);
+  color: rgba(248, 250, 252, 0.86);
+  font-size: clamp(14px, 2.1vh, 19px);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
 .face-text-prompt strong {
-  font-size: clamp(22px, 3.2vh, 34px);
+  font-size: clamp(24px, 3.6vh, 40px);
   font-weight: 700;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
 }
 
 .face-text-prompt p {
   margin-top: 4px;
-  color: rgba(248, 250, 252, 0.76);
-  font-size: clamp(13px, 2vh, 18px);
+  color: rgba(248, 250, 252, 0.86);
+  font-size: clamp(14px, 2.1vh, 19px);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
 .face-modal-backdrop {
