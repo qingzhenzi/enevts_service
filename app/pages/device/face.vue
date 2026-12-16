@@ -44,6 +44,7 @@ const autoEnabled = ref(true)
 const busy = ref(false)
 const credentialsInvalid = ref(false)
 const faceDetected = ref(false)
+const sleeping = ref(false)
 const result = ref<TerminalResult | null>(null)
 const toast = ref<{ title: string, message: string } | null>(null)
 const clockNow = ref(Date.now())
@@ -55,6 +56,8 @@ const enrollCodeInput = ref<HTMLInputElement | null>(null)
 
 const SHORTCUT_COUNT = 5
 const SHORTCUT_WINDOW_MS = 3000
+const SLEEP_AFTER_MS = 30_000
+const RESULT_AUTO_CLEAR_MS = 2500
 const MODEL_RELOAD_STORAGE_KEY = 'enevts.face-model-reload-at'
 const MODEL_RELOAD_MIN_INTERVAL_MS = 60_000
 const shortcutPresses = { s: [] as number[], l: [] as number[] }
@@ -75,6 +78,7 @@ let cameraRecoveryAttempts = 0
 let cameraWatchdogTimer: ReturnType<typeof setInterval> | null = null
 let lastVideoTime = -1
 let lastVideoProgressAt = 0
+let lastFaceSeenAt = Date.now()
 let modelRecoveryTimer: ReturnType<typeof setTimeout> | null = null
 let modelRecoveryAttempts = 0
 let captureCanvas: HTMLCanvasElement | null = null
@@ -170,6 +174,7 @@ function getAudioContext() {
 
 function unlockAudio() {
   getAudioContext()
+  wakeFromSleep()
 }
 
 function playTones(tones: Array<{ freq: number, duration: number, delay: number }>) {
@@ -223,7 +228,7 @@ function showResult(next: TerminalResult | null, durationMs?: number) {
   if (next && next.tone !== 'busy') {
     resultTimer = setTimeout(() => {
       if (result.value === next) result.value = null
-    }, durationMs ?? 8000)
+    }, durationMs ?? 6000)
   }
 }
 
@@ -242,6 +247,37 @@ function showToast(title: string, message: string, durationMs = 4000) {
   toastTimer = setTimeout(() => {
     if (toast.value === next) toast.value = null
   }, durationMs)
+}
+
+function wakeFromSleep() {
+  sleeping.value = false
+  lastFaceSeenAt = Date.now()
+}
+
+function checkIdleState() {
+  if (!config.value) return
+  if (
+    settingsOpen.value
+    || enrollmentOpen.value
+    || busy.value
+    || !cameraReady.value
+    || modelState.value !== 'ready'
+  ) {
+    lastFaceSeenAt = Date.now()
+    if (!cameraReady.value || modelState.value !== 'ready') sleeping.value = false
+    return
+  }
+  if (faceDetected.value) {
+    wakeFromSleep()
+    return
+  }
+  const idleFor = Date.now() - lastFaceSeenAt
+  if (result.value && result.value.tone !== 'busy' && idleFor > RESULT_AUTO_CLEAR_MS) {
+    showResult(null)
+  }
+  if (!sleeping.value && idleFor > SLEEP_AFTER_MS) {
+    sleeping.value = true
+  }
 }
 
 async function refreshCameras() {
@@ -294,6 +330,7 @@ function scheduleCameraRecovery(delayMs?: number) {
 
 function handleCameraInterrupted(message = '摄像头连接中断，正在重新连接…') {
   if (!config.value) return
+  sleeping.value = false
   stopCamera()
   cameraError.value = message
   scheduleCameraRecovery(600)
@@ -470,6 +507,7 @@ async function ensureFaceModel() {
     } catch (error) {
       modelState.value = 'error'
       modelError.value = error instanceof Error ? error.message : String(error)
+      sleeping.value = false
       console.warn('[face-terminal] 人脸检测模型加载失败，自动识别将不可用', error)
       scheduleModelRecovery()
     } finally {
@@ -581,6 +619,7 @@ function detectionLoop(timestamp: number) {
   const detected = yaw !== null
   faceDetected.value = detected
   lastFaceYaw = yaw
+  if (detected) wakeFromSleep()
 
   if (!autoEnabled.value) {
     stableFrames = 0
@@ -760,6 +799,7 @@ async function waitForEnrollmentFace(timeoutMs = 15000) {
 
 function openEnrollmentPrompt() {
   if (!config.value || busy.value) return
+  wakeFromSleep()
   autoBeforeEnrollment = autoEnabled.value
   autoEnabled.value = false
   enrollmentCode.value = ''
@@ -902,6 +942,7 @@ async function startTerminal() {
 
 function openSettings() {
   const current = config.value
+  wakeFromSleep()
   autoBeforeSettings = autoEnabled.value
   autoEnabled.value = false
   form.deviceToken = current?.deviceToken ?? ''
@@ -966,6 +1007,7 @@ function unregisterBrowser() {
   settingsOpen.value = false
   autoEnabled.value = false
   credentialsInvalid.value = false
+  sleeping.value = false
   formError.value = ''
   stopCamera()
   cameraRecoveryAttempts = 0
@@ -1009,7 +1051,10 @@ function cleanup() {
 onMounted(() => {
   config.value = loadFaceClientConfig()
   booted.value = true
-  clockTimer = setInterval(() => { clockNow.value = Date.now() }, 1000)
+  clockTimer = setInterval(() => {
+    clockNow.value = Date.now()
+    checkIdleState()
+  }, 1000)
   window.addEventListener('keydown', handleShortcut)
   window.addEventListener('keydown', unlockAudio)
   window.addEventListener('pointerdown', unlockAudio, { passive: true })
@@ -1045,6 +1090,17 @@ onBeforeUnmount(cleanup)
       </div>
       <span class="face-loading-text">正在加载人脸检测模型</span>
     </div>
+    <div v-if="booted && config && sleeping" class="face-sleep">
+      <div class="face-sleep-brand">
+        <strong>{{ displayLabel }}</strong>
+        <span>{{ modeLabel }} · {{ modeParameters }}</span>
+      </div>
+      <div class="face-sleep-center">
+        <strong class="face-sleep-time">{{ clockText }}</strong>
+        <span class="face-sleep-date">{{ dateText }}</span>
+      </div>
+      <div class="face-sleep-hint">等待识别</div>
+    </div>
 
     <template v-if="booted">
       <template v-if="config">
@@ -1062,16 +1118,6 @@ onBeforeUnmount(cleanup)
             </div>
           </div>
         </header>
-
-        <div class="face-center">
-          <div v-if="!cameraReady" class="face-camera-message">
-            <strong>{{ cameraError || '正在打开摄像头…' }}</strong>
-            <button v-if="cameraError" class="face-action" type="button" @click="openCamera">重试打开摄像头</button>
-          </div>
-          <div v-else-if="modelState === 'error'" class="face-camera-message">
-            <strong>人脸检测不可用，正在自动重试…</strong>
-          </div>
-        </div>
 
         <div v-if="result" class="face-bottom" :class="`is-${result.tone}`">
           <div v-if="result.tone === 'error'" class="face-error-prompt">
@@ -1197,7 +1243,16 @@ onBeforeUnmount(cleanup)
         </section>
       </div>
 
-      <div v-if="config && toast" class="face-toast">
+      <div v-if="config && !cameraReady" class="face-toast face-toast-status">
+        <strong>{{ cameraError ? '摄像头不可用' : '正在打开摄像头' }}</strong>
+        <span>{{ cameraError || '请稍候' }}</span>
+        <button v-if="cameraError" class="face-action" type="button" @click="openCamera">重试打开摄像头</button>
+      </div>
+      <div v-else-if="config && modelState === 'error'" class="face-toast face-toast-status">
+        <strong>人脸检测不可用</strong>
+        <span>正在自动重试…</span>
+      </div>
+      <div v-else-if="config && toast" class="face-toast">
         <strong>{{ toast.title }}</strong>
         <span>{{ toast.message }}</span>
       </div>
@@ -1339,35 +1394,6 @@ onBeforeUnmount(cleanup)
   background: #3b82f6;
 }
 
-.face-center {
-  position: absolute;
-  z-index: 2;
-  inset: 72px 0 25vh;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-}
-
-.face-camera-message {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  max-width: min(520px, 80vw);
-  padding: 16px 20px;
-  border: 1px solid rgba(248, 250, 252, 0.14);
-  border-radius: 12px;
-  background: rgba(5, 10, 22, 0.6);
-  text-align: center;
-  pointer-events: auto;
-}
-
-.face-camera-message.is-subtle {
-  padding: 8px 12px;
-  color: rgba(248, 250, 252, 0.65);
-  font-size: 12px;
-}
-
 .face-model-loading {
   position: fixed;
   inset: 0;
@@ -1378,7 +1404,7 @@ onBeforeUnmount(cleanup)
   justify-content: center;
   gap: 16px;
   padding: 24px;
-  background: rgba(29, 78, 216, 0.90);
+  background: #1d4ed8;
   color: #fff;
   text-align: center;
 }
@@ -1453,6 +1479,61 @@ onBeforeUnmount(cleanup)
   100% {
     left: 110%;
   }
+}
+
+.face-sleep {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px 32px;
+  background: #2563eb;
+  color: #fff;
+}
+
+.face-sleep-brand strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.face-sleep-brand span {
+  display: block;
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+}
+
+.face-sleep-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.face-sleep-time {
+  font-size: clamp(76px, 16vh, 168px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  line-height: 0.95;
+}
+
+.face-sleep-date {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: clamp(18px, 2.8vh, 28px);
+}
+
+.face-sleep-hint {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-align: center;
 }
 
 .face-bottom {
@@ -1602,6 +1683,15 @@ onBeforeUnmount(cleanup)
   color: rgba(248, 250, 252, 0.78);
   font-size: 15px;
   line-height: 1.4;
+}
+
+.face-toast-status {
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.face-toast .face-action {
+  align-self: flex-start;
+  margin-top: 6px;
 }
 
 .face-modal-backdrop {
