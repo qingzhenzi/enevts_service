@@ -67,6 +67,12 @@ const form = reactive({
 })
 
 let mediaStream: MediaStream | null = null
+let openingCamera = false
+let cameraRecoveryTimer: ReturnType<typeof setTimeout> | null = null
+let cameraRecoveryAttempts = 0
+let cameraWatchdogTimer: ReturnType<typeof setInterval> | null = null
+let lastVideoTime = -1
+let lastVideoProgressAt = 0
 let captureCanvas: HTMLCanvasElement | null = null
 let landmarker: any = null
 let modelLoading: Promise<void> | null = null
@@ -241,69 +247,169 @@ async function refreshCameras() {
 }
 
 function stopCamera() {
-  if (mediaStream) {
-    for (const track of mediaStream.getTracks()) {
+  if (cameraRecoveryTimer) {
+    clearTimeout(cameraRecoveryTimer)
+    cameraRecoveryTimer = null
+  }
+  const stream = mediaStream
+  mediaStream = null
+  if (stream) {
+    for (const track of stream.getTracks()) {
       try { track.stop() } catch { /* ignore */ }
     }
-    mediaStream = null
   }
   if (videoEl.value) videoEl.value.srcObject = null
   cameraReady.value = false
   faceDetected.value = false
   stableFrames = 0
+  lastVideoTime = -1
+  lastVideoProgressAt = 0
 }
 
-async function openCamera() {
-  cameraError.value = ''
-  if (!navigator.mediaDevices?.getUserMedia) {
-    cameraError.value = '当前浏览器不支持摄像头，请使用 HTTPS 或 localhost 访问'
-    return
-  }
+function scheduleCameraRecovery(delayMs?: number) {
+  if (!config.value || cameraRecoveryTimer) return
+  const delay = delayMs ?? Math.min(
+    15_000,
+    800 * 2 ** Math.min(Math.max(cameraRecoveryAttempts - 1, 0), 4),
+  )
+  cameraRecoveryTimer = setTimeout(() => {
+    cameraRecoveryTimer = null
+    if (!config.value) return
+    void openCamera()
+  }, delay)
+}
 
+function handleCameraInterrupted(message = '摄像头连接中断，正在重新连接…') {
+  if (!config.value) return
   stopCamera()
-  const savedCameraId = config.value?.cameraId || ''
-  const baseVideo: MediaTrackConstraints = {
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
-  }
-  const start = async (video: MediaTrackConstraints) => {
-    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false })
-    const videoNode = videoEl.value
-    if (!videoNode) {
-      for (const track of stream.getTracks()) track.stop()
-      throw new Error('视频元素未就绪')
-    }
-    mediaStream = stream
-    videoNode.srcObject = stream
-    try { await videoNode.play() } catch { /* 浏览器可能等待用户手势 */ }
-    cameraReady.value = true
-    armed = true
-    stableFrames = 0
-    noFaceSince = 0
-    scanCooldownUntil = 0
-  }
+  cameraError.value = message
+  scheduleCameraRecovery(600)
+}
 
+async function openCamera(): Promise<boolean> {
+  if (openingCamera) return cameraReady.value
+  openingCamera = true
+  const hadProblem = Boolean(cameraError.value) || cameraRecoveryAttempts > 0
   try {
-    await start(savedCameraId ? { ...baseVideo, deviceId: { exact: savedCameraId } } : baseVideo)
-    await refreshCameras()
-  } catch (error) {
-    if (savedCameraId) {
-      try {
-        await start(baseVideo)
-        if (config.value) {
-          config.value = { ...config.value, cameraId: '' }
-          form.cameraId = ''
-          saveFaceClientConfig(config.value)
+    cameraError.value = ''
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraError.value = '当前浏览器不支持摄像头，请使用 HTTPS 或 localhost 访问'
+      cameraRecoveryAttempts += 1
+      scheduleCameraRecovery()
+      return false
+    }
+
+    stopCamera()
+    const savedCameraId = config.value?.cameraId || ''
+    const baseVideo: MediaTrackConstraints = {
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    }
+    const start = async (video: MediaTrackConstraints) => {
+      const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false })
+      const videoNode = videoEl.value
+      if (!videoNode) {
+        for (const track of stream.getTracks()) track.stop()
+        throw new Error('视频元素未就绪')
+      }
+      mediaStream = stream
+      videoNode.srcObject = stream
+      try { await videoNode.play() } catch { /* 浏览器可能等待用户手势 */ }
+      const track = stream.getVideoTracks()[0]
+      track?.addEventListener('ended', () => {
+        if (mediaStream !== stream) return
+        handleCameraInterrupted('摄像头连接中断，正在重新连接…')
+      })
+      cameraReady.value = true
+      armed = true
+      stableFrames = 0
+      noFaceSince = 0
+      scanCooldownUntil = 0
+      lastVideoTime = -1
+      lastVideoProgressAt = Date.now()
+    }
+
+    try {
+      await start(savedCameraId ? { ...baseVideo, deviceId: { exact: savedCameraId } } : baseVideo)
+    } catch (error) {
+      if (savedCameraId) {
+        try {
+          await start(baseVideo)
+          if (config.value) {
+            config.value = { ...config.value, cameraId: '' }
+            form.cameraId = ''
+            saveFaceClientConfig(config.value)
+          }
+        } catch (retryError) {
+          cameraError.value = friendlyMediaError(retryError)
+          cameraReady.value = false
+          cameraRecoveryAttempts += 1
+          scheduleCameraRecovery()
+          return false
         }
-        await refreshCameras()
-        return
-      } catch (retryError) {
-        cameraError.value = friendlyMediaError(retryError)
-        return
+      } else {
+        cameraError.value = friendlyMediaError(error)
+        cameraReady.value = false
+        cameraRecoveryAttempts += 1
+        scheduleCameraRecovery()
+        return false
       }
     }
-    cameraError.value = friendlyMediaError(error)
-    cameraReady.value = false
+
+    await refreshCameras()
+    cameraRecoveryAttempts = 0
+    cameraError.value = ''
+    if (hadProblem) showToast('摄像头已重新连接', '自动识别已继续')
+    return true
+  } finally {
+    openingCamera = false
+  }
+}
+
+function cameraWatchdog() {
+  if (!config.value || document.visibilityState !== 'visible' || openingCamera) return
+  if (!mediaStream) {
+    if (!cameraRecoveryTimer) scheduleCameraRecovery()
+    return
+  }
+  const tracks = mediaStream.getVideoTracks()
+  if (!tracks.length || tracks.every(track => track.readyState === 'ended')) {
+    handleCameraInterrupted('摄像头连接中断，正在重新连接…')
+    return
+  }
+  const video = videoEl.value
+  if (!video) return
+  if (video.paused) {
+    void video.play().catch(() => {})
+  }
+  if (video.readyState >= 2 && video.videoWidth > 0) {
+    if (video.currentTime === lastVideoTime) {
+      if (lastVideoProgressAt && Date.now() - lastVideoProgressAt > 6000) {
+        handleCameraInterrupted('摄像头画面已停止，正在重新连接…')
+      }
+    } else {
+      lastVideoTime = video.currentTime
+      lastVideoProgressAt = Date.now()
+    }
+  }
+}
+
+function handleVisibilityChange() {
+  if (!config.value || document.visibilityState !== 'visible') return
+  if (!mediaStream || !cameraReady.value) {
+    if (!cameraRecoveryTimer) scheduleCameraRecovery(300)
+    return
+  }
+  if (videoEl.value?.paused) {
+    void videoEl.value.play().catch(() => {})
+  }
+}
+
+function handleDeviceChange() {
+  if (!config.value) return
+  void refreshCameras()
+  if (!cameraReady.value && !cameraRecoveryTimer) {
+    scheduleCameraRecovery(500)
   }
 }
 
@@ -797,6 +903,7 @@ function unregisterBrowser() {
   credentialsInvalid.value = false
   formError.value = ''
   stopCamera()
+  cameraRecoveryAttempts = 0
   showResult(null)
   if (toastTimer) {
     clearTimeout(toastTimer)
@@ -822,9 +929,12 @@ function cleanup() {
   if (toastTimer) clearTimeout(toastTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (heartbeatTimer) clearInterval(heartbeatTimer)
+  if (cameraWatchdogTimer) clearInterval(cameraWatchdogTimer)
   window.removeEventListener('keydown', handleShortcut)
   window.removeEventListener('keydown', unlockAudio)
   window.removeEventListener('pointerdown', unlockAudio)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  navigator.mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange)
   stopCamera()
   try { landmarker?.close?.() } catch { /* ignore */ }
   landmarker = null
@@ -837,6 +947,9 @@ onMounted(() => {
   window.addEventListener('keydown', handleShortcut)
   window.addEventListener('keydown', unlockAudio)
   window.addEventListener('pointerdown', unlockAudio, { passive: true })
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  navigator.mediaDevices?.addEventListener?.('devicechange', handleDeviceChange)
+  cameraWatchdogTimer = setInterval(cameraWatchdog, 2000)
   heartbeatTimer = setInterval(() => {
     if (config.value && !settingsOpen.value && !enrollmentOpen.value) void heartbeat()
   }, 60_000)
@@ -1228,6 +1341,7 @@ onBeforeUnmount(cleanup)
 }
 
 .face-prompt-name.is-success {
+  color: #4ade80;
   font-size: clamp(56px, 12vh, 124px);
 }
 
@@ -1262,7 +1376,7 @@ onBeforeUnmount(cleanup)
 }
 
 .face-error-title {
-  color: #fff;
+  color: #ef4444;
   font-size: clamp(56px, 10vh, 108px);
   font-weight: 780;
   line-height: 1;
