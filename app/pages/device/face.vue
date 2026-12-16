@@ -1707,7 +1707,6 @@ onBeforeUnmount(cleanup)
 }
 
 .face-prompt-name.is-success {
-  color: #4ade80;
   font-size: clamp(56px, 12vh, 124px);
 }
 
@@ -1725,7 +1724,7 @@ onBeforeUnmount(cleanup)
 
 .face-prompt-warning {
   margin-top: 2px;
-  color: #cbd5e1;
+  color: #fbbf24;
   font-size: clamp(26px, 4.4vh, 46px);
   font-weight: 680;
   line-height: 1.15;
