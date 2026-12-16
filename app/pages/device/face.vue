@@ -45,6 +45,7 @@ const busy = ref(false)
 const credentialsInvalid = ref(false)
 const faceDetected = ref(false)
 const sleeping = ref(false)
+const screenOff = ref(false)
 const result = ref<TerminalResult | null>(null)
 const toast = ref<{ title: string, message: string } | null>(null)
 const clockNow = ref(Date.now())
@@ -57,7 +58,11 @@ const enrollCodeInput = ref<HTMLInputElement | null>(null)
 const SHORTCUT_COUNT = 5
 const SHORTCUT_WINDOW_MS = 3000
 const SLEEP_AFTER_MS = 30_000
+const SCREEN_OFF_AFTER_MS = 180_000
 const RESULT_AUTO_CLEAR_MS = 2500
+const MOTION_PIXEL_DELTA = 20
+const MOTION_CHANGED_RATIO = 0.08
+const BRAND_MARK = 'Powered by QEStudio × 遂川职业学校（遂川高级技工学校）'
 const MODEL_RELOAD_STORAGE_KEY = 'enevts.face-model-reload-at'
 const MODEL_RELOAD_MIN_INTERVAL_MS = 60_000
 const shortcutPresses = { s: [] as number[], l: [] as number[] }
@@ -79,6 +84,11 @@ let cameraWatchdogTimer: ReturnType<typeof setInterval> | null = null
 let lastVideoTime = -1
 let lastVideoProgressAt = 0
 let lastFaceSeenAt = Date.now()
+let lastMotionAt = Date.now()
+let motionCanvas: HTMLCanvasElement | null = null
+let motionContext: CanvasRenderingContext2D | null = null
+let motionPrevious: Uint8Array | null = null
+let motionTimer: ReturnType<typeof setInterval> | null = null
 let modelRecoveryTimer: ReturnType<typeof setTimeout> | null = null
 let modelRecoveryAttempts = 0
 let captureCanvas: HTMLCanvasElement | null = null
@@ -174,7 +184,7 @@ function getAudioContext() {
 
 function unlockAudio() {
   getAudioContext()
-  wakeFromSleep()
+  wakeScreen()
 }
 
 function playTones(tones: Array<{ freq: number, duration: number, delay: number }>) {
@@ -249,9 +259,10 @@ function showToast(title: string, message: string, durationMs = 4000) {
   }, durationMs)
 }
 
-function wakeFromSleep() {
+function wakeScreen() {
   sleeping.value = false
-  lastFaceSeenAt = Date.now()
+  screenOff.value = false
+  lastMotionAt = Date.now()
 }
 
 function checkIdleState() {
@@ -263,20 +274,67 @@ function checkIdleState() {
     || !cameraReady.value
     || modelState.value !== 'ready'
   ) {
-    lastFaceSeenAt = Date.now()
-    if (!cameraReady.value || modelState.value !== 'ready') sleeping.value = false
+    const now = Date.now()
+    lastFaceSeenAt = now
+    lastMotionAt = now
+    if (!cameraReady.value || modelState.value !== 'ready') {
+      sleeping.value = false
+      screenOff.value = false
+    }
     return
   }
   if (faceDetected.value) {
-    wakeFromSleep()
+    lastFaceSeenAt = Date.now()
+    wakeScreen()
     return
   }
-  const idleFor = Date.now() - lastFaceSeenAt
-  if (result.value && result.value.tone !== 'busy' && idleFor > RESULT_AUTO_CLEAR_MS) {
+  const now = Date.now()
+  const faceIdleFor = now - lastFaceSeenAt
+  const motionIdleFor = now - lastMotionAt
+  if (result.value && result.value.tone !== 'busy' && faceIdleFor > RESULT_AUTO_CLEAR_MS) {
     showResult(null)
   }
-  if (!sleeping.value && idleFor > SLEEP_AFTER_MS) {
+  if (motionIdleFor > SCREEN_OFF_AFTER_MS) {
+    sleeping.value = false
+    screenOff.value = true
+  } else if (motionIdleFor > SLEEP_AFTER_MS) {
     sleeping.value = true
+    screenOff.value = false
+  }
+}
+
+function sampleMotion() {
+  if (!config.value || !cameraReady.value || document.visibilityState !== 'visible') {
+    motionPrevious = null
+    return
+  }
+  const video = videoEl.value
+  if (!video || video.readyState < 2 || !video.videoWidth) {
+    motionPrevious = null
+    return
+  }
+  if (!motionCanvas) {
+    motionCanvas = document.createElement('canvas')
+    motionCanvas.width = 40
+    motionCanvas.height = 24
+    motionContext = motionCanvas.getContext('2d', { willReadFrequently: true })
+  }
+  if (!motionContext) return
+  motionContext.drawImage(video, 0, 0, motionCanvas.width, motionCanvas.height)
+  const { data } = motionContext.getImageData(0, 0, motionCanvas.width, motionCanvas.height)
+  const current = new Uint8Array(motionCanvas.width * motionCanvas.height)
+  for (let i = 0, j = 0; i < current.length; i += 1, j += 4) {
+    current[i] = Math.round(data[j]! * 0.299 + data[j + 1]! * 0.587 + data[j + 2]! * 0.114)
+  }
+  const previous = motionPrevious
+  motionPrevious = current
+  if (!previous || previous.length !== current.length) return
+  let changed = 0
+  for (let i = 0; i < current.length; i += 1) {
+    if (Math.abs(current[i]! - previous[i]!) > MOTION_PIXEL_DELTA) changed += 1
+  }
+  if (changed / current.length >= MOTION_CHANGED_RATIO) {
+    wakeScreen()
   }
 }
 
@@ -311,6 +369,7 @@ function stopCamera() {
   cameraReady.value = false
   faceDetected.value = false
   stableFrames = 0
+  motionPrevious = null
   lastVideoTime = -1
   lastVideoProgressAt = 0
 }
@@ -330,7 +389,7 @@ function scheduleCameraRecovery(delayMs?: number) {
 
 function handleCameraInterrupted(message = '摄像头连接中断，正在重新连接…') {
   if (!config.value) return
-  sleeping.value = false
+  wakeScreen()
   stopCamera()
   cameraError.value = message
   scheduleCameraRecovery(600)
@@ -507,7 +566,7 @@ async function ensureFaceModel() {
     } catch (error) {
       modelState.value = 'error'
       modelError.value = error instanceof Error ? error.message : String(error)
-      sleeping.value = false
+      wakeScreen()
       console.warn('[face-terminal] 人脸检测模型加载失败，自动识别将不可用', error)
       scheduleModelRecovery()
     } finally {
@@ -619,7 +678,10 @@ function detectionLoop(timestamp: number) {
   const detected = yaw !== null
   faceDetected.value = detected
   lastFaceYaw = yaw
-  if (detected) wakeFromSleep()
+  if (detected) {
+    lastFaceSeenAt = Date.now()
+    wakeScreen()
+  }
 
   if (!autoEnabled.value) {
     stableFrames = 0
@@ -799,7 +861,7 @@ async function waitForEnrollmentFace(timeoutMs = 15000) {
 
 function openEnrollmentPrompt() {
   if (!config.value || busy.value) return
-  wakeFromSleep()
+  wakeScreen()
   autoBeforeEnrollment = autoEnabled.value
   autoEnabled.value = false
   enrollmentCode.value = ''
@@ -942,7 +1004,7 @@ async function startTerminal() {
 
 function openSettings() {
   const current = config.value
-  wakeFromSleep()
+  wakeScreen()
   autoBeforeSettings = autoEnabled.value
   autoEnabled.value = false
   form.deviceToken = current?.deviceToken ?? ''
@@ -1008,6 +1070,7 @@ function unregisterBrowser() {
   autoEnabled.value = false
   credentialsInvalid.value = false
   sleeping.value = false
+  screenOff.value = false
   formError.value = ''
   stopCamera()
   cameraRecoveryAttempts = 0
@@ -1038,6 +1101,7 @@ function cleanup() {
   if (clockTimer) clearInterval(clockTimer)
   if (heartbeatTimer) clearInterval(heartbeatTimer)
   if (cameraWatchdogTimer) clearInterval(cameraWatchdogTimer)
+  if (motionTimer) clearInterval(motionTimer)
   window.removeEventListener('keydown', handleShortcut)
   window.removeEventListener('keydown', unlockAudio)
   window.removeEventListener('pointerdown', unlockAudio)
@@ -1061,6 +1125,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
   navigator.mediaDevices?.addEventListener?.('devicechange', handleDeviceChange)
   cameraWatchdogTimer = setInterval(cameraWatchdog, 2000)
+  motionTimer = setInterval(sampleMotion, 500)
   heartbeatTimer = setInterval(() => {
     if (config.value && !settingsOpen.value && !enrollmentOpen.value) void heartbeat()
   }, 60_000)
@@ -1090,17 +1155,18 @@ onBeforeUnmount(cleanup)
       </div>
       <span class="face-loading-text">正在加载人脸检测模型</span>
     </div>
-    <div v-if="booted && config && sleeping" class="face-sleep">
+    <div v-if="booted && config && sleeping && !screenOff" class="face-sleep">
       <div class="face-sleep-brand">
         <strong>{{ displayLabel }}</strong>
         <span>{{ modeLabel }} · {{ modeParameters }}</span>
       </div>
       <div class="face-sleep-center">
+        <div class="face-sleep-logo">{{ BRAND_MARK }}</div>
         <strong class="face-sleep-time">{{ clockText }}</strong>
         <span class="face-sleep-date">{{ dateText }}</span>
       </div>
-      <div class="face-sleep-hint">等待识别</div>
     </div>
+    <div v-if="booted && config && screenOff" class="face-off" aria-hidden="true" />
 
     <template v-if="booted">
       <template v-if="config">
@@ -1137,6 +1203,7 @@ onBeforeUnmount(cleanup)
             <p>{{ result.message }}</p>
           </div>
         </div>
+        <div v-if="!sleeping && !screenOff && !result" class="face-scan-brand">{{ BRAND_MARK }}</div>
       </template>
 
       <div v-if="!config || settingsOpen" class="face-modal-backdrop">
@@ -1516,6 +1583,17 @@ onBeforeUnmount(cleanup)
   text-align: center;
 }
 
+.face-sleep-logo {
+  max-width: min(86vw, 900px);
+  margin-bottom: 8px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: clamp(18px, 2.6vh, 28px);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
 .face-sleep-time {
   font-size: clamp(76px, 16vh, 168px);
   font-weight: 700;
@@ -1529,11 +1607,26 @@ onBeforeUnmount(cleanup)
   font-size: clamp(18px, 2.8vh, 28px);
 }
 
-.face-sleep-hint {
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 14px;
-  letter-spacing: 0.16em;
+.face-off {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  background: #000;
+}
+
+.face-scan-brand {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 16px;
+  left: 0;
+  padding: 0 24px;
+  color: rgba(226, 232, 240, 0.42);
+  font-size: 13px;
+  letter-spacing: 0.06em;
   text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
 }
 
 .face-bottom {
