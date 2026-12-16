@@ -208,7 +208,8 @@ describe('device api e2e', () => {
 
     const outBody = body(randomUUID(), morning, 'out')
     const out = await post('/api/device/events', outBody, authHeaders('/api/device/events', outBody))
-    expect(out.status).toBe(201)
+    expect(out.status).toBe(200)
+    expect(out.data.alreadyScanned).toBe(true)
 
     const pinBody = body(randomUUID(), morning, 'in', 'pin')
     const pin = await post('/api/device/events', pinBody, authHeaders('/api/device/events', pinBody))
@@ -330,6 +331,7 @@ describe('device api e2e', () => {
     })
     expect(getResponse.status).toBe(200)
     expect(Array.isArray(getResponse.data.slots)).toBe(true)
+    expect(getResponse.data.custom).toBe(false)
 
     const body = JSON.stringify({
       attendanceSlots: [
@@ -351,6 +353,8 @@ describe('device api e2e', () => {
     expect(patchResponse.status).toBe(200)
     expect(patchResponse.data.slots[0].label).toBe('夜班')
     expect(patchResponse.data.slots[0].startMinute).toBe(18 * 60)
+    expect(patchResponse.data.custom).toBe(true)
+    expect(patchResponse.data.fallbackSlots[0].label).toBe('上午')
 
     const shanghaiDay = new Date(Date.now() + 8 * 3_600_000 - 86_400_000)
       .toISOString()

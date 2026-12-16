@@ -65,6 +65,8 @@ const slotDraft = ref<SlotDraft[]>([])
 const slotLoading = ref(false)
 const slotError = ref('')
 const slotsLoaded = ref(false)
+const slotsCustom = ref(false)
+const slotFallback = ref<AttendanceSlotDefinition[]>([])
 
 const form = reactive({
   deviceToken: '',
@@ -131,7 +133,7 @@ const idleHint = computed(() => {
 const setupTitle = computed(() => config.value ? '刷脸终端设置' : '注册刷脸终端')
 
 const setupDescription = computed(() => config.value
-  ? '设备凭据和摄像头设置只影响当前浏览器；重复打卡时段保存到服务端，与考勤表共用。'
+  ? '设备凭据和摄像头设置只影响当前浏览器；重复打卡时段保存到服务端，仅影响当前设备。'
   : '把当前浏览器注册为刷脸终端。凭据仅保存在本机浏览器，不同浏览器可以分别注册不同的终端。')
 
 function sleep(ms: number) {
@@ -186,6 +188,8 @@ async function loadAttendanceSlots() {
   if (!current) {
     slotDraft.value = []
     slotsLoaded.value = false
+    slotsCustom.value = false
+    slotFallback.value = []
     slotError.value = ''
     return
   }
@@ -193,12 +197,18 @@ async function loadAttendanceSlots() {
   slotError.value = ''
   slotsLoaded.value = false
   try {
-    const data = await deviceRequest<{ slots: AttendanceSlotDefinition[] }>(
+    const data = await deviceRequest<{
+      slots: AttendanceSlotDefinition[]
+      custom?: boolean
+      fallbackSlots?: AttendanceSlotDefinition[]
+    }>(
       current,
       '/api/device/attendance-slots',
       { method: 'GET' },
     )
     slotDraft.value = slotDraftFromServer(data.slots ?? [])
+    slotFallback.value = data.fallbackSlots ?? data.slots ?? []
+    slotsCustom.value = data.custom === true
     slotsLoaded.value = true
   } catch (error) {
     slotError.value = errorMessage(error)
@@ -238,7 +248,8 @@ function removeSlotDraft(index: number) {
 
 function resetSlotDraft() {
   slotError.value = ''
-  slotDraft.value = ATTENDANCE_SLOTS.map(slot => ({
+  const source = slotFallback.value.length ? slotFallback.value : ATTENDANCE_SLOTS
+  slotDraft.value = source.map(slot => ({
     key: slot.key,
     label: slot.label,
     start: attendanceSlotTime(slot.startMinute),
@@ -726,12 +737,18 @@ async function saveSettings() {
     deviceError.value = ''
     formError.value = ''
     if (slotsToSave) {
-      const saved = await deviceRequest<{ slots: AttendanceSlotDefinition[] }>(
+      const saved = await deviceRequest<{
+        slots: AttendanceSlotDefinition[]
+        custom?: boolean
+        fallbackSlots?: AttendanceSlotDefinition[]
+      }>(
         next,
         '/api/device/attendance-slots',
         { method: 'PATCH', body: { attendanceSlots: slotsToSave } },
       )
       slotDraft.value = slotDraftFromServer(saved.slots ?? slotsToSave)
+      slotFallback.value = saved.fallbackSlots ?? slotFallback.value
+      slotsCustom.value = saved.custom !== false
       slotsLoaded.value = true
       slotError.value = ''
     }
@@ -767,6 +784,8 @@ function unregisterBrowser() {
   formError.value = ''
   slotDraft.value = []
   slotsLoaded.value = false
+  slotsCustom.value = false
+  slotFallback.value = []
   slotError.value = ''
   slotLoading.value = false
   stopCamera()
@@ -926,8 +945,8 @@ onBeforeUnmount(cleanup)
 
             <div v-if="config" class="face-slot-section">
               <div class="face-slot-head">
-                <strong>重复打卡时间段</strong>
-                <span>同一人员同一时段内，进入、离开各允许一次刷脸打卡</span>
+                <strong>重复打卡时间段（仅本终端）</strong>
+                <span>同一人员同一时段只允许一次刷脸打卡</span>
               </div>
               <p v-if="slotLoading" class="face-form-note">正在从服务端读取时段…</p>
               <template v-else-if="slotError && !slotsLoaded">
@@ -949,15 +968,18 @@ onBeforeUnmount(cleanup)
                 </div>
                 <div class="face-slot-actions">
                   <button class="face-text-button" type="button" :disabled="lastSlotAtEnd" @click="addSlotDraft">添加时段</button>
-                  <button class="face-text-button" type="button" @click="resetSlotDraft">恢复默认</button>
+                  <button class="face-text-button" type="button" @click="resetSlotDraft">使用全局默认</button>
                 </div>
-                <p class="face-form-note">时段保存在服务端，与考勤表共用；不重叠且至少保留一个。</p>
+                <p class="face-form-note">
+                  {{ slotsCustom ? '当前使用本终端独立时段，保存在服务端，仅影响当前设备。' : '当前沿用全局考勤时段；保存后改为本终端独立时段。' }}
+                </p>
+                <p class="face-form-note">时段不重叠且至少保留一个。</p>
                 <p v-if="slotError" class="face-form-error">{{ slotError }}</p>
               </template>
             </div>
 
             <p class="face-form-note">
-              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。显示名称取自后台设备名称。重复打卡由服务端按上面的时间段查重。
+              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。重复打卡由服务端按时段查重。
             </p>
             <p v-if="formError" class="face-form-error">{{ formError }}</p>
 
@@ -967,7 +989,7 @@ onBeforeUnmount(cleanup)
               </button>
               <span class="face-form-spacer" />
               <button v-if="config" class="face-button" type="button" @click="closeSettings">取消</button>
-              <button class="face-button is-primary" type="submit" :disabled="saving">
+              <button class="face-button is-primary" type="submit" :disabled="saving || slotLoading">
                 {{ saving ? '验证中…' : config ? '保存并启用' : '验证并注册' }}
               </button>
             </div>

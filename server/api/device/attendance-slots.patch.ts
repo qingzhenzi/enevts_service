@@ -1,4 +1,8 @@
-import { validateAttendanceSlots } from '~~/shared/attendance'
+import { eq } from 'drizzle-orm'
+import {
+  FACE_DUPLICATE_SLOTS_META_KEY,
+  validateAttendanceSlots,
+} from '~~/shared/attendance'
 
 export default defineEventHandler(async (event) => {
   const device = await requireDevice(event)
@@ -8,7 +12,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: result.error })
   }
 
-  const settings = await updateAppSettings({ attendanceSlots: result.slots })
+  const meta = {
+    ...(device.meta ?? {}),
+    [FACE_DUPLICATE_SLOTS_META_KEY]: result.slots,
+  }
+  await db
+    .update(tables.devices)
+    .set({ meta, updatedAt: new Date() })
+    .where(eq(tables.devices.id, device.id))
+
   log.info('device.attendance_slots.updated', {
     device: device.publicId,
     slots: result.slots.map(slot => ({
@@ -18,5 +30,10 @@ export default defineEventHandler(async (event) => {
       endMinute: slot.endMinute,
     })),
   })
-  return { slots: settings.attendanceSlots }
+  const settings = await getAppSettings()
+  return {
+    slots: result.slots,
+    custom: true,
+    fallbackSlots: settings.attendanceSlots,
+  }
 })

@@ -130,9 +130,10 @@ scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-
 控制面内置一个全屏摄像头终端页面：`https://<域名>/device/face`（本机为 `https://localhost:8443/device/face`），不需要另外启动 terminal-sim。
 
 - 首次打开会要求填写 **设备 Token** 和 **设备 HMAC 密钥**（后台「设备」页创建或重置凭据时显示一次），验证通过后把配置保存在**当前浏览器**；不同浏览器互不影响，可分别注册。
+- 终端显示名称读取后台「设备」页的设备名称，浏览器端不自定义。
 - 注册完成后默认自动启用：全屏显示摄像头，自动检测正脸、取票、直传人脸服务、交回执并写入打卡记录。右上角可暂停识别、打开设置或注销此浏览器。
 - 默认是「自动识别（1:N）」，需要后台开启 1:N 识别且设备 `meta.faceMode` 允许；也可以切到「人员 UID 核验（1:1）」并填写人员 uid。
-- **同一时段查重（服务端）**：`POST /api/device/events` 对 `meta.method=face` 按服务端考勤时段查重；同一设备、同一人员、同一时段、同一方向重复刷脸返回 `200`、`alreadyScanned: true` 和 `slot` 信息，不写入新记录；进入/离开各允许一条。时段保存在服务端，与考勤表共用，可在刷脸终端设置里直接修改。
+- **同一时段查重（服务端）**：`POST /api/device/events` 对 `meta.method=face` 按时段查重；同一设备、同一人员、同一时段重复刷脸（不区分进入/离开）返回 `200`、`alreadyScanned: true` 和 `slot` 信息，不写入新记录。每个设备有独立时段，保存在服务端设备 meta 中；未配置时沿用全局考勤时段，可在刷脸终端设置里直接修改。
 - 摄像头只能在 HTTPS 或 localhost 使用；HMAC 密钥存在浏览器 localStorage，建议只在受控的终端浏览器上注册，不要把浏览器给不可信人员使用。
 
 

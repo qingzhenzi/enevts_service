@@ -141,11 +141,11 @@ X-Timestamp / X-Nonce / X-Signature ...
 
 - 新建返回 `201`；重复上报返回 `200` 且 `deduplicated: true`，`eventId` 是已有记录。
 - 幂等范围是 `(deviceId, clientEventId)`，只对同一台设备生效。
-- 刷脸打卡（`meta.method=face`）按服务端考勤时段查重：同一设备、同一人员、同一时段、同一方向再次上报时返回 `200`、`alreadyScanned: true`、`deduplicated: true`、`slot`（`key/label/startTime/endTime`）和 `message`，`eventId` 是首次记录；不会写入新记录。进入/离开两个方向各允许一条；卡片/PIN 等其它方式不受影响。
+- 刷脸打卡（`meta.method=face`）按时段查重：同一设备、同一人员、同一时段再次上报时（不区分进入/离开）返回 `200`、`alreadyScanned: true`、`deduplicated: true`、`slot`（`key/label/startTime/endTime`）和 `message`，`eventId` 是首次记录；不会写入新记录。卡片/PIN 等其它方式不受影响。
 
 ### 3.1 刷脸重复打卡时段
 
-刷脸查重使用的时段与考勤表共用，保存在服务端 `app_settings` 的 `attendance.slots`：
+每个设备可以独立设置自己的刷脸查重时段，保存在服务端设备 meta：
 
 ```
 GET  /api/device/attendance-slots
@@ -165,6 +165,8 @@ PATCH /api/device/attendance-slots
 ```
 
 要求至少 1 个、最多 8 个，名称 1-24 字符，时间不重叠；最后一个时段可到 `1440`（24:00）。未落在任何时段内的时间不做刷脸查重。
+
+`GET` 返回 `{ slots, custom, fallbackSlots }`：`slots` 是当前生效时段，`custom=true` 表示该设备已保存独立时段；未配置时返回全局考勤时段作为默认值。`PATCH` 只修改当前设备，不影响考勤表的全局时段和其它设备。
 
 错误码：
 

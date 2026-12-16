@@ -156,8 +156,8 @@ POST /api/device/events
 
 - 新建返回 `201`。
 - 同一 `clientEventId` 重复上报返回 `200` + `deduplicated: true`，`eventId` 是第一次的记录。
-- `meta.method=face` 的打卡由服务端按时段查重：同一设备、同一人员、同一时段、同一方向再次上报返回 `200` + `alreadyScanned: true`、`deduplicated: true`、`slot` 和 `message`，不会新增记录；进入/离开各允许一条。
-- 时段与考勤表共用，可用设备认证的 `GET/PATCH /api/device/attendance-slots` 读取和更新。
+- `meta.method=face` 的打卡由服务端按时段查重：同一设备、同一人员、同一时段再次上报（不区分进入/离开）返回 `200` + `alreadyScanned: true`、`deduplicated: true`、`slot` 和 `message`，不会新增记录。
+- 每个设备可独立设置刷脸查重时段；未设置时沿用全局考勤时段。可用设备认证的 `GET/PATCH /api/device/attendance-slots` 读取和更新当前设备的时段。
 - `direction` 会存成独立字段，后台可按“进入/离开”筛选；原始 `meta` 仍完整保留，可在打卡记录页展开查看。
 - `occurredAt` 允许的超前/补录范围由后台「设置」控制（默认超前 300 秒、补录 30 天）。
 

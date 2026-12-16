@@ -1,5 +1,10 @@
 import { and, desc, eq, gte, lt } from 'drizzle-orm'
-import { attendanceSlotAt, attendanceSlotTime } from '~~/shared/attendance'
+import {
+  FACE_DUPLICATE_SLOTS_META_KEY,
+  attendanceSlotAt,
+  attendanceSlotTime,
+  normalizeAttendanceSlots,
+} from '~~/shared/attendance'
 import { triggerAutomation } from '~~/server/utils/automation/engine'
 import { currentTrace } from '~~/server/utils/trace'
 
@@ -94,10 +99,13 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 刷脸打卡的服务端查重：同一设备 + 同一人员 + 同一时段 + 同一方向只落一条。
+  // 刷脸打卡的服务端查重：同一设备 + 同一人员 + 同一时段只落一条。
+  // 时段按设备独立配置；未配置时沿用全局考勤时段。
   // 卡片/PIN 等其它方式不参与该规则。
   if (method === 'face') {
-    const slotWindow = attendanceSlotAt(occurredAt, settings.attendanceSlots)
+    const deviceSlots = normalizeAttendanceSlots(device.meta?.[FACE_DUPLICATE_SLOTS_META_KEY])
+      ?? settings.attendanceSlots
+    const slotWindow = attendanceSlotAt(occurredAt, deviceSlots)
     if (slotWindow) {
       const existingRows = await db
         .select({
@@ -121,7 +129,6 @@ export default defineEventHandler(async (event) => {
             ? (row.meta as Record<string, unknown>).method
             : undefined,
         ) === 'face'
-        && (row.direction ?? null) === (direction ?? null)
       ))
 
       if (duplicate) {
