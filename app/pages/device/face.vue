@@ -1019,9 +1019,11 @@ async function startTerminal() {
   autoEnabled.value = true
   sleeping.value = true
   screenOff.value = false
-  await openCamera()
+  // 模型和摄像头并行加载，不让模型等待摄像头或人脸出现。
+  const modelTask = ensureFaceModel()
   void heartbeat()
-  await ensureFaceModel()
+  await openCamera()
+  await modelTask
   startDetectionLoop()
 }
 
@@ -1163,7 +1165,7 @@ onBeforeUnmount(cleanup)
     <video ref="videoEl" class="face-video" autoplay muted playsinline />
     <div class="face-shade" />
     <div
-      v-if="booted && config && !sleeping && !screenOff && modelState === 'loading'"
+      v-if="booted && config && modelState === 'loading'"
       class="face-model-loading"
       role="status"
       aria-live="polite"
