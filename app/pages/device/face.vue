@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DEFAULT_TERMINAL_BRAND } from '~~/shared/terminal'
 import {
   FaceClientError,
   clearFaceClientStorage,
@@ -60,9 +61,9 @@ const SHORTCUT_WINDOW_MS = 3000
 const SLEEP_AFTER_MS = 30_000
 const SCREEN_OFF_AFTER_MS = 180_000
 const RESULT_AUTO_CLEAR_MS = 2500
+const RECOGNITION_FORCE_RESET_MS = 10_000
 const MOTION_PIXEL_DELTA = 20
 const MOTION_CHANGED_RATIO = 0.08
-const BRAND_MARK = 'Powered by QEStudio × 遂川职业学校（遂川高级技工学校）'
 const MODEL_RELOAD_STORAGE_KEY = 'enevts.face-model-reload-at'
 const MODEL_RELOAD_MIN_INTERVAL_MS = 60_000
 const shortcutPresses = { s: [] as number[], l: [] as number[] }
@@ -89,6 +90,7 @@ let motionCanvas: HTMLCanvasElement | null = null
 let motionContext: CanvasRenderingContext2D | null = null
 let motionPrevious: Uint8Array | null = null
 let motionTimer: ReturnType<typeof setInterval> | null = null
+let forcedRearmAt = 0
 let modelRecoveryTimer: ReturnType<typeof setTimeout> | null = null
 let modelRecoveryAttempts = 0
 let captureCanvas: HTMLCanvasElement | null = null
@@ -137,6 +139,11 @@ const modeParameters = computed(() => {
   const security = typeof meta.securityLevel === 'string' ? meta.securityLevel : 'L1'
   const frame = typeof meta.frameMode === 'string' ? meta.frameMode : 'off'
   return `${security} · ${frame}`
+})
+
+const brandMark = computed(() => {
+  const value = config.value?.meta?.brandMark
+  return typeof value === 'string' && value.trim() ? value.trim() : DEFAULT_TERMINAL_BRAND
 })
 
 const setupTitle = computed(() => config.value ? '刷脸终端设置' : '注册刷脸终端')
@@ -267,20 +274,15 @@ function wakeScreen() {
 
 function checkIdleState() {
   if (!config.value) return
-  if (
-    settingsOpen.value
-    || enrollmentOpen.value
-    || busy.value
-    || !cameraReady.value
-    || modelState.value !== 'ready'
-  ) {
-    const now = Date.now()
+  const now = Date.now()
+  if (settingsOpen.value || enrollmentOpen.value || busy.value) {
     lastFaceSeenAt = now
     lastMotionAt = now
-    if (!cameraReady.value || modelState.value !== 'ready') {
-      sleeping.value = false
-      screenOff.value = false
-    }
+    return
+  }
+  if (!cameraReady.value || modelState.value !== 'ready') {
+    lastFaceSeenAt = now
+    lastMotionAt = now
     return
   }
   if (faceDetected.value) {
@@ -288,7 +290,6 @@ function checkIdleState() {
     wakeScreen()
     return
   }
-  const now = Date.now()
   const faceIdleFor = now - lastFaceSeenAt
   const motionIdleFor = now - lastMotionAt
   if (result.value && result.value.tone !== 'busy' && faceIdleFor > RESULT_AUTO_CLEAR_MS) {
@@ -404,6 +405,7 @@ async function openCamera(): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
       cameraError.value = '当前浏览器不支持摄像头，请使用 HTTPS 或 localhost 访问'
       cameraRecoveryAttempts += 1
+      wakeScreen()
       scheduleCameraRecovery()
       return false
     }
@@ -453,6 +455,7 @@ async function openCamera(): Promise<boolean> {
           cameraError.value = friendlyMediaError(retryError)
           cameraReady.value = false
           cameraRecoveryAttempts += 1
+          wakeScreen()
           scheduleCameraRecovery()
           return false
         }
@@ -460,6 +463,7 @@ async function openCamera(): Promise<boolean> {
         cameraError.value = friendlyMediaError(error)
         cameraReady.value = false
         cameraRecoveryAttempts += 1
+        wakeScreen()
         scheduleCameraRecovery()
         return false
       }
@@ -693,10 +697,20 @@ function detectionLoop(timestamp: number) {
   }
 
   if (!armed) {
+    if (forcedRearmAt && Date.now() >= forcedRearmAt) {
+      armed = true
+      forcedRearmAt = 0
+      noFaceSince = 0
+      stableFrames = 0
+      scanCooldownUntil = 0
+      if (result.value && result.value.tone !== 'busy') showResult(null)
+      return
+    }
     if (!detected) {
       if (!noFaceSince) noFaceSince = timestamp
       if (timestamp - noFaceSince >= 700) {
         armed = true
+        forcedRearmAt = 0
         noFaceSince = 0
       }
     } else {
@@ -719,6 +733,7 @@ function detectionLoop(timestamp: number) {
   if (stableFrames >= 3) {
     stableFrames = 0
     armed = false
+    forcedRearmAt = 0
     noFaceSince = 0
     void runFaceRecognition()
   }
@@ -782,6 +797,7 @@ async function runFaceRecognition() {
         title: '未识别',
         message: decision === 'no_match' ? '没有匹配到已登记人员，请正对镜头重试' : `识别未通过（${decision}）`,
       })
+      forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
       scanCooldownUntil = Date.now() + 3000
       return
     }
@@ -790,6 +806,7 @@ async function runFaceRecognition() {
     if (!person?.uid) {
       playFailureSound()
       showResult({ tone: 'error', title: '识别异常', message: '人脸服务没有返回人员信息' })
+      forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
       scanCooldownUntil = Date.now() + 3000
       return
     }
@@ -832,6 +849,7 @@ async function runFaceRecognition() {
     }
     playFailureSound()
     showResult({ tone: 'error', title: '打卡失败', message: errorMessage(error) }, 6000)
+    forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
     scanCooldownUntil = Date.now() + 3000
   } finally {
     busy.value = false
@@ -996,6 +1014,8 @@ async function heartbeat() {
 async function startTerminal() {
   if (!config.value) return
   autoEnabled.value = true
+  sleeping.value = true
+  screenOff.value = false
   await openCamera()
   void heartbeat()
   await ensureFaceModel()
@@ -1140,7 +1160,7 @@ onBeforeUnmount(cleanup)
     <video ref="videoEl" class="face-video" autoplay muted playsinline />
     <div class="face-shade" />
     <div
-      v-if="booted && config && modelState === 'loading'"
+      v-if="booted && config && !sleeping && !screenOff && modelState === 'loading'"
       class="face-model-loading"
       role="status"
       aria-live="polite"
@@ -1161,7 +1181,7 @@ onBeforeUnmount(cleanup)
         <span>{{ modeLabel }} · {{ modeParameters }}</span>
       </div>
       <div class="face-sleep-center">
-        <div class="face-sleep-logo">{{ BRAND_MARK }}</div>
+        <div class="face-sleep-logo">{{ brandMark }}</div>
         <strong class="face-sleep-time">{{ clockText }}</strong>
         <span class="face-sleep-date">{{ dateText }}</span>
       </div>
@@ -1203,7 +1223,7 @@ onBeforeUnmount(cleanup)
             <p>{{ result.message }}</p>
           </div>
         </div>
-        <div v-if="!sleeping && !screenOff && !result" class="face-scan-brand">{{ BRAND_MARK }}</div>
+        <div v-if="!sleeping && !screenOff && !result" class="face-scan-brand">{{ brandMark }}</div>
       </template>
 
       <div v-if="!config || settingsOpen" class="face-modal-backdrop">
