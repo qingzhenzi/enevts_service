@@ -125,6 +125,16 @@ scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-
 
 然后在页面里选 `/dev/video2`。详见 [terminal-sim/README.md](terminal-sim/README.md)。
 
+## 网页刷脸终端（/device/face）
+
+控制面内置一个全屏摄像头终端页面：`https://<域名>/device/face`（本机为 `https://localhost:8443/device/face`），不需要另外启动 terminal-sim。
+
+- 首次打开会要求填写 **设备 Token** 和 **设备 HMAC 密钥**（后台「设备」页创建或重置凭据时显示一次），验证通过后把配置保存在**当前浏览器**；不同浏览器互不影响，可分别注册。
+- 注册完成后默认自动启用：全屏显示摄像头，自动检测正脸、取票、直传人脸服务、交回执并写入打卡记录。右上角可暂停识别、打开设置或注销此浏览器。
+- 默认是「自动识别（1:N）」，需要后台开启 1:N 识别且设备 `meta.faceMode` 允许；也可以切到「人员 UID 核验（1:1）」并填写人员 uid。
+- **同一人员 60 秒冷却**：一分钟内重复刷脸不会再写入新的打卡记录；识别失败或同一张脸持续停留时不会连续刷请求。
+- 摄像头只能在 HTTPS 或 localhost 使用；HMAC 密钥存在浏览器 localStorage，建议只在受控的终端浏览器上注册，不要把浏览器给不可信人员使用。
+
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
 

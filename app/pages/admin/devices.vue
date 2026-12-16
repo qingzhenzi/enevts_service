@@ -622,7 +622,10 @@ async function onExpandChange(row: any, rows: any[]) {
         <h1>设备</h1>
         <p class="muted">每台设备使用「令牌 + HMAC 签名」两层凭据</p>
       </div>
-      <span class="muted">{{ total }} 台</span>
+      <div class="head-actions">
+        <span class="muted">{{ total }} 台</span>
+        <NuxtLink to="/device/face" target="_blank" rel="noopener" class="btn btn-sm">刷脸终端</NuxtLink>
+      </div>
     </header>
 
     <el-card shadow="never">
