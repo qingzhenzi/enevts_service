@@ -1029,6 +1029,22 @@ onBeforeUnmount(cleanup)
   <div class="face-terminal">
     <video ref="videoEl" class="face-video" autoplay muted playsinline />
     <div class="face-shade" />
+    <div
+      v-if="booted && config && modelState === 'loading'"
+      class="face-model-loading"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="face-loading-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
+      <div class="face-loading-bar" aria-hidden="true">
+        <span />
+      </div>
+      <span class="face-loading-text">正在加载人脸检测模型</span>
+    </div>
 
     <template v-if="booted">
       <template v-if="config">
@@ -1051,17 +1067,6 @@ onBeforeUnmount(cleanup)
           <div v-if="!cameraReady" class="face-camera-message">
             <strong>{{ cameraError || '正在打开摄像头…' }}</strong>
             <button v-if="cameraError" class="face-action" type="button" @click="openCamera">重试打开摄像头</button>
-          </div>
-          <div v-else-if="modelState === 'loading'" class="face-model-loading" role="status" aria-live="polite">
-            <div class="face-loading-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </div>
-            <div class="face-loading-bar" aria-hidden="true">
-              <span />
-            </div>
-            <span class="face-loading-text">正在加载人脸检测模型…</span>
           </div>
           <div v-else-if="modelState === 'error'" class="face-camera-message">
             <strong>人脸检测不可用，正在自动重试…</strong>
@@ -1364,35 +1369,33 @@ onBeforeUnmount(cleanup)
 }
 
 .face-model-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  min-width: min(320px, calc(100vw - 48px));
-  padding: 22px 28px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 18px;
-  background: rgba(8, 47, 73, 0.38);
-  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.28);
-  color: #e0f2fe;
-  pointer-events: none;
-  backdrop-filter: blur(8px);
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  background: rgba(29, 78, 216, 0.90);
+  color: #fff;
+  text-align: center;
 }
 
 .face-loading-dots {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 18px;
+  gap: 12px;
+  height: 26px;
 }
 
 .face-loading-dots i {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: #38bdf8;
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.8);
-  animation: face-loading-dot 1.2s ease-in-out infinite;
+  background: #fff;
+  animation: face-loading-dot 1.1s ease-in-out infinite;
 }
 
 .face-loading-dots i:nth-child(2) {
@@ -1405,27 +1408,27 @@ onBeforeUnmount(cleanup)
 
 .face-loading-bar {
   position: relative;
-  width: min(280px, 60vw);
-  height: 6px;
+  width: min(260px, 60vw);
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.18);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .face-loading-bar span {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 45%;
+  width: 35%;
   border-radius: inherit;
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0), #38bdf8 45%, #7dd3fc 55%, rgba(56, 189, 248, 0));
-  animation: face-loading-bar 1.4s ease-in-out infinite;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 50%, rgba(255, 255, 255, 0));
+  animation: face-loading-bar 1.3s ease-in-out infinite;
 }
 
 .face-loading-text {
-  color: rgba(224, 242, 254, 0.92);
-  font-size: 13px;
-  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  letter-spacing: 0.04em;
 }
 
 @keyframes face-loading-dot {
@@ -1433,12 +1436,12 @@ onBeforeUnmount(cleanup)
   80%,
   100% {
     opacity: 0.35;
-    transform: scale(0.55);
+    transform: translateY(0);
   }
 
   40% {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(-12px);
   }
 }
 
