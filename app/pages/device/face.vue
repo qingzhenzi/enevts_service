@@ -45,6 +45,7 @@ const busy = ref(false)
 const credentialsInvalid = ref(false)
 const faceDetected = ref(false)
 const result = ref<TerminalResult | null>(null)
+const toast = ref<{ title: string, message: string } | null>(null)
 const clockNow = ref(Date.now())
 const videoEl = ref<HTMLVideoElement | null>(null)
 const enrollmentOpen = ref(false)
@@ -77,6 +78,7 @@ let armed = true
 let noFaceSince = 0
 let scanCooldownUntil = 0
 let resultTimer: ReturnType<typeof setTimeout> | null = null
+let toastTimer: ReturnType<typeof setTimeout> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let autoBeforeSettings = true
@@ -189,6 +191,11 @@ function playFailureSound() {
 }
 
 function showResult(next: TerminalResult | null, durationMs?: number) {
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  toast.value = null
   if (resultTimer) {
     clearTimeout(resultTimer)
     resultTimer = null
@@ -199,6 +206,23 @@ function showResult(next: TerminalResult | null, durationMs?: number) {
       if (result.value === next) result.value = null
     }, durationMs ?? 8000)
   }
+}
+
+function showToast(title: string, message: string, durationMs = 4000) {
+  if (resultTimer) {
+    clearTimeout(resultTimer)
+    resultTimer = null
+  }
+  result.value = null
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  const next = { title, message }
+  toast.value = next
+  toastTimer = setTimeout(() => {
+    if (toast.value === next) toast.value = null
+  }, durationMs)
 }
 
 async function refreshCameras() {
@@ -621,11 +645,7 @@ async function startEnrollment() {
     autoEnabled.value = autoBeforeEnrollment
     const personName = enrolled.person?.name || enrolled.person?.uid || ''
     playSuccessSound()
-    showResult({
-      tone: 'success',
-      title: '录入成功',
-      message: personName ? `${personName} 的人脸已登记` : '人脸已登记',
-    }, 10000)
+    showToast('录入成功', personName ? `${personName} 的人脸已登记` : '人脸已登记')
   } catch (error) {
     const message = errorMessage(error)
     playFailureSound()
@@ -757,11 +777,10 @@ async function saveSettings() {
     void ensureFaceModel()
     startDetectionLoop()
     void heartbeat()
-    showResult({
-      tone: 'info',
-      title: wasSetup ? '终端已注册' : '设置已保存',
-      message: `${next.deviceName || next.label} 已启用自动打卡`,
-    }, 4000)
+    showToast(
+      wasSetup ? '终端已注册' : '设置已保存',
+      `${next.deviceName || next.label} 已启用自动打卡`,
+    )
   } catch (error) {
     formError.value = errorMessage(error)
   } finally {
@@ -779,6 +798,11 @@ function unregisterBrowser() {
   formError.value = ''
   stopCamera()
   showResult(null)
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  toast.value = null
   Object.assign(form, {
     deviceToken: '',
     hmacSecret: '',
@@ -795,6 +819,7 @@ function cleanup() {
     rafId = 0
   }
   if (resultTimer) clearTimeout(resultTimer)
+  if (toastTimer) clearTimeout(toastTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (heartbeatTimer) clearInterval(heartbeatTimer)
   window.removeEventListener('keydown', handleShortcut)
@@ -854,13 +879,17 @@ onBeforeUnmount(cleanup)
         </div>
 
         <div v-if="result" class="face-bottom" :class="`is-${result.tone}`">
-          <div v-if="result.personUid" class="face-person-prompt">
-            <span class="face-prompt-title">{{ result.title }}</span>
+          <div v-if="result.tone === 'error'" class="face-error-prompt">
+            <strong class="face-error-title">错误</strong>
+            <span class="face-error-reason">{{ result.title }}：{{ result.message }}</span>
+          </div>
+          <div v-else-if="result.personUid" class="face-person-prompt">
             <strong class="face-prompt-name" :class="{ 'is-success': result.tone === 'success' }">
               {{ result.personName || result.personUid }}
             </strong>
+            <span v-if="result.tone === 'success'" class="face-prompt-status is-success">{{ result.title }}</span>
+            <span v-else class="face-prompt-warning">{{ result.message }}</span>
             <span class="face-prompt-uid">UID {{ result.personUid }}</span>
-            <span v-if="result.tone !== 'success'" class="face-prompt-message">{{ result.message }}</span>
           </div>
           <div v-else class="face-text-prompt">
             <strong>{{ result.title }}</strong>
@@ -971,6 +1000,11 @@ onBeforeUnmount(cleanup)
             </div>
           </form>
         </section>
+      </div>
+
+      <div v-if="config && toast" class="face-toast">
+        <strong>{{ toast.title }}</strong>
+        <span>{{ toast.message }}</span>
       </div>
     </template>
 
@@ -1161,8 +1195,8 @@ onBeforeUnmount(cleanup)
 }
 
 .face-bottom.is-info {
-  border-top-color: rgba(56, 189, 248, 0.55);
-  background: linear-gradient(180deg, rgba(7, 20, 38, 0.32), rgba(5, 15, 30, 0.72));
+  border-top-color: rgba(203, 213, 225, 0.40);
+  background: linear-gradient(180deg, rgba(30, 35, 45, 0.28), rgba(20, 25, 35, 0.72));
 }
 
 .face-bottom.is-error {
@@ -1171,40 +1205,22 @@ onBeforeUnmount(cleanup)
 }
 
 .face-person-prompt,
-.face-text-prompt {
+.face-text-prompt,
+.face-error-prompt {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 1vh 24px;
-}
-
-.face-prompt-title {
-  color: rgba(248, 250, 252, 0.82);
-  font-size: clamp(13px, 2vh, 18px);
-  letter-spacing: 0.16em;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
-}
-
-.face-bottom.is-success .face-prompt-title {
-  color: #86efac;
-}
-
-.face-bottom.is-info .face-prompt-title {
-  color: #7dd3fc;
-}
-
-.face-bottom.is-error .face-prompt-title {
-  color: #fca5a5;
+  padding: 1vh clamp(24px, 6vw, 120px);
+  text-align: left;
 }
 
 .face-prompt-name {
   max-width: 94vw;
-  margin-top: 2px;
   color: #fff;
-  font-size: clamp(34px, 6.2vh, 64px);
+  font-size: clamp(38px, 6.4vh, 68px);
   font-weight: 760;
   line-height: 1.08;
   text-shadow: 0 3px 22px rgba(0, 0, 0, 0.82);
@@ -1212,27 +1228,58 @@ onBeforeUnmount(cleanup)
 }
 
 .face-prompt-name.is-success {
-  font-size: clamp(44px, 8.6vh, 88px);
+  font-size: clamp(56px, 12vh, 124px);
+}
+
+.face-prompt-status {
+  margin-top: 2px;
+  font-weight: 680;
+  font-size: clamp(22px, 4vh, 42px);
+  line-height: 1.1;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+}
+
+.face-prompt-status.is-success {
+  color: #86efac;
+}
+
+.face-prompt-warning {
+  margin-top: 2px;
+  color: #cbd5e1;
+  font-size: clamp(26px, 4.4vh, 46px);
+  font-weight: 680;
+  line-height: 1.15;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
 }
 
 .face-prompt-uid {
   margin-top: 4px;
-  color: rgba(248, 250, 252, 0.86);
+  color: #94a3b8;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: clamp(14px, 2.3vh, 22px);
   letter-spacing: 0.08em;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
-.face-prompt-message {
-  margin-top: 4px;
-  color: rgba(248, 250, 252, 0.86);
-  font-size: clamp(14px, 2.1vh, 19px);
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+.face-error-title {
+  color: #fff;
+  font-size: clamp(56px, 10vh, 108px);
+  font-weight: 780;
+  line-height: 1;
+  text-shadow: 0 3px 22px rgba(0, 0, 0, 0.82);
+}
+
+.face-error-reason {
+  margin-top: 8px;
+  color: #f87171;
+  font-size: clamp(20px, 3vh, 30px);
+  font-weight: 600;
+  line-height: 1.25;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
 }
 
 .face-text-prompt strong {
-  font-size: clamp(24px, 3.6vh, 40px);
+  font-size: clamp(26px, 4.2vh, 48px);
   font-weight: 700;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
 }
@@ -1240,8 +1287,38 @@ onBeforeUnmount(cleanup)
 .face-text-prompt p {
   margin-top: 4px;
   color: rgba(248, 250, 252, 0.86);
-  font-size: clamp(14px, 2.1vh, 19px);
+  font-size: clamp(15px, 2.3vh, 20px);
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+}
+
+.face-toast {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: min(420px, calc(100vw - 48px));
+  padding: 12px 16px;
+  border: 1px solid rgba(248, 250, 252, 0.22);
+  border-radius: 12px;
+  background: rgba(4, 8, 16, 0.72);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+  color: #f8fafc;
+  text-align: left;
+  backdrop-filter: blur(8px);
+}
+
+.face-toast strong {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.face-toast span {
+  color: rgba(248, 250, 252, 0.78);
+  font-size: 15px;
+  line-height: 1.4;
 }
 
 .face-modal-backdrop {
