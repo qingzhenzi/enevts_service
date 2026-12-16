@@ -171,7 +171,7 @@
 
 ```
 管理员：勾选单独同意 → 生成一次性登记码（group、留存期）
-终端：POST /api/device/face/enroll-ticket {personUid, code}  （HMAC）
+终端：POST /api/device/face/enroll-ticket {code}  （HMAC，人员由登记码绑定）
 控制面：校验码 → 建 challenge → 签 enroll 票据（sub/group/dev/jti/nonce，60s）
 终端：采集 → POST {faceServiceUrl}/v1/enroll {image}（Bearer ticket）
 人脸服务：验票 → 消费 jti → 引擎分析 → 活体/质量 → 加密模板 → 签回执

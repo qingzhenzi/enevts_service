@@ -275,7 +275,7 @@ scrcpy --no-audio --v4l2-sink=/dev/video10
 - 「打开摄像头 / 屏幕捕获」：RGB 采集源；
 - 「1:1 打卡」：verify-challenge → `/v1/verify` → verify-result；
 - 「1:N 识别」：identify-challenge → `/v1/identify` → identify-result；
-- 「登记」：输入管理员生成的一次性 code（可选人员 uid）→ enroll-ticket → `/v1/enroll` → enroll-result；
+- 「登记」：输入管理员生成的一次性 code（`personUid` 已不再需要）→ enroll-ticket → `/v1/enroll` → enroll-result；
 - 「抓拍」由按钮自动完成；信息区显示连拍帧数/间隔，最近抓拍只显示尺寸/大小，不显示 base64；
 - 点击打卡/识别/登记后按 `SIM_BURST_INTERVAL_MS` 连拍 `SIM_BURST_FRAMES` 帧，结果面板显示
   `采集中 3/6`，期间按钮禁用，避免重复换票；`SIM_FRAME_MODE=off` 时只抓 1 帧并发送 `image`；

@@ -361,11 +361,10 @@ async function createChallenge(input: ChallengeInput) {
 }
 
 /**
- * 终端用「人员 uid + 一次性登记码」换 enroll 票据。
+ * 终端只用「一次性登记码」换 enroll 票据；人员由登记码所属记录确定。
  * 登记码在控制面消费后即失效；图像不经过控制面。
  */
 export async function issueFaceEnrollTicket(input: {
-  person: Record<string, any>
   device: DevicePrincipal
   code: string
   sourceIp?: string | null
@@ -390,10 +389,7 @@ export async function issueFaceEnrollTicket(input: {
   const codeRows = await db
     .select()
     .from(tables.faceEnrollCodes)
-    .where(and(
-      eq(tables.faceEnrollCodes.codeHash, codeHash),
-      eq(tables.faceEnrollCodes.personId, input.person.id),
-    ))
+    .where(eq(tables.faceEnrollCodes.codeHash, codeHash))
     .limit(1)
 
   const codeRow = codeRows[0]
@@ -419,7 +415,23 @@ export async function issueFaceEnrollTicket(input: {
     })
   }
 
-  const subject = await findFaceSubjectByPersonId(input.person.id)
+  const person = await findPersonById(codeRow.personId)
+  if (!person) {
+    throw createError({
+      statusCode: 422,
+      message: '人员不存在',
+      data: { code: 'unknown_person' },
+    })
+  }
+  if (person.status !== 'active') {
+    throw createError({
+      statusCode: 422,
+      message: '人员已停用或归档',
+      data: { code: 'person_inactive' },
+    })
+  }
+
+  const subject = await findFaceSubjectByPersonId(person.id)
   if (!subject || subject.status === 'deleted' || subject.status === 'delete_pending') {
     throw createError({
       statusCode: 409,
@@ -449,7 +461,7 @@ export async function issueFaceEnrollTicket(input: {
   const frame = deviceFaceFrames(input.device, config)
   const challenge = await createChallenge({
     config,
-    person: input.person,
+    person,
     subject,
     device: input.device,
     purpose: 'enroll',
@@ -460,7 +472,7 @@ export async function issueFaceEnrollTicket(input: {
   })
 
   await recordFaceAudit({
-    personId: input.person.id,
+    personId: person.id,
     subjectId: subject.subjectId,
     deviceId: input.device.id,
     action: 'enroll_ticket_issued',
@@ -480,6 +492,7 @@ export async function issueFaceEnrollTicket(input: {
     faceServiceUrl: config.deviceUrl,
     expiresAt: challenge.expiresAt.toISOString(),
     mode: '1:1',
+    personId: person.id,
   }
 }
 

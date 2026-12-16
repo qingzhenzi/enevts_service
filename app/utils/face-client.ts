@@ -1,4 +1,5 @@
 export type FaceClientMode = 'identify' | 'verify'
+export type FaceFlowKind = FaceClientMode | 'enroll'
 export type FaceClientDirection = 'in' | 'out'
 export type FaceFrameMode = 'off' | 'optional' | 'required'
 
@@ -35,7 +36,7 @@ export interface FaceClientRegistrationInput {
 }
 
 export interface FaceChallenge {
-  kind: FaceClientMode
+  kind: FaceFlowKind
   ticket: string
   challengeId: string
   faceServiceUrl: string
@@ -251,7 +252,7 @@ function integerInRange(value: unknown, fallback: number, min: number, max: numb
   return number
 }
 
-function challengeFromResponse(kind: FaceClientMode, data: any): FaceChallenge {
+function challengeFromResponse(kind: FaceFlowKind, data: any): FaceChallenge {
   const ticket = typeof data?.ticket === 'string' ? data.ticket : ''
   const faceServiceUrl = typeof data?.faceServiceUrl === 'string' ? data.faceServiceUrl : ''
   if (!ticket || !faceServiceUrl) {
@@ -299,7 +300,7 @@ export async function registerFaceClient(input: FaceClientRegistrationInput): Pr
   const device = heartbeat?.device ?? {}
   const meta = asMeta(device.meta)
   if (mode === 'identify' && meta.faceMode === 'verify') {
-    throw new FaceClientError('该设备在后台只允许 1:1 核验，请切换识别模式并填写人员 UID', {
+    throw new FaceClientError('该设备在后台的人脸模式是“仅 1:1 核验”。请到后台「设备」详情把人脸模式改为“仅 1:N”或“1:1 + 1:N”，或者把这里切换为 1:1 并填写人员 UID', {
       code: 'device_verify_only',
     })
   }
@@ -342,14 +343,27 @@ export async function requestFaceChallenge(config: FaceClientConfig): Promise<Fa
   return challengeFromResponse('identify', data)
 }
 
-export async function submitFaceRecognition(
+export async function requestFaceEnrollChallenge(
   config: FaceClientConfig,
-  challenge: FaceChallenge,
-  frames: string[],
-) {
+  code: string,
+): Promise<FaceChallenge> {
+  const normalized = code.trim()
+  if (!normalized) throw new FaceClientError('请输入登记码')
+  if (normalized.length > 32) throw new FaceClientError('登记码不能超过 32 个字符')
+  const data = await deviceRequest(config, '/api/device/face/enroll-ticket', {
+    body: { code: normalized },
+  })
+  return challengeFromResponse('enroll', data)
+}
+
+async function postFaceFrames(challenge: FaceChallenge, frames: string[]) {
   if (!frames.length) throw new FaceClientError('没有采集到人脸画面')
 
-  const facePath = challenge.kind === 'verify' ? '/v1/verify' : '/v1/identify'
+  const facePath = challenge.kind === 'verify'
+    ? '/v1/verify'
+    : challenge.kind === 'enroll'
+      ? '/v1/enroll'
+      : '/v1/identify'
   const faceBody = challenge.frameMode === 'off'
     ? { image: frames[0] }
     : { images: frames }
@@ -396,6 +410,15 @@ export async function submitFaceRecognition(
   if (!receipt) {
     throw new FaceClientError('人脸服务未返回 receipt', { code: 'face_missing_receipt' })
   }
+  return receipt
+}
+
+export async function submitFaceRecognition(
+  config: FaceClientConfig,
+  challenge: FaceChallenge,
+  frames: string[],
+) {
+  const receipt = await postFaceFrames(challenge, frames)
 
   const resultPath = challenge.kind === 'verify'
     ? '/api/device/face/verify-result'
@@ -406,6 +429,21 @@ export async function submitFaceRecognition(
     decision?: string
     person?: { uid?: string, name?: string } | null
   }>(config, resultPath, { body: { receipt } })
+}
+
+export async function submitFaceEnrollment(
+  config: FaceClientConfig,
+  challenge: FaceChallenge,
+  frames: string[],
+) {
+  const receipt = await postFaceFrames(challenge, frames)
+  return deviceRequest<{
+    ok?: boolean
+    enrolled?: boolean
+    verified?: boolean
+    decision?: string
+    person?: { uid?: string, name?: string } | null
+  }>(config, '/api/device/face/enroll-result', { body: { receipt } })
 }
 
 export async function recordFaceCheckin(

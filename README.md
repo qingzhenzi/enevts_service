@@ -55,7 +55,7 @@ pnpm dev
 
 没有真实库/模型时只能显式 `FACE_PROVIDER=mock` 做协议联调，**不代表能识别人脸**。
 
-默认 `FACE_PROVIDER=http`，接独立 `face-engine`（真实 SeetaFace6 ResNet50-1024）；`mock` 只用于单测/协议联调，生产禁止。默认是 1:1；纯刷脸场景可开启分组 1:N（设备 `meta.faceGroup` 指定分组，默认关闭）。1:N 开关和分组白名单可以直接在后台 `/admin/settings` → 「人脸服务 → 1:N 识别设置」里改（保存即签名推送人脸服务、持久化到两边并记审计；`FACE_IDENTIFY_ENABLED` / `FACE_IDENTIFY_GROUPS` 只作为默认值）。详见 [docs/face-service.md](docs/face-service.md) 和 [face-engine/README.md](face-engine/README.md)。
+默认 `FACE_PROVIDER=http`，接独立 `face-engine`（真实 SeetaFace6 ResNet50-1024）；`mock` 只用于单测/协议联调，生产禁止。全局 1:N 默认关闭，纯刷脸场景可开启分组 1:N（设备 `meta.faceGroup` 指定分组）；后台新建设备默认人脸模式为「1:1 + 1:N」，仍可再收紧。1:N 开关和分组白名单可以直接在后台 `/admin/settings` → 「人脸服务 → 1:N 识别设置」里改（保存即签名推送人脸服务、持久化到两边并记审计；`FACE_IDENTIFY_ENABLED` / `FACE_IDENTIFY_GROUPS` 只作为默认值）。详见 [docs/face-service.md](docs/face-service.md) 和 [face-engine/README.md](face-engine/README.md)。
 
 ## L2-Basic（卡/PIN + 1:1 + RGB 活体）
 
@@ -131,9 +131,12 @@ scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-
 
 - 首次打开会要求填写 **设备 Token** 和 **设备 HMAC 密钥**（后台「设备」页创建或重置凭据时显示一次），验证通过后把配置保存在**当前浏览器**；不同浏览器互不影响，可分别注册。
 - 终端显示名称读取后台「设备」页的设备名称，浏览器端不自定义。
-- 注册完成后默认自动启用：全屏显示摄像头，自动检测正脸、取票、直传人脸服务、交回执并写入打卡记录。右上角可暂停识别、打开设置或注销此浏览器。
+- 注册完成后默认自动启用：全屏显示摄像头，自动检测正脸、取票、直传人脸服务、交回执并写入打卡记录。页面只保留左上角名称/模式和右上角时间。
+- 隐藏快捷键：3 秒内连续按 `L` 5 次进入人脸录入模式（只需输入一次性登记码，不需要人员 UID）；连续按 `S` 5 次打开设置。
+- 打卡成功时，屏幕最下面四分之一显示人员姓名（大字）和 uid，并播放「叮咚」；未识别、重复打卡或失败时在底部显示提示并播放「咚咚」。
+- 音效由浏览器 Web Audio 本地生成，不依赖音频文件；浏览器自动播放策略要求先有一次点击/按键解锁，kiosk 可在启动参数加 `--autoplay-policy=no-user-gesture-required`。
 - 默认是「自动识别（1:N）」，需要后台开启 1:N 识别且设备 `meta.faceMode` 允许；也可以切到「人员 UID 核验（1:1）」并填写人员 uid。
-- **同一时段查重（服务端）**：`POST /api/device/events` 对 `meta.method=face` 按时段查重；同一设备、同一人员、同一时段重复刷脸（不区分进入/离开）返回 `200`、`alreadyScanned: true` 和 `slot` 信息，不写入新记录。每个设备有独立时段，保存在服务端设备 meta 中；未配置时沿用全局考勤时段，可在刷脸终端设置里直接修改。
+- **同一时段查重（服务端）**：`POST /api/device/events` 对 `meta.method=face` 按时段查重；同一设备、同一人员、同一时段重复刷脸（不区分进入/离开）返回 `200`、`alreadyScanned: true` 和 `slot` 信息，不写入新记录。时段直接复用考勤表已有的全局时段，不单独设置；在后台「考勤表」→「时段设置」里配置。
 - 摄像头只能在 HTTPS 或 localhost 使用；HMAC 密钥存在浏览器 localStorage，建议只在受控的终端浏览器上注册，不要把浏览器给不可信人员使用。
 
 

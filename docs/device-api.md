@@ -145,28 +145,7 @@ X-Timestamp / X-Nonce / X-Signature ...
 
 ### 3.1 刷脸重复打卡时段
 
-每个设备可以独立设置自己的刷脸查重时段，保存在服务端设备 meta：
-
-```
-GET  /api/device/attendance-slots
-PATCH /api/device/attendance-slots
-```
-
-需要设备 HMAC 认证。`PATCH` 请求体：
-
-```json
-{
-  "attendanceSlots": [
-    { "key": "morning", "label": "上午", "startMinute": 0, "endMinute": 720 },
-    { "key": "noon", "label": "中午", "startMinute": 720, "endMinute": 840 },
-    { "key": "afternoon", "label": "下午", "startMinute": 840, "endMinute": 1440 }
-  ]
-}
-```
-
-要求至少 1 个、最多 8 个，名称 1-24 字符，时间不重叠；最后一个时段可到 `1440`（24:00）。未落在任何时段内的时间不做刷脸查重。
-
-`GET` 返回 `{ slots, custom, fallbackSlots }`：`slots` 是当前生效时段，`custom=true` 表示该设备已保存独立时段；未配置时返回全局考勤时段作为默认值。`PATCH` 只修改当前设备，不影响考勤表的全局时段和其它设备。
+刷脸查重不单独维护一套时段，直接复用考勤表的全局时段（服务端 `app_settings` 的 `attendance.slots`）。在后台「考勤表」→「时段设置」里配置；未落在任何时段内的时间不做刷脸查重。
 
 错误码：
 
@@ -301,7 +280,7 @@ SUPER_ADMIN_EMAILS=root@example.com
 
 | 方法 | 路径 | 请求体 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/device/face/enroll-ticket` | `{ personUid, code }` | 用管理员生成的一次性登记码换 enroll 票据 |
+| POST | `/api/device/face/enroll-ticket` | `{ code }` | 用管理员生成的一次性登记码换 enroll 票据；人员由登记码绑定，不需要 uid |
 | POST | `/api/device/face/enroll-result` | `{ receipt }` | 交回人脸服务签名的登记回执 |
 | POST | `/api/device/face/verify-challenge` | `{ personUid }` | 1:1 核验，换 verify 票据 |
 | POST | `/api/device/face/verify-result` | `{ receipt }` | 交回人脸服务签名的核验回执 |

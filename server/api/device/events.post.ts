@@ -1,9 +1,7 @@
 import { and, desc, eq, gte, lt } from 'drizzle-orm'
 import {
-  FACE_DUPLICATE_SLOTS_META_KEY,
   attendanceSlotAt,
   attendanceSlotTime,
-  normalizeAttendanceSlots,
 } from '~~/shared/attendance'
 import { triggerAutomation } from '~~/server/utils/automation/engine'
 import { currentTrace } from '~~/server/utils/trace'
@@ -100,12 +98,10 @@ export default defineEventHandler(async (event) => {
   }
 
   // 刷脸打卡的服务端查重：同一设备 + 同一人员 + 同一时段只落一条。
-  // 时段按设备独立配置；未配置时沿用全局考勤时段。
+  // 时段直接使用考勤表已有的全局时段设置，不单独维护一套。
   // 卡片/PIN 等其它方式不参与该规则。
   if (method === 'face') {
-    const deviceSlots = normalizeAttendanceSlots(device.meta?.[FACE_DUPLICATE_SLOTS_META_KEY])
-      ?? settings.attendanceSlots
-    const slotWindow = attendanceSlotAt(occurredAt, deviceSlots)
+    const slotWindow = attendanceSlotAt(occurredAt, settings.attendanceSlots)
     if (slotWindow) {
       const existingRows = await db
         .select({

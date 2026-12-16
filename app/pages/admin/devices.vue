@@ -170,7 +170,7 @@ const form = reactive({
   kind: 'terminal' as DeviceKindValue,
   transport: 'http' as DeviceTransportValue,
   faceGroup: '',
-  faceMode: 'verify' as FaceMode,
+  faceMode: 'both' as FaceMode,
   securityLevel: 'L1' as SecurityLevel,
   frameMode: 'off' as FrameMode,
   heartbeatIntervalSec: 60,
@@ -214,7 +214,7 @@ async function createDevice() {
     form.kind = 'terminal'
     form.transport = 'http'
     form.faceGroup = ''
-    form.faceMode = 'verify'
+    form.faceMode = 'both'
     form.securityLevel = 'L1'
     form.frameMode = 'off'
     page.value = 1

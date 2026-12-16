@@ -133,7 +133,7 @@ Authorization: Bearer evt_...
 X-Timestamp / X-Nonce / X-Signature ...
 Content-Type: application/json
 
-{ "personUid": "E1001", "code": "ABCD-EFGH" }
+{ "code": "ABCD-EFGH" }
 ```
 
 响应：
@@ -395,7 +395,7 @@ Content-Type: application/json
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/device/face/enroll-ticket` | `{ personUid, code }` → enroll 票据 |
+| POST | `/api/device/face/enroll-ticket` | `{ code }` → enroll 票据（人员由登记码绑定） |
 | POST | `/api/device/face/enroll-result` | `{ receipt }` → 登记完成 |
 | POST | `/api/device/face/verify-challenge` | `{ personUid }` → verify 票据 |
 | POST | `/api/device/face/verify-result` | `{ receipt }` → 核验结果 |

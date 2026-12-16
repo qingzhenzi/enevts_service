@@ -437,7 +437,6 @@ export const ATTENDANCE_SLOTS: AttendanceSlotDefinition[] = [
 
 export const ATTENDANCE_SLOT_LIMIT = 8
 export const ATTENDANCE_SLOT_LABEL_MAX = 24
-export const FACE_DUPLICATE_SLOTS_META_KEY = 'faceDuplicateSlots'
 
 const ATTENDANCE_SLOT_KEY_RE = /^[A-Za-z0-9_.-]{1,32}$/
 

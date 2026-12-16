@@ -230,7 +230,7 @@ afterAll(() => {
 
 describe('cross-service face flow', () => {
   it('enrolls through the face service and returns a signed receipt', async () => {
-    const body = JSON.stringify({ personUid: 'FACE-1', code: 'E2E-FACE-1' })
+    const body = JSON.stringify({ code: 'E2E-FACE-1' })
     const ticketResponse = await post('/api/device/face/enroll-ticket', body, authHeaders('/api/device/face/enroll-ticket', body))
     expect(ticketResponse.status).toBe(200)
     expect(ticketResponse.data.faceServiceUrl).toBe(faceBaseUrl)
@@ -250,7 +250,7 @@ describe('cross-service face flow', () => {
   })
 
   it('rejects enrollment code reuse', async () => {
-    const body = JSON.stringify({ personUid: 'FACE-1', code: 'E2E-FACE-1' })
+    const body = JSON.stringify({ code: 'E2E-FACE-1' })
     const response = await post('/api/device/face/enroll-ticket', body, authHeaders('/api/device/face/enroll-ticket', body))
     expect(response.status).toBe(409)
     expect(response.data.data.code).toBe('enroll_code_used')

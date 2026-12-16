@@ -2,11 +2,6 @@ export default defineEventHandler(async (event) => {
   const device = await requireDevice(event)
   const body = await readObjectBody(event)
 
-  const personUid = typeof body.personUid === 'string' ? body.personUid.trim() : ''
-  if (!personUid || personUid.length > 64) {
-    throw createError({ statusCode: 400, message: 'personUid 必填，且不超过 64 个字符' })
-  }
-
   const code = typeof body.code === 'string' ? body.code.trim() : ''
   if (!code || code.length > 32) {
     throw createError({ statusCode: 400, message: 'code 必填，且不超过 32 个字符' })
@@ -19,24 +14,7 @@ export default defineEventHandler(async (event) => {
     refillPerSec: getFaceRateLimitPerMin('enroll') / 60,
   })
 
-  const person = await findPersonByUid(personUid)
-  if (!person) {
-    throw createError({
-      statusCode: 422,
-      message: '人员不存在',
-      data: { code: 'unknown_person', personUid },
-    })
-  }
-  if (person.status !== 'active') {
-    throw createError({
-      statusCode: 422,
-      message: '人员已停用或归档',
-      data: { code: 'person_inactive', personUid },
-    })
-  }
-
-  const challenge = await issueFaceEnrollTicket({
-    person,
+  const { personId, ...challenge } = await issueFaceEnrollTicket({
     device,
     code,
     sourceIp: event.context.clientIp || null,
@@ -44,7 +22,7 @@ export default defineEventHandler(async (event) => {
 
   log.info('device.face.enroll_ticket_issued', {
     device: device.publicId,
-    personId: person.id,
+    personId,
     challengeId: challenge.challengeId,
   })
 
