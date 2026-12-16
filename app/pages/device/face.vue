@@ -55,6 +55,8 @@ const enrollCodeInput = ref<HTMLInputElement | null>(null)
 
 const SHORTCUT_COUNT = 5
 const SHORTCUT_WINDOW_MS = 3000
+const MODEL_RELOAD_STORAGE_KEY = 'enevts.face-model-reload-at'
+const MODEL_RELOAD_MIN_INTERVAL_MS = 60_000
 const shortcutPresses = { s: [] as number[], l: [] as number[] }
 
 const form = reactive({
@@ -73,6 +75,8 @@ let cameraRecoveryAttempts = 0
 let cameraWatchdogTimer: ReturnType<typeof setInterval> | null = null
 let lastVideoTime = -1
 let lastVideoProgressAt = 0
+let modelRecoveryTimer: ReturnType<typeof setTimeout> | null = null
+let modelRecoveryAttempts = 0
 let captureCanvas: HTMLCanvasElement | null = null
 let landmarker: any = null
 let modelLoading: Promise<void> | null = null
@@ -359,7 +363,12 @@ async function openCamera(): Promise<boolean> {
     await refreshCameras()
     cameraRecoveryAttempts = 0
     cameraError.value = ''
-    if (hadProblem) showToast('摄像头已重新连接', '自动识别已继续')
+    if (hadProblem) {
+      showToast(
+        '摄像头已重新连接',
+        modelState.value === 'ready' ? '自动识别已继续' : '正在恢复人脸检测',
+      )
+    }
     return true
   } finally {
     openingCamera = false
@@ -423,6 +432,7 @@ async function ensureFaceModel() {
     return
   }
 
+  const hadProblem = modelState.value === 'error' || modelRecoveryAttempts > 0
   modelState.value = 'loading'
   modelError.value = ''
   modelLoading = (async () => {
@@ -439,15 +449,61 @@ async function ensureFaceModel() {
         numFaces: 1,
       })
       modelState.value = 'ready'
+      if (modelRecoveryTimer) {
+        clearTimeout(modelRecoveryTimer)
+        modelRecoveryTimer = null
+      }
+      modelRecoveryAttempts = 0
+      try { sessionStorage.removeItem(MODEL_RELOAD_STORAGE_KEY) } catch { /* ignore */ }
+      if (hadProblem) {
+        showToast('人脸检测已恢复', '自动识别已继续')
+      }
     } catch (error) {
       modelState.value = 'error'
       modelError.value = error instanceof Error ? error.message : String(error)
       console.warn('[face-terminal] 人脸检测模型加载失败，自动识别将不可用', error)
+      scheduleModelRecovery()
     } finally {
       modelLoading = null
     }
   })()
   await modelLoading
+}
+
+function scheduleModelRecovery() {
+  if (!config.value || modelRecoveryTimer) return
+  modelRecoveryAttempts += 1
+  const retryDelays = [3000, 8000]
+  if (modelRecoveryAttempts <= retryDelays.length) {
+    modelRecoveryTimer = setTimeout(() => {
+      modelRecoveryTimer = null
+      if (!config.value) return
+      void ensureFaceModel()
+    }, retryDelays[modelRecoveryAttempts - 1])
+    return
+  }
+
+  let lastReload = 0
+  try {
+    lastReload = Number(sessionStorage.getItem(MODEL_RELOAD_STORAGE_KEY) || 0)
+  } catch { /* ignore */ }
+  if (Date.now() - lastReload < MODEL_RELOAD_MIN_INTERVAL_MS) {
+    modelRecoveryTimer = setTimeout(() => {
+      modelRecoveryTimer = null
+      if (!config.value) return
+      void ensureFaceModel()
+    }, 30_000)
+    return
+  }
+
+  try {
+    sessionStorage.setItem(MODEL_RELOAD_STORAGE_KEY, String(Date.now()))
+  } catch { /* ignore */ }
+  modelRecoveryTimer = setTimeout(() => {
+    modelRecoveryTimer = null
+    if (!config.value) return
+    window.location.reload()
+  }, 3000)
 }
 
 function yawOfFace(points: any[] | undefined) {
@@ -927,6 +983,7 @@ function cleanup() {
   }
   if (resultTimer) clearTimeout(resultTimer)
   if (toastTimer) clearTimeout(toastTimer)
+  if (modelRecoveryTimer) clearTimeout(modelRecoveryTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (heartbeatTimer) clearInterval(heartbeatTimer)
   if (cameraWatchdogTimer) clearInterval(cameraWatchdogTimer)
@@ -987,7 +1044,7 @@ onBeforeUnmount(cleanup)
             <button v-if="cameraError" class="face-action" type="button" @click="openCamera">重试打开摄像头</button>
           </div>
           <div v-else-if="modelState === 'error'" class="face-camera-message">
-            <strong>人脸检测不可用，请刷新页面或检查摄像头</strong>
+            <strong>人脸检测不可用，正在自动重试…</strong>
           </div>
         </div>
 

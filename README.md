@@ -140,6 +140,7 @@ scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-
 - **同一时段查重（服务端）**：`POST /api/device/events` 对 `meta.method=face` 按时段查重；同一设备、同一人员、同一时段重复刷脸（不区分进入/离开）返回 `200`、`alreadyScanned: true` 和 `slot` 信息，不写入新记录。时段直接复用考勤表已有的全局时段，不单独设置；在后台「考勤表」→「时段设置」里配置。
 - 摄像头只能在 HTTPS 或 localhost 使用；HMAC 密钥存在浏览器 localStorage，建议只在受控的终端浏览器上注册，不要把浏览器给不可信人员使用。
 - 摄像头断开、轨道结束、设备变化或画面停顿时会自动重连；重连成功后右下角提示“摄像头已重新连接”。
+- 人脸检测模型加载失败会自动在页内重试，多次失败后自动刷新页面恢复；本地 WASM/模型资源按 1 天缓存，避免每次打开重复传输。
 
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.

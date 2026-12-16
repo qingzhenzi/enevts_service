@@ -24,6 +24,7 @@ export default defineNuxtConfig({
   // SPA 外壳不能长期缓存，否则发布后浏览器会继续使用旧页面和旧 chunk。
   routeRules: {
     '/_nuxt/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+    '/face-client/**': { headers: { 'cache-control': 'public, max-age=86400, stale-while-revalidate=604800' } },
     '/**': { headers: { 'cache-control': 'no-cache' } },
   },
 
