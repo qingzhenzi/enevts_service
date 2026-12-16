@@ -119,8 +119,8 @@ const dateText = computed(() => new Intl.DateTimeFormat('zh-CN', {
 const setupTitle = computed(() => config.value ? '刷脸终端设置' : '注册刷脸终端')
 
 const setupDescription = computed(() => config.value
-  ? '修改仅影响当前浏览器；显示名称和重复打卡规则由服务端设置。'
-  : '把当前浏览器注册为刷脸终端。凭据仅保存在本机浏览器，不同浏览器可以分别注册不同的终端。')
+  ? '修改仅影响当前浏览器；显示名称和重复打卡规则由服务端设置'
+  : '把当前浏览器注册为刷脸终端；凭据仅保存在本机浏览器，不同浏览器可以分别注册不同的终端')
 
 function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -1129,7 +1129,7 @@ onBeforeUnmount(cleanup)
             </label>
 
             <p class="face-form-note">
-              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册。显示名称和重复打卡规则由服务端设置，快捷键：3 秒内连续按 L 5 次录入，连续按 S 5 次设置。
+              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册；显示名称和重复打卡规则由服务端设置；快捷键：3 秒内连续按 L 5 次录入，连续按 S 5 次设置
             </p>
             <p v-if="formError" class="face-form-error">{{ formError }}</p>
 
@@ -1152,7 +1152,7 @@ onBeforeUnmount(cleanup)
           <header class="face-modal-head">
             <div>
               <h1>人脸录入</h1>
-              <p>输入管理员生成的一次性登记码，只需要登记码，不需要人员 UID。</p>
+              <p>输入管理员生成的一次性登记码</p>
             </div>
             <button class="face-close" type="button" aria-label="关闭录入" @click="closeEnrollmentPrompt">×</button>
           </header>
@@ -1170,7 +1170,7 @@ onBeforeUnmount(cleanup)
                 spellcheck="false"
               />
             </label>
-            <p class="face-form-note">开始后请正对摄像头，录入期间不要离开画面。</p>
+            <p class="face-form-note">开始后请正对摄像头，录入期间不要离开画面</p>
             <p v-if="enrollmentError" class="face-form-error">{{ enrollmentError }}</p>
             <div class="face-form-actions">
               <span class="face-form-spacer" />
