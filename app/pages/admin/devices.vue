@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { DEFAULT_TERMINAL_BRAND } from '~~/shared/terminal'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '设备 · Enevts Admin' })
@@ -168,7 +167,6 @@ const form = reactive({
   name: '',
   publicId: '',
   location: '',
-  brandMark: '',
   kind: 'terminal' as DeviceKindValue,
   transport: 'http' as DeviceTransportValue,
   faceGroup: '',
@@ -195,7 +193,6 @@ async function createDevice() {
       frameMode: form.frameMode,
     }
     if (form.faceGroup.trim()) meta.faceGroup = form.faceGroup.trim()
-    if (form.brandMark.trim()) meta.brandMark = form.brandMark.trim()
 
     const result = await $fetch<any>('/api/admin/devices', {
       method: 'POST',
@@ -214,7 +211,6 @@ async function createDevice() {
     form.name = ''
     form.publicId = ''
     form.location = ''
-    form.brandMark = ''
     form.kind = 'terminal'
     form.transport = 'http'
     form.faceGroup = ''
@@ -294,38 +290,6 @@ async function editFaceGroup(device: any) {
     if (detailId.value === device.id) await refreshDetail(device.id)
   } catch (err) {
     ElMessage.error(apiErrorMessage(err, '修改人脸分组失败'))
-  }
-}
-
-async function editBrandMark(device: any) {
-  const current = String(device.meta?.brandMark || DEFAULT_TERMINAL_BRAND)
-  let value: string
-  try {
-    const result = await ElMessageBox.prompt('设备标识（显示在终端休眠页和底部，留空恢复默认）', '修改设备标识', {
-      inputValue: current,
-      confirmButtonText: '保存',
-      cancelButtonText: '取消',
-    })
-    value = result.value ?? ''
-  } catch {
-    return
-  }
-
-  const mark = value.trim()
-  if (mark.length > 120) {
-    ElMessage.error('设备标识不能超过 120 个字符')
-    return
-  }
-  const meta = { ...(device.meta ?? {}) }
-  if (mark) meta.brandMark = mark
-  else delete meta.brandMark
-
-  try {
-    await $fetch(`/api/admin/devices/${device.id}`, { method: 'PATCH', body: { meta } })
-    await refresh()
-    if (detailId.value === device.id) await refreshDetail(device.id)
-  } catch (err) {
-    ElMessage.error(apiErrorMessage(err, '修改设备标识失败'))
   }
 }
 
@@ -687,11 +651,6 @@ async function onExpandChange(row: any, rows: any[]) {
             </el-form-item>
           </el-col>
           <el-col :sm="12" :md="8">
-            <el-form-item label="设备标识">
-              <el-input v-model="form.brandMark" maxlength="120" :placeholder="`留空使用默认：${DEFAULT_TERMINAL_BRAND}`" />
-            </el-form-item>
-          </el-col>
-          <el-col :sm="12" :md="8">
             <el-form-item label="设备类型">
               <el-select v-model="form.kind" style="width: 100%;">
                 <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
@@ -849,17 +808,6 @@ async function onExpandChange(row: any, rows: any[]) {
                                         >
                                           <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
                                         </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col :span="8">
-                                      <el-form-item label="设备标识">
-                                        <div class="config-inline">
-                                          <el-input
-                                            :model-value="detail.device.meta?.brandMark || DEFAULT_TERMINAL_BRAND"
-                                            disabled
-                                          />
-                                          <el-button size="small" @click="editBrandMark(detail.device)">修改</el-button>
-                                        </div>
                                       </el-form-item>
                                     </el-col>
                                     <el-col v-if="detail.device.kind === 'terminal'" :span="8">

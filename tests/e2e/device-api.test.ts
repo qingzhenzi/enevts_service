@@ -5,6 +5,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { encryptDeviceSecret } from '../../server/utils/crypto'
+import { DEFAULT_TERMINAL_BRAND } from '../../shared/terminal'
 
 const appSecret = 'e2e-device-app-secret-0123456789'
 const dbPath = resolve('data/e2e.db')
@@ -132,6 +133,7 @@ describe('device api e2e', () => {
     expect(status).toBe(200)
     expect(data.ok).toBe(true)
     expect(data.device.publicId).toBe('dev_e2e')
+    expect(data.config.brandMark).toBe(DEFAULT_TERMINAL_BRAND)
   })
 
   it('rejects replayed nonces', async () => {

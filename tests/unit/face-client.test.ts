@@ -58,6 +58,7 @@ describe('browser face client protocol', () => {
       cameraId: '',
       devicePublicId: 'dev_test',
       deviceName: '测试终端',
+      brandMark: 'Powered by QEStudio',
       meta: {},
       registeredAt: new Date().toISOString(),
     }

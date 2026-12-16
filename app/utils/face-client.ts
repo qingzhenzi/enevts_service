@@ -1,3 +1,5 @@
+import { DEFAULT_TERMINAL_BRAND } from '../../shared/terminal'
+
 export type FaceClientMode = 'identify' | 'verify'
 export type FaceFlowKind = FaceClientMode | 'enroll'
 export type FaceClientDirection = 'in' | 'out'
@@ -22,6 +24,7 @@ export interface FaceClientConfig {
   cameraId: string
   devicePublicId: string
   deviceName: string
+  brandMark: string
   meta: FaceClientDeviceMeta
   registeredAt: string
 }
@@ -94,6 +97,9 @@ export function loadFaceClientConfig(): FaceClientConfig | null {
       cameraId: typeof parsed.cameraId === 'string' ? parsed.cameraId : '',
       devicePublicId: typeof parsed.devicePublicId === 'string' ? parsed.devicePublicId : '',
       deviceName: typeof parsed.deviceName === 'string' ? parsed.deviceName : '',
+      brandMark: typeof parsed.brandMark === 'string' && parsed.brandMark.trim()
+        ? parsed.brandMark.trim()
+        : DEFAULT_TERMINAL_BRAND,
       meta: asMeta(parsed.meta),
       registeredAt: typeof parsed.registeredAt === 'string' ? parsed.registeredAt : new Date().toISOString(),
     }
@@ -293,7 +299,10 @@ export async function registerFaceClient(input: FaceClientRegistrationInput): Pr
     throw new FaceClientError('1:1 核验模式需要填写人员 UID')
   }
 
-  const heartbeat = await deviceRequest<{ device?: { publicId?: string, name?: string, meta?: unknown } }>(
+  const heartbeat = await deviceRequest<{
+    device?: { publicId?: string, name?: string, meta?: unknown }
+    config?: { brandMark?: string }
+  }>(
     { deviceToken, hmacSecret },
     '/api/device/heartbeat',
   )
@@ -310,6 +319,9 @@ export async function registerFaceClient(input: FaceClientRegistrationInput): Pr
 
   const deviceName = typeof device.name === 'string' ? device.name : ''
   const devicePublicId = typeof device.publicId === 'string' ? device.publicId : ''
+  const brandMark = typeof heartbeat?.config?.brandMark === 'string' && heartbeat.config.brandMark.trim()
+    ? heartbeat.config.brandMark.trim()
+    : DEFAULT_TERMINAL_BRAND
   const config: FaceClientConfig = {
     version: 1,
     // 显示名称由后台设备名称决定，浏览器只保存一份快照用于离线显示。
@@ -322,6 +334,7 @@ export async function registerFaceClient(input: FaceClientRegistrationInput): Pr
     cameraId: input.cameraId?.trim() ?? '',
     devicePublicId,
     deviceName,
+    brandMark,
     meta,
     registeredAt: new Date().toISOString(),
   }

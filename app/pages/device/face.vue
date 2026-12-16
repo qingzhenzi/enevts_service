@@ -142,7 +142,7 @@ const modeParameters = computed(() => {
 })
 
 const brandMark = computed(() => {
-  const value = config.value?.meta?.brandMark
+  const value = config.value?.brandMark
   return typeof value === 'string' && value.trim() ? value.trim() : DEFAULT_TERMINAL_BRAND
 })
 
@@ -983,23 +983,26 @@ async function heartbeat() {
   try {
     const data = await deviceRequest<{
       device?: { publicId?: string, name?: string, meta?: Record<string, unknown> }
+      config?: { brandMark?: string }
     }>(current, '/api/device/heartbeat')
     const device = data?.device
+    const next: FaceClientConfig = { ...current }
     if (device && typeof device === 'object') {
-      const next: FaceClientConfig = {
-        ...current,
-        devicePublicId: typeof device.publicId === 'string' ? device.publicId : current.devicePublicId,
-        deviceName: typeof device.name === 'string' ? device.name : current.deviceName,
-        meta: device.meta && typeof device.meta === 'object' ? device.meta : current.meta,
-      }
-      if (
-        next.devicePublicId !== current.devicePublicId
-        || next.deviceName !== current.deviceName
-        || JSON.stringify(next.meta) !== JSON.stringify(current.meta)
-      ) {
-        config.value = next
-        saveFaceClientConfig(next)
-      }
+      next.devicePublicId = typeof device.publicId === 'string' ? device.publicId : current.devicePublicId
+      next.deviceName = typeof device.name === 'string' ? device.name : current.deviceName
+      next.meta = device.meta && typeof device.meta === 'object' ? device.meta : current.meta
+    }
+    if (typeof data?.config?.brandMark === 'string' && data.config.brandMark.trim()) {
+      next.brandMark = data.config.brandMark.trim()
+    }
+    if (
+      next.devicePublicId !== current.devicePublicId
+      || next.deviceName !== current.deviceName
+      || next.brandMark !== current.brandMark
+      || JSON.stringify(next.meta) !== JSON.stringify(current.meta)
+    ) {
+      config.value = next
+      saveFaceClientConfig(next)
     }
   } catch (error) {
     if (error instanceof FaceClientError && error.status === 401) {

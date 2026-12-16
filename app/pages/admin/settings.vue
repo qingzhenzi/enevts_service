@@ -60,6 +60,7 @@ const form = reactive({
   heartbeat: 60,
   maxFuture: 300,
   maxAge: 30,
+  brand: 'Powered by QEStudio',
 })
 
 const initialized = ref(false)
@@ -71,6 +72,7 @@ watch(data, (value) => {
   form.heartbeat = value.settings.heartbeatIntervalSecDefault
   form.maxFuture = value.settings.eventMaxFutureSec
   form.maxAge = value.settings.eventMaxAgeDays
+  form.brand = value.settings.terminalBrand || 'Powered by QEStudio'
   initialized.value = true
 }, { immediate: true })
 
@@ -92,6 +94,7 @@ async function save() {
         heartbeatIntervalSecDefault: Number(form.heartbeat),
         eventMaxFutureSec: Number(form.maxFuture),
         eventMaxAgeDays: Number(form.maxAge),
+        terminalBrand: form.brand.trim(),
       },
     })
 
@@ -174,6 +177,15 @@ async function save() {
               </el-form-item>
             </el-col>
           </el-row>
+
+          <el-form-item label="站点统一标识（显示在终端休眠页和底部；留空恢复默认）">
+            <el-input
+              v-model="form.brand"
+              maxlength="120"
+              placeholder="Powered by QEStudio"
+              clearable
+            />
+          </el-form-item>
 
           <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
         </el-form>

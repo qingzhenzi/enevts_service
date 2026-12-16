@@ -1,5 +1,8 @@
+import { getAppSettings } from '../../utils/settings'
+
 export default defineEventHandler(async (event) => {
   const device = await requireDevice(event, { forceTouch: true })
+  const settings = await getAppSettings()
 
   return {
     ok: true,
@@ -13,6 +16,7 @@ export default defineEventHandler(async (event) => {
     },
     config: {
       heartbeatIntervalSec: device.heartbeatIntervalSec,
+      brandMark: settings.terminalBrand,
     },
   }
 })

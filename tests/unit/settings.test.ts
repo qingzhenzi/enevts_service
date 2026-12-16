@@ -11,6 +11,7 @@ afterEach(() => {
     'DEVICE_EVENT_MAX_AGE_DAYS',
     'FACE_IDENTIFY_ENABLED',
     'FACE_IDENTIFY_GROUPS',
+    'TERMINAL_BRAND',
   ]) {
     if (envBackup[key] === undefined) delete process.env[key]
     else process.env[key] = envBackup[key]
@@ -40,12 +41,14 @@ describe('default settings', () => {
     process.env.AUTH_AUTO_PROVISION = 'false'
     process.env.DEVICE_EVENT_MAX_FUTURE_SEC = '120'
     process.env.DEVICE_EVENT_MAX_AGE_DAYS = '7'
+    process.env.TERMINAL_BRAND = 'Powered by QEStudio × 示例学校'
 
     const settings = defaultAppSettings()
     expect(settings.allowedEmailDomains).toEqual(['example.com', 'subsidiary.example.com'])
     expect(settings.autoProvision).toBe(false)
     expect(settings.eventMaxFutureSec).toBe(120)
     expect(settings.eventMaxAgeDays).toBe(7)
+    expect(settings.terminalBrand).toBe('Powered by QEStudio × 示例学校')
   })
 
   it('falls back to safe defaults', () => {
@@ -53,12 +56,14 @@ describe('default settings', () => {
     delete process.env.AUTH_AUTO_PROVISION
     delete process.env.DEVICE_EVENT_MAX_FUTURE_SEC
     delete process.env.DEVICE_EVENT_MAX_AGE_DAYS
+    delete process.env.TERMINAL_BRAND
 
     const settings = defaultAppSettings()
     expect(settings.allowedEmailDomains).toEqual([])
     expect(settings.autoProvision).toBe(true)
     expect(settings.eventMaxFutureSec).toBe(300)
     expect(settings.eventMaxAgeDays).toBe(30)
+    expect(settings.terminalBrand).toBe('Powered by QEStudio')
   })
 
   it('reads 1:N defaults from env and drops malformed groups', () => {
