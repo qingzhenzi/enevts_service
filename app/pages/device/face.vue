@@ -44,7 +44,6 @@ const autoEnabled = ref(true)
 const busy = ref(false)
 const credentialsInvalid = ref(false)
 const faceDetected = ref(false)
-const hintText = ref('请正对摄像头')
 const result = ref<TerminalResult | null>(null)
 const clockNow = ref(Date.now())
 const videoEl = ref<HTMLVideoElement | null>(null)
@@ -104,16 +103,6 @@ const dateText = computed(() => new Intl.DateTimeFormat('zh-CN', {
   weekday: 'short',
   timeZone: 'Asia/Shanghai',
 }).format(clockNow.value))
-
-const idleHint = computed(() => {
-  if (cameraError.value) return cameraError.value
-  if (!cameraReady.value) return '正在打开摄像头…'
-  if (!autoEnabled.value) return '正在准备…'
-  if (busy.value) return '正在识别，请保持不动…'
-  if (modelState.value === 'loading') return '正在加载人脸检测模型…'
-  if (modelState.value === 'error') return '人脸检测不可用，请刷新页面或检查摄像头'
-  return hintText.value || '请正对摄像头'
-})
 
 const setupTitle = computed(() => config.value ? '刷脸终端设置' : '注册刷脸终端')
 
@@ -320,7 +309,6 @@ async function ensureFaceModel() {
         numFaces: 1,
       })
       modelState.value = 'ready'
-      hintText.value = '请正对摄像头'
     } catch (error) {
       modelState.value = 'error'
       modelError.value = error instanceof Error ? error.message : String(error)
@@ -418,24 +406,20 @@ function detectionLoop(timestamp: number) {
     } else {
       noFaceSince = 0
     }
-    hintText.value = detected ? '本次识别已完成，请稍候再试' : '请正对摄像头'
     return
   }
 
   if (Date.now() < scanCooldownUntil) return
   if (!detected || yaw === null) {
     stableFrames = 0
-    hintText.value = '请正对摄像头'
     return
   }
   if (Math.abs(yaw) > 28) {
     stableFrames = 0
-    hintText.value = '请正对摄像头'
     return
   }
 
   stableFrames += 1
-  hintText.value = '检测到人脸，请保持不动'
   if (stableFrames >= 3) {
     stableFrames = 0
     armed = false
@@ -526,7 +510,9 @@ async function runFaceRecognition() {
       showResult({
         tone: 'info',
         title: '请勿重复打卡',
-        message: `${person.name || person.uid} · ${event.message || '同一时间段请勿重复打卡'}`,
+        message: event.message || '同一时间段请勿重复打卡',
+        personName: person.name || person.uid,
+        personUid: person.uid,
       })
       scanCooldownUntil = Date.now() + 3000
       return
@@ -612,7 +598,6 @@ async function startEnrollment() {
   enrollmentOpen.value = false
   enrollmentError.value = ''
   busy.value = true
-  hintText.value = '请正对摄像头，准备录入'
   showResult({ tone: 'busy', title: '准备录入…', message: '请正对摄像头' })
   try {
     const faceReady = await waitForEnrollmentFace()
@@ -722,9 +707,6 @@ async function startTerminal() {
   void heartbeat()
   await ensureFaceModel()
   startDetectionLoop()
-  if (cameraReady.value) {
-    showResult({ tone: 'info', title: '自动打卡已启用', message: '请让需要打卡的人员正对摄像头' }, 4000)
-  }
 }
 
 function openSettings() {
@@ -869,25 +851,23 @@ onBeforeUnmount(cleanup)
           <div v-else-if="modelState === 'loading'" class="face-camera-message is-subtle">
             正在初始化人脸检测…
           </div>
+          <div v-else-if="modelState === 'error'" class="face-camera-message">
+            <strong>人脸检测不可用，请刷新页面或检查摄像头</strong>
+          </div>
         </div>
 
-        <div class="face-bottom" :class="{ 'is-success': result?.tone === 'success' && result.personUid }">
-          <div v-if="result?.tone === 'success' && result.personUid" class="face-success-panel">
-            <span class="face-success-label">{{ result.title }}</span>
-            <strong class="face-success-name">{{ result.personName || result.personUid }}</strong>
-            <span class="face-success-uid">UID {{ result.personUid }}</span>
+        <div v-if="result" class="face-bottom" :class="`is-${result.tone}`">
+          <div v-if="result.personUid" class="face-person-prompt">
+            <span class="face-prompt-title">{{ result.title }}</span>
+            <strong class="face-prompt-name" :class="{ 'is-success': result.tone === 'success' }">
+              {{ result.personName || result.personUid }}
+            </strong>
+            <span class="face-prompt-uid">UID {{ result.personUid }}</span>
+            <span v-if="result.tone !== 'success'" class="face-prompt-message">{{ result.message }}</span>
           </div>
-          <div v-else-if="result" class="face-result" :class="`is-${result.tone}`">
-            <div class="face-result-mark" aria-hidden="true">
-              {{ result.tone === 'success' ? '✓' : result.tone === 'error' ? '!' : result.tone === 'busy' ? '…' : 'i' }}
-            </div>
-            <div>
-              <strong>{{ result.title }}</strong>
-              <p>{{ result.message }}</p>
-            </div>
-          </div>
-          <div v-else class="face-idle">
-            <span>{{ idleHint }}</span>
+          <div v-else class="face-text-prompt">
+            <strong>{{ result.title }}</strong>
+            <p>{{ result.message }}</p>
           </div>
         </div>
       </template>
@@ -1174,9 +1154,29 @@ onBeforeUnmount(cleanup)
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  text-align: center;
+  border-top: 1px solid rgba(248, 250, 252, 0.18);
+  background: rgba(4, 8, 16, 0.82);
+  backdrop-filter: blur(12px);
 }
 
-.face-success-panel {
+.face-bottom.is-success {
+  border-top-color: rgba(34, 197, 94, 0.35);
+  background: linear-gradient(180deg, rgba(5, 35, 20, 0.78), rgba(5, 35, 20, 0.96));
+}
+
+.face-bottom.is-info {
+  border-top-color: rgba(56, 189, 248, 0.35);
+  background: linear-gradient(180deg, rgba(7, 20, 38, 0.82), rgba(5, 15, 30, 0.96));
+}
+
+.face-bottom.is-error {
+  border-top-color: rgba(248, 113, 113, 0.35);
+  background: linear-gradient(180deg, rgba(45, 12, 16, 0.82), rgba(30, 8, 12, 0.96));
+}
+
+.face-person-prompt,
+.face-text-prompt {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1184,29 +1184,42 @@ onBeforeUnmount(cleanup)
   width: 100%;
   height: 100%;
   padding: 1vh 24px;
-  border-top: 1px solid rgba(34, 197, 94, 0.18);
-  background: linear-gradient(180deg, rgba(5, 35, 20, 0), rgba(5, 35, 20, 0.92));
-  text-align: center;
 }
 
-.face-success-label {
-  color: #86efac;
+.face-prompt-title {
+  color: rgba(248, 250, 252, 0.72);
   font-size: clamp(12px, 1.8vh, 16px);
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
 }
 
-.face-success-name {
+.face-bottom.is-success .face-prompt-title {
+  color: #86efac;
+}
+
+.face-bottom.is-info .face-prompt-title {
+  color: #7dd3fc;
+}
+
+.face-bottom.is-error .face-prompt-title {
+  color: #fca5a5;
+}
+
+.face-prompt-name {
   max-width: 94vw;
   margin-top: 2px;
   color: #fff;
-  font-size: clamp(38px, 7.8vh, 78px);
+  font-size: clamp(30px, 5.2vh, 54px);
   font-weight: 760;
   line-height: 1.08;
   text-shadow: 0 4px 22px rgba(0, 0, 0, 0.45);
   overflow-wrap: anywhere;
 }
 
-.face-success-uid {
+.face-prompt-name.is-success {
+  font-size: clamp(38px, 7.8vh, 78px);
+}
+
+.face-prompt-uid {
   margin-top: 4px;
   color: rgba(248, 250, 252, 0.78);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1214,75 +1227,21 @@ onBeforeUnmount(cleanup)
   letter-spacing: 0.08em;
 }
 
-.face-result,
-.face-idle {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  border: 1px solid rgba(248, 250, 252, 0.16);
-  border-radius: 16px;
-  background: rgba(6, 12, 24, 0.76);
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(14px);
+.face-prompt-message {
+  margin-top: 4px;
+  color: rgba(248, 250, 252, 0.76);
+  font-size: clamp(13px, 2vh, 18px);
 }
 
-.face-result {
-  width: min(760px, calc(100% - 32px));
-}
-
-.face-result.is-success {
-  border-color: rgba(34, 197, 94, 0.55);
-  background: rgba(5, 35, 20, 0.78);
-}
-
-.face-result.is-error {
-  border-color: rgba(248, 113, 113, 0.5);
-  background: rgba(45, 12, 16, 0.78);
-}
-
-.face-result.is-info {
-  border-color: rgba(56, 189, 248, 0.45);
-}
-
-.face-result-mark {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  border-radius: 50%;
-  background: rgba(248, 250, 252, 0.12);
-  font-size: 21px;
+.face-text-prompt strong {
+  font-size: clamp(22px, 3.2vh, 34px);
   font-weight: 700;
 }
 
-.face-result.is-success .face-result-mark {
-  background: rgba(34, 197, 94, 0.2);
-  color: #86efac;
-}
-
-.face-result.is-error .face-result-mark {
-  background: rgba(248, 113, 113, 0.2);
-  color: #fca5a5;
-}
-
-.face-result strong {
-  font-size: 19px;
-  font-weight: 650;
-}
-
-.face-result p {
-  margin-top: 2px;
-  color: rgba(248, 250, 252, 0.72);
-  font-size: 13px;
-}
-
-.face-idle {
-  justify-content: center;
-  padding: 12px 18px;
-  color: rgba(248, 250, 252, 0.78);
-  font-size: 13px;
+.face-text-prompt p {
+  margin-top: 4px;
+  color: rgba(248, 250, 252, 0.76);
+  font-size: clamp(13px, 2vh, 18px);
 }
 
 .face-modal-backdrop {
