@@ -737,7 +737,8 @@ function detectionLoop(timestamp: number) {
   if (stableFrames >= 3) {
     stableFrames = 0
     armed = false
-    forcedRearmAt = 0
+    // 任何识别流程只要没正常成功/重复，都必须在 10 秒内重新武装。
+    forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
     noFaceSince = 0
     void runFaceRecognition()
   }
@@ -831,6 +832,7 @@ async function runFaceRecognition() {
         personName: person.name || person.uid,
         personUid: person.uid,
       })
+      forcedRearmAt = 0
       scanCooldownUntil = Date.now() + 3000
       return
     }
@@ -843,6 +845,7 @@ async function runFaceRecognition() {
       personName: person.name || person.uid,
       personUid: person.uid,
     }, 10000)
+    forcedRearmAt = 0
     scanCooldownUntil = Date.now() + 2000
   } catch (error) {
     if (error instanceof FaceClientError && error.status === 401) {
@@ -936,6 +939,7 @@ async function startEnrollment() {
     }
 
     armed = false
+    forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
     noFaceSince = 0
     autoEnabled.value = autoBeforeEnrollment
     const personName = enrolled.person?.name || enrolled.person?.uid || ''
