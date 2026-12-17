@@ -895,10 +895,11 @@ async function runFaceRecognition() {
       formError.value = '设备凭据无效或已吊销，请重新填写设备 Token 和 HMAC 密钥'
     }
     playFailureSound()
+    const outsideSlot = error instanceof FaceClientError && error.code === 'outside_attendance_slot'
     showResult({
       tone: 'error',
-      title: '打卡失败',
-      message: errorMessage(error),
+      title: outsideSlot ? '不在打卡时间段' : '打卡失败',
+      message: outsideSlot ? '请按考勤时段打卡' : errorMessage(error),
       traceId: errorTraceId(error),
     }, 6000)
     forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS

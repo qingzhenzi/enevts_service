@@ -507,6 +507,56 @@ describe('cross-service face flow', () => {
     expect(response.status).toBe(401)
   })
 
+  it('rejects face check-ins outside the configured attendance slots', async () => {
+    const login = await nuxtFetch('/api/auth/password/login', {
+      method: 'POST',
+      body: JSON.stringify({ login: 'e2e-admin', password: adminPassword }),
+      headers: { 'content-type': 'application/json' },
+    })
+    expect(login.status).toBe(200)
+
+    const cookies = login.headers.getSetCookie?.() ?? [login.headers.get('set-cookie') ?? '']
+    const sessionCookie = cookies
+      .map(cookie => cookie.split(';')[0])
+      .find(cookie => cookie.startsWith('nuxt-auth-session='))
+    expect(sessionCookie).toBeTruthy()
+
+    const settingsPath = '/api/admin/settings'
+    const settingsResponse = await nuxtFetch(settingsPath, { headers: { cookie: sessionCookie! } })
+    expect(settingsResponse.status).toBe(200)
+    const original = await settingsResponse.json() as any
+
+    try {
+      const patched = await nuxtFetch(settingsPath, {
+        method: 'PATCH',
+        headers: { cookie: sessionCookie!, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          attendanceSlots: [{ key: 'early', label: '早', startMinute: 0, endMinute: 1 }],
+        }),
+      })
+      expect(patched.status).toBe(200)
+
+      const yesterday = new Date(Date.now() - 86_400_000 + 8 * 3_600_000).toISOString().slice(0, 10)
+      const body = JSON.stringify({
+        personUid: 'FACE-1',
+        occurredAt: `${yesterday}T12:00:00+08:00`,
+        clientEventId: randomUUID(),
+        direction: 'in',
+        meta: { method: 'face' },
+      })
+      const response = await post('/api/device/events', body, authHeaders('/api/device/events', body))
+      expect(response.status).toBe(422)
+      expect(response.data.data.code).toBe('outside_attendance_slot')
+    } finally {
+      const restored = await nuxtFetch(settingsPath, {
+        method: 'PATCH',
+        headers: { cookie: sessionCookie!, 'content-type': 'application/json' },
+        body: JSON.stringify({ attendanceSlots: original.settings.attendanceSlots }),
+      })
+      expect(restored.status).toBe(200)
+    }
+  })
+
   it('deletes the enrolled face through the admin API and refuses further verification', async () => {
     const login = await nuxtFetch('/api/auth/password/login', {
       method: 'POST',

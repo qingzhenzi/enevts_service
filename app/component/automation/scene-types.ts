@@ -126,8 +126,8 @@ export const KIND_MARKS: Record<string, string> = {
 
 /** 规则保存时服务端按 kind 补的默认能力（见 server/utils/automation/capabilities.ts） */
 export const DEFAULT_CAPABILITIES: Record<string, string[]> = {
-  terminal: ['face.verify', 'face.identify', 'relay.pulse'],
-  door: ['door.unlock', 'door.hold', 'door.state'],
+  terminal: ['face.verify', 'face.identify'],
+  door: ['door.unlock', 'door.hold'],
   lamp: ['lamp.on', 'lamp.off', 'lamp.toggle', 'lamp.set'],
   speaker: ['speaker.tts', 'speaker.play'],
   display: ['display.show'],

@@ -16,16 +16,10 @@ const TRIGGER_TYPES: AutomationTriggerType[] = [
   'face.verified',
   'face.rejected',
   'access.verified',
-  'door.opened',
-  'door.closed',
-  'door.held',
-  'device.online',
-  'device.offline',
-  'schedule.tick',
   'manual',
 ]
 
-const CONDITION_TYPES: AutomationConditionType[] = ['time.window', 'person.match', 'direction', 'device.state']
+const CONDITION_TYPES: AutomationConditionType[] = ['time.window', 'person.match', 'direction']
 
 /** P0 允许保存到规则里的动作；webhook.post / relay.pulse 属后续阶段（设计 §5.3、§6.6） */
 const RULE_ACTION_TYPES: AutomationActionType[] = [

@@ -98,7 +98,7 @@ pnpm dev
 - 音效由浏览器 Web Audio 本地生成，不依赖音频文件；浏览器自动播放策略要求页面先有一次点击/按键解锁，页面检测到被拦截时会显示“提示音未启用 / 点击屏幕任意位置启用提示音”。Chromium kiosk 可加 `--autoplay-policy=no-user-gesture-required`；Firefox 可在 `about:config` 将 `media.autoplay.default` 设置为 `0` 后重启。
 - 终端对控制面和人脸服务的请求超过 10 秒会超时；错误提示中会显示 traceId，后台「审计日志」可按 traceId 搜索，服务端日志使用同一 ID。
 - 默认是「自动识别（1:N）」，需要后台开启 1:N 识别且设备 `meta.faceMode` 允许；也可以切到「人员 UID 核验（1:1）」并填写人员 uid。
-- **同一时段查重（服务端）**：`POST /api/device/events` 对 `meta.method=face` 按时段查重；同一设备、同一人员、同一时段重复刷脸（不区分进入/离开）返回 `200`、`alreadyScanned: true` 和 `slot` 信息，不写入新记录。时段直接复用考勤表已有的全局时段，不单独设置；在后台「考勤表」→「时段设置」里配置。
+- **打卡时段校验（服务端）**：`POST /api/device/events` 对 `meta.method=face` 校验当前时间是否在考勤时段内；不在时段返回 `422`、`data.code=outside_attendance_slot`，终端显示「不在打卡时间段」。同一设备、同一人员、同一时段重复刷脸仍返回 `200`、`alreadyScanned: true`。时段复用考勤表的全局时段，在后台「考勤表」→「时段设置」配置；卡片/PIN 不受此限制，避免影响门禁通行。
 - 摄像头只能在 HTTPS 或 localhost 使用；HMAC 密钥存在浏览器 localStorage，建议只在受控的终端浏览器上注册，不要把浏览器给不可信人员使用。
 - 摄像头断开、轨道结束、设备变化或画面停顿时会自动重连；重连成功后右下角提示“摄像头已重新连接”。
 - 人脸检测模型加载失败会自动在页内重试，多次失败后自动刷新页面恢复；本地 WASM/模型资源按 1 天缓存，避免每次打开重复传输。

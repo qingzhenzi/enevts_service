@@ -19,8 +19,8 @@ import type {
 
 /** 设备 kind → 默认能力白名单；管理端下拉与设备创建用它做初值（设计 §4.1） */
 export const DEVICE_CAPABILITIES_BY_KIND: Record<DeviceKind, string[]> = {
-  terminal: ['face.verify', 'face.identify', 'relay.pulse'],
-  door: ['door.unlock', 'door.hold', 'door.state'],
+  terminal: ['face.verify', 'face.identify'],
+  door: ['door.unlock', 'door.hold'],
   lamp: ['lamp.on', 'lamp.off', 'lamp.toggle', 'lamp.set'],
   speaker: ['speaker.tts', 'speaker.play'],
   display: ['display.show'],

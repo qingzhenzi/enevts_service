@@ -97,61 +97,74 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 刷脸打卡的服务端查重：同一设备 + 同一人员 + 同一时段只落一条。
-  // 时段直接使用考勤表已有的全局时段设置，不单独维护一套。
-  // 卡片/PIN 等其它方式不参与该规则。
+  // 刷脸打卡的服务端时段校验与查重：不在考勤时段直接拒绝；
+  // 同一设备 + 同一人员 + 同一时段只落一条。时段直接使用考勤表已有的全局时段设置。
+  // 卡片/PIN 等其它方式不参与该规则，避免影响门禁通行。
   if (method === 'face') {
     const slotWindow = attendanceSlotAt(occurredAt, settings.attendanceSlots)
-    if (slotWindow) {
-      const existingRows = await db
-        .select({
-          id: tables.checkinEvents.id,
-          direction: tables.checkinEvents.direction,
-          occurredAt: tables.checkinEvents.occurredAt,
-          meta: tables.checkinEvents.meta,
-        })
-        .from(tables.checkinEvents)
-        .where(and(
-          eq(tables.checkinEvents.deviceId, device.id),
-          eq(tables.checkinEvents.personId, person.id),
-          gte(tables.checkinEvents.occurredAt, slotWindow.start),
-          lt(tables.checkinEvents.occurredAt, slotWindow.end),
-        ))
-        .orderBy(desc(tables.checkinEvents.occurredAt), desc(tables.checkinEvents.id))
-
-      const duplicate = existingRows.find(row => (
-        normalizeCheckinMethod(
-          row.meta && typeof row.meta === 'object'
-            ? (row.meta as Record<string, unknown>).method
-            : undefined,
-        ) === 'face'
+    if (!slotWindow) {
+      throw createError({
+        statusCode: 422,
+        message: '当前不在打卡时间段',
+        data: {
+          code: 'outside_attendance_slot',
+          slots: settings.attendanceSlots.map(slot => ({
+            key: slot.key,
+            label: slot.label,
+            startTime: attendanceSlotTime(slot.startMinute),
+            endTime: attendanceSlotTime(slot.endMinute),
+          })),
+        },
+      })
+    }
+    const existingRows = await db
+      .select({
+        id: tables.checkinEvents.id,
+        direction: tables.checkinEvents.direction,
+        occurredAt: tables.checkinEvents.occurredAt,
+        meta: tables.checkinEvents.meta,
+      })
+      .from(tables.checkinEvents)
+      .where(and(
+        eq(tables.checkinEvents.deviceId, device.id),
+        eq(tables.checkinEvents.personId, person.id),
+        gte(tables.checkinEvents.occurredAt, slotWindow.start),
+        lt(tables.checkinEvents.occurredAt, slotWindow.end),
       ))
+      .orderBy(desc(tables.checkinEvents.occurredAt), desc(tables.checkinEvents.id))
 
-      if (duplicate) {
-        const message = `同一时间段请勿重复打卡（${slotWindow.slot.label} ${attendanceSlotTime(slotWindow.slot.startMinute)}-${attendanceSlotTime(slotWindow.slot.endMinute)}）`
-        log.info('device.event.already_scanned', {
-          device: device.publicId,
-          personId: person.id,
-          eventId: duplicate.id,
-          slotKey: slotWindow.slot.key,
-          slotLabel: slotWindow.slot.label,
-          direction: direction ?? null,
-        })
-        return {
-          ok: true,
-          alreadyScanned: true,
-          deduplicated: true,
-          eventId: duplicate.id,
-          direction: duplicate.direction ?? null,
-          receivedAt: new Date(now).toISOString(),
-          slot: {
-            key: slotWindow.slot.key,
-            label: slotWindow.slot.label,
-            startTime: attendanceSlotTime(slotWindow.slot.startMinute),
-            endTime: attendanceSlotTime(slotWindow.slot.endMinute),
-          },
-          message,
-        }
+    const duplicate = existingRows.find(row => (
+      normalizeCheckinMethod(
+        row.meta && typeof row.meta === 'object'
+          ? (row.meta as Record<string, unknown>).method
+          : undefined,
+      ) === 'face'
+    ))
+
+    if (duplicate) {
+      const message = `同一时间段请勿重复打卡（${slotWindow.slot.label} ${attendanceSlotTime(slotWindow.slot.startMinute)}-${attendanceSlotTime(slotWindow.slot.endMinute)}）`
+      log.info('device.event.already_scanned', {
+        device: device.publicId,
+        personId: person.id,
+        eventId: duplicate.id,
+        slotKey: slotWindow.slot.key,
+        slotLabel: slotWindow.slot.label,
+        direction: direction ?? null,
+      })
+      return {
+        ok: true,
+        alreadyScanned: true,
+        deduplicated: true,
+        eventId: duplicate.id,
+        direction: duplicate.direction ?? null,
+        receivedAt: new Date(now).toISOString(),
+        slot: {
+          key: slotWindow.slot.key,
+          label: slotWindow.slot.label,
+          startTime: attendanceSlotTime(slotWindow.slot.startMinute),
+          endTime: attendanceSlotTime(slotWindow.slot.endMinute),
+        },
+        message,
       }
     }
   }

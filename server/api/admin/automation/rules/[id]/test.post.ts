@@ -1,18 +1,12 @@
 import { eq } from 'drizzle-orm'
-import type { AutomationRule } from '~~/shared/automation'
+import type { AutomationRule, AutomationTriggerType } from '~~/shared/automation'
 import { matchRules } from '~~/server/utils/automation/matcher'
 import { loadRuleView } from '../index.get'
 
-const TRIGGER_TYPES = [
+const TRIGGER_TYPES: AutomationTriggerType[] = [
   'face.verified',
   'face.rejected',
   'access.verified',
-  'door.opened',
-  'door.closed',
-  'door.held',
-  'device.online',
-  'device.offline',
-  'schedule.tick',
   'manual',
 ]
 

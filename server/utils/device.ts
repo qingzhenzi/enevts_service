@@ -212,11 +212,9 @@ export const DEVICE_KINDS: DeviceKind[] = [
   'lamp',
   'speaker',
   'display',
-  'sensor',
-  'gateway',
 ]
 
-export const DEVICE_TRANSPORTS: DeviceTransport[] = ['http', 'ws', 'mqtt', 'local']
+export const DEVICE_TRANSPORTS: DeviceTransport[] = ['http', 'ws']
 
 export function parseDeviceKind(value: unknown, fallback: DeviceKind = 'terminal'): DeviceKind {
   if (value === undefined || value === null || value === '') return fallback

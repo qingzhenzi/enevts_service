@@ -20,7 +20,8 @@
 
 ## 尚未实现或仍在后续阶段
 
-- 设备下行通道目前只实现 WS；`mqtt`、`local` 在设备配置中仍是预留值，执行联动时会明确返回不支持。
+- 设备下行通道目前只实现 HTTP/WS；`mqtt`、`local` 已从设备创建/编辑 UI 和 API 允许列表移除，执行层保留防御性拒绝。
+- `sensor`、`gateway` 设备类型也已从创建/编辑 UI 和 API 允许列表移除；`relay.pulse`、`door.state` 能力不再出现在设备能力界面。
 - `door.opened` / `door.closed` / `door.held`、`device.online` / `device.offline`、`schedule.tick` 触发器尚未接入运行时。
 - `webhook.post`、`delay`、`relay.pulse` 尚未作为规则动作开放；灯/音响投递重试尚未实现。
 - 自动化独立审计表尚未建立；多实例部署、共享 waiter/presence、MQTT 尚未实现。
@@ -37,7 +38,7 @@
 4. 增加 CI（构建、单元测试、e2e）和基础贡献/安全文档。
 5. 检查提交历史和发布包中是否还有生产域名、内部截图、个人邮箱或其他不应公开的内容。
 6. 补齐第三方组件/模型许可说明，尤其是 MediaPipe vendor 代码、SeetaFace6 库和模型、Nuitka/bytenode 等。
-7. 对 MQTT/local、P2 触发器等未实现入口做隐藏、禁用或显著标注，避免用户点击后得到“不支持”。
+7. P2 触发器继续留在设计文档中；当前 UI 只暴露已实现的 P0 触发器和动作，创建/更新/试运行 API 也会拒绝 P2 触发器和 `device.state` 条件，后续接入时再逐项开放。
 
 ## 一句话定位
 

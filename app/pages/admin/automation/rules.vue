@@ -43,8 +43,8 @@ const KIND_LABELS: Record<string, string> = {
 }
 
 const DEFAULT_CAPABILITIES: Record<string, string[]> = {
-  terminal: ['face.verify', 'face.identify', 'relay.pulse'],
-  door: ['door.unlock', 'door.hold', 'door.state'],
+  terminal: ['face.verify', 'face.identify'],
+  door: ['door.unlock', 'door.hold'],
   lamp: ['lamp.on', 'lamp.off', 'lamp.toggle', 'lamp.set'],
   speaker: ['speaker.tts', 'speaker.play'],
   display: ['display.show'],

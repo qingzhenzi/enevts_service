@@ -91,8 +91,8 @@ function frameModeLabel(value: unknown) {
   return FRAME_MODE_OPTIONS.find(option => option.value === normalizeFrameMode(value))!.label
 }
 
-type DeviceKindValue = 'terminal' | 'door' | 'lamp' | 'speaker' | 'display' | 'sensor' | 'gateway'
-type DeviceTransportValue = 'http' | 'ws' | 'mqtt' | 'local'
+type DeviceKindValue = 'terminal' | 'door' | 'lamp' | 'speaker' | 'display'
+type DeviceTransportValue = 'http' | 'ws'
 
 const KIND_OPTIONS: Array<{ value: DeviceKindValue, label: string }> = [
   { value: 'terminal', label: '识别终端' },
@@ -100,35 +100,27 @@ const KIND_OPTIONS: Array<{ value: DeviceKindValue, label: string }> = [
   { value: 'lamp', label: '灯 / 继电器' },
   { value: 'speaker', label: '音响 / 播报器' },
   { value: 'display', label: '屏 / 广告机' },
-  { value: 'sensor', label: '传感器' },
-  { value: 'gateway', label: '边缘网关' },
 ]
 
 const TRANSPORT_OPTIONS: Array<{ value: DeviceTransportValue, label: string }> = [
   { value: 'http', label: 'HTTP（心跳/打卡）' },
   { value: 'ws', label: 'WebSocket（下行控制）' },
-  { value: 'mqtt', label: 'MQTT（P2）' },
-  { value: 'local', label: '本地' },
 ]
 
 /** 与 server/utils/automation/capabilities.ts 的默认白名单保持一致（仅用于勾选展示） */
 const KIND_CAPABILITIES: Record<DeviceKindValue, string[]> = {
-  terminal: ['face.verify', 'face.identify', 'relay.pulse'],
-  door: ['door.unlock', 'door.hold', 'door.state'],
+  terminal: ['face.verify', 'face.identify'],
+  door: ['door.unlock', 'door.hold'],
   lamp: ['lamp.on', 'lamp.off', 'lamp.toggle', 'lamp.set'],
   speaker: ['speaker.tts', 'speaker.play'],
   display: ['display.show'],
-  sensor: ['sensor.door', 'sensor.motion'],
-  gateway: ['gateway.bridge'],
 }
 
 const CAPABILITY_LABELS: Record<string, string> = {
   'face.verify': '人脸核验 1:1',
   'face.identify': '人脸识别 1:N',
-  'relay.pulse': '继电器脉冲',
   'door.unlock': '开锁脉冲',
   'door.hold': '常开保持',
-  'door.state': '门磁/锁舌状态',
   'lamp.on': '开灯',
   'lamp.off': '关灯',
   'lamp.toggle': '切换灯',
@@ -136,9 +128,6 @@ const CAPABILITY_LABELS: Record<string, string> = {
   'speaker.tts': '语音播报',
   'speaker.play': '播放音效',
   'display.show': '显示模板',
-  'sensor.door': '门磁',
-  'sensor.motion': '人体感应',
-  'gateway.bridge': '协议桥接',
 }
 
 function kindLabel(value: unknown) {
