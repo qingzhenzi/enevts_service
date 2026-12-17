@@ -1,5 +1,5 @@
 import { validateAttendanceSlots } from '~~/shared/attendance'
-import { DEFAULT_TERMINAL_BRAND } from '~~/shared/terminal'
+import { normalizeTerminalBrandExtra } from '~~/shared/terminal'
 
 const DOMAIN_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i
 
@@ -74,11 +74,11 @@ export default defineEventHandler(async (event) => {
     if (typeof body.terminalBrand !== 'string') {
       throw createError({ statusCode: 400, message: 'terminalBrand 必须是字符串' })
     }
-    const brand = body.terminalBrand.trim()
+    const brand = normalizeTerminalBrandExtra(body.terminalBrand)
     if (brand.length > 120) {
       throw createError({ statusCode: 400, message: 'terminalBrand 不能超过 120 个字符' })
     }
-    patch.terminalBrand = brand || DEFAULT_TERMINAL_BRAND
+    patch.terminalBrand = brand
   }
 
   if (Object.keys(patch).length === 0) {

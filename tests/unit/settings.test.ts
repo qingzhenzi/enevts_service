@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultAppSettings, isEmailDomainAllowed } from '../../server/utils/settings'
+import {
+  DEFAULT_TERMINAL_BRAND,
+  formatTerminalBrand,
+  normalizeTerminalBrandExtra,
+} from '../../shared/terminal'
 
 const envBackup = { ...process.env }
 
@@ -41,14 +46,14 @@ describe('default settings', () => {
     process.env.AUTH_AUTO_PROVISION = 'false'
     process.env.DEVICE_EVENT_MAX_FUTURE_SEC = '120'
     process.env.DEVICE_EVENT_MAX_AGE_DAYS = '7'
-    process.env.TERMINAL_BRAND = 'Powered by QEStudio × 示例学校'
+    process.env.TERMINAL_BRAND = '示例学校'
 
     const settings = defaultAppSettings()
     expect(settings.allowedEmailDomains).toEqual(['example.com', 'subsidiary.example.com'])
     expect(settings.autoProvision).toBe(false)
     expect(settings.eventMaxFutureSec).toBe(120)
     expect(settings.eventMaxAgeDays).toBe(7)
-    expect(settings.terminalBrand).toBe('Powered by QEStudio × 示例学校')
+    expect(settings.terminalBrand).toBe('示例学校')
   })
 
   it('falls back to safe defaults', () => {
@@ -63,7 +68,7 @@ describe('default settings', () => {
     expect(settings.autoProvision).toBe(true)
     expect(settings.eventMaxFutureSec).toBe(300)
     expect(settings.eventMaxAgeDays).toBe(30)
-    expect(settings.terminalBrand).toBe('Powered by QEStudio')
+    expect(settings.terminalBrand).toBe('')
   })
 
   it('reads 1:N defaults from env and drops malformed groups', () => {
@@ -82,5 +87,25 @@ describe('default settings', () => {
     const settings = defaultAppSettings()
     expect(settings.faceIdentifyEnabled).toBe(false)
     expect(settings.faceIdentifyGroups).toEqual([])
+  })
+})
+
+describe('terminal brand', () => {
+  it('always keeps the Powered by QEStudio prefix', () => {
+    expect(formatTerminalBrand('')).toBe(DEFAULT_TERMINAL_BRAND)
+    expect(formatTerminalBrand('示例学校')).toBe('Powered by QEStudio × 示例学校')
+    expect(formatTerminalBrand('× 示例学校')).toBe('Powered by QEStudio × 示例学校')
+  })
+
+  it('does not duplicate an existing full brand string', () => {
+    expect(formatTerminalBrand('Powered by QEStudio × 示例学校'))
+      .toBe('Powered by QEStudio × 示例学校')
+    expect(formatTerminalBrand('Powered by QEStudio')).toBe('Powered by QEStudio')
+  })
+
+  it('stores only the extra content in admin settings', () => {
+    expect(normalizeTerminalBrandExtra('Powered by QEStudio')).toBe('')
+    expect(normalizeTerminalBrandExtra('Powered by QEStudio × 示例学校')).toBe('示例学校')
+    expect(normalizeTerminalBrandExtra('示例学校')).toBe('示例学校')
   })
 })

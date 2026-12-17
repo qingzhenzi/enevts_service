@@ -1,3 +1,4 @@
+import { formatTerminalBrand } from '~~/shared/terminal'
 import { getAppSettings } from '../../utils/settings'
 
 export default defineEventHandler(async (event) => {
@@ -16,7 +17,7 @@ export default defineEventHandler(async (event) => {
     },
     config: {
       heartbeatIntervalSec: device.heartbeatIntervalSec,
-      brandMark: settings.terminalBrand,
+      brandMark: formatTerminalBrand(settings.terminalBrand),
     },
   }
 })

@@ -1,3 +1,4 @@
+import { formatTerminalBrand } from '~~/shared/terminal'
 import { getAppSettings } from '../../utils/settings'
 
 export default defineEventHandler(async (event) => {
@@ -7,6 +8,6 @@ export default defineEventHandler(async (event) => {
 
   return {
     ok: true,
-    brandMark: settings.terminalBrand,
+    brandMark: formatTerminalBrand(settings.terminalBrand),
   }
 })

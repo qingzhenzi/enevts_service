@@ -4,7 +4,7 @@ import {
   normalizeAttendanceSlots,
   type AttendanceSlotDefinition,
 } from '../../shared/attendance'
-import { DEFAULT_TERMINAL_BRAND } from '../../shared/terminal'
+import { normalizeTerminalBrandExtra } from '../../shared/terminal'
 
 export interface AppSettings {
   /** 允许登录的邮箱域名；空数组表示不限制 */
@@ -23,7 +23,7 @@ export interface AppSettings {
   faceIdentifyGroups: string[]
   /** 考勤表时段（上午/中午/下午可自定义） */
   attendanceSlots: AttendanceSlotDefinition[]
-  /** 站点统一标识（显示在刷脸终端休眠页和底部） */
+  /** 站点附加标识（终端固定显示 Powered by QEStudio 前缀，再把这里的内容追加在后面） */
   terminalBrand: string
 }
 
@@ -76,7 +76,7 @@ export function defaultAppSettings(): AppSettings {
       (process.env.FACE_IDENTIFY_GROUPS ?? '').split(',').map(item => item.trim()),
     ),
     attendanceSlots: ATTENDANCE_SLOTS.map(slot => ({ ...slot })),
-    terminalBrand: process.env.TERMINAL_BRAND?.trim() || DEFAULT_TERMINAL_BRAND,
+    terminalBrand: normalizeTerminalBrandExtra(process.env.TERMINAL_BRAND),
   }
 }
 
@@ -123,7 +123,7 @@ function applyValue(settings: AppSettings, key: string, value: unknown) {
     return
   }
   if (key === KEYS.terminalBrand) {
-    if (typeof value === 'string') settings.terminalBrand = value.trim() || DEFAULT_TERMINAL_BRAND
+    if (typeof value === 'string') settings.terminalBrand = normalizeTerminalBrandExtra(value)
   }
 }
 
