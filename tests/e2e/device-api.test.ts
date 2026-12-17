@@ -136,6 +136,22 @@ describe('device api e2e', () => {
     expect(data.config.brandMark).toBe(DEFAULT_TERMINAL_BRAND)
   })
 
+  it('returns the terminal brand through the lightweight config endpoint', async () => {
+    const path = '/api/device/terminal-config'
+    const { timestamp, nonce, signature } = sign(path, '', 'GET')
+    const { status, data } = await request(path, {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-timestamp': timestamp,
+        'x-nonce': nonce,
+        'x-signature': signature,
+      },
+    })
+    expect(status).toBe(200)
+    expect(data.brandMark).toBe(DEFAULT_TERMINAL_BRAND)
+  })
+
   it('rejects replayed nonces', async () => {
     const headers = authHeaders('/api/device/heartbeat')
     expect((await post('/api/device/heartbeat', '', headers)).status).toBe(200)

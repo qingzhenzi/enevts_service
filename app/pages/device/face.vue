@@ -62,6 +62,7 @@ const SLEEP_AFTER_MS = 30_000
 const SCREEN_OFF_AFTER_MS = 180_000
 const RESULT_AUTO_CLEAR_MS = 2500
 const RECOGNITION_FORCE_RESET_MS = 10_000
+const CONFIG_POLL_INTERVAL_MS = 5_000
 const MOTION_PIXEL_DELTA = 20
 const MOTION_CHANGED_RATIO = 0.08
 const MODEL_RELOAD_STORAGE_KEY = 'enevts.face-model-reload-at'
@@ -107,6 +108,7 @@ let resultTimer: ReturnType<typeof setTimeout> | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+let configPollTimer: ReturnType<typeof setInterval> | null = null
 let autoBeforeSettings = true
 let autoBeforeEnrollment = true
 
@@ -514,6 +516,7 @@ function cameraWatchdog() {
 
 function handleVisibilityChange() {
   if (!config.value || document.visibilityState !== 'visible') return
+  void refreshTerminalConfig()
   if (!mediaStream || !cameraReady.value) {
     if (!cameraRecoveryTimer) scheduleCameraRecovery(300)
     return
@@ -1014,6 +1017,27 @@ async function heartbeat() {
   }
 }
 
+async function refreshTerminalConfig() {
+  const current = config.value
+  if (!current || credentialsInvalid.value || document.visibilityState !== 'visible') return
+  try {
+    const data = await deviceRequest<{ brandMark?: string }>(
+      current,
+      '/api/device/terminal-config',
+      { method: 'GET' },
+    )
+    if (config.value?.deviceToken !== current.deviceToken) return
+    const brand = typeof data?.brandMark === 'string' ? data.brandMark.trim() : ''
+    if (brand && brand !== current.brandMark) {
+      const next: FaceClientConfig = { ...current, brandMark: brand }
+      config.value = next
+      saveFaceClientConfig(next)
+    }
+  } catch {
+    // 轮询失败不打断终端，下一次心跳会兜底刷新配置。
+  }
+}
+
 async function startTerminal() {
   if (!config.value) return
   autoEnabled.value = true
@@ -1125,6 +1149,7 @@ function cleanup() {
   if (modelRecoveryTimer) clearTimeout(modelRecoveryTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (heartbeatTimer) clearInterval(heartbeatTimer)
+  if (configPollTimer) clearInterval(configPollTimer)
   if (cameraWatchdogTimer) clearInterval(cameraWatchdogTimer)
   if (motionTimer) clearInterval(motionTimer)
   window.removeEventListener('keydown', handleShortcut)
@@ -1154,6 +1179,9 @@ onMounted(() => {
   heartbeatTimer = setInterval(() => {
     if (config.value && !settingsOpen.value && !enrollmentOpen.value) void heartbeat()
   }, 60_000)
+  configPollTimer = setInterval(() => {
+    void refreshTerminalConfig()
+  }, CONFIG_POLL_INTERVAL_MS)
   if (config.value) void startTerminal()
 })
 
