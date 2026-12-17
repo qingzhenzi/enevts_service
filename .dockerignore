@@ -1,5 +1,6 @@
 # 控制面镜像构建上下文不需要的东西（构建需要 app/server/shared/public/i18n/types/docs）。
-node_modules
+**/node_modules
+**/dist
 .nuxt
 .output
 .nitro

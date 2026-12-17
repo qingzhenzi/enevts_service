@@ -1,0 +1,20 @@
+# 正式发布覆盖：所有业务服务都使用私有镜像仓库里的预构建镜像，不在生产机上编译源码。
+# 用法：
+#   CONTROL_IMAGE=registry.example.com/enevts-control:2026.12.17-2b97eae \
+#   FACE_SERVICE_IMAGE=registry.example.com/enevts-face-service:2026.12.17-2b97eae \
+#   FACE_ENGINE_IMAGE=registry.example.com/enevts-face-engine:2026.12.17-2b97eae \
+#   docker compose -f compose.prod.yaml -f compose.release.yaml --profile tunnel pull control face-service engine
+#   docker compose -f compose.prod.yaml -f compose.release.yaml --profile tunnel up -d --no-build
+services:
+  control:
+    image: ${CONTROL_IMAGE:?CONTROL_IMAGE required}
+    build: !reset null
+    pull_policy: always
+  face-service:
+    image: ${FACE_SERVICE_IMAGE:?FACE_SERVICE_IMAGE required}
+    build: !reset null
+    pull_policy: always
+  engine:
+    image: ${FACE_ENGINE_IMAGE:?FACE_ENGINE_IMAGE required}
+    build: !reset null
+    pull_policy: always

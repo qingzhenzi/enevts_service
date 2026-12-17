@@ -11,11 +11,15 @@ export default defineNuxtConfig({
     importStyle: 'css',
   },
   compatibilityDate: '2025-07-15',
-  devtools: { enabled: true },
+  // 生产不打包 Nuxt DevTools；发布镜像只运行编译/压缩后的输出。
+  devtools: { enabled: false },
+  sourcemap: false,
   css: ['~/assets/css/main.css'],
 
   // 设备下行 WebSocket（设计 §7.3）：仅 Node preset 生效，serverless 不可用
   nitro: {
+    minify: true,
+    sourceMap: false,
     experimental: {
       websocket: true,
     },

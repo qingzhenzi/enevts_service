@@ -1,6 +1,40 @@
 # face-engine：mock 模式仅需 Python 标准库；seeta 模式需要 numpy/opencv 与原生库。
 # SeetaFace6 原生库/模型随镜像打包进 /opt/seeta（构建上下文 face-engine/seeta-assets/），
 # 目标机只需 docker load 镜像即可运行，不再单独挂载/准备资产。用前复核 README 第 8 节的授权与哈希。
+#
+# 代码保护：face_engine 使用 Nuitka 编译成原生二进制；运行时镜像不携带 .py 源码。
+# numpy/opencv 保留在运行环境中，避免把大型第三方包一起编译，兼顾构建速度与运行性能。
+FROM python:3.12-slim AS build
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        gcc \
+        g++ \
+        make \
+        python3-dev \
+        patchelf \
+        ccache \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --timeout 120 --retries 5 -r requirements.txt nuitka
+
+COPY face_engine ./face_engine
+COPY main.py ./main.py
+RUN python3 -m nuitka \
+        --assume-yes-for-downloads \
+        --include-package=face_engine \
+        --nofollow-import-to=numpy \
+        --nofollow-import-to=cv2 \
+        --output-filename=face-engine.bin \
+        --output-dir=dist \
+        main.py
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -26,12 +60,13 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# 第三方依赖只安装运行期包，不包含 Nuitka/编译工具。
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --timeout 120 --retries 5 -r requirements.txt
 
-# 只复制运行所需文件；不把测试、日志带进镜像。
-COPY --chown=10001:10001 main.py ./
-COPY --chown=10001:10001 face_engine ./face_engine
+# 只复制 Nuitka 编译后的二进制，不复制 Python 源码。
+COPY --from=build /app/dist/face-engine.bin ./face-engine.bin
+RUN chmod 755 /app/face-engine.bin
 
 # SeetaFace6 库/模型（约 197MB）：构建上下文缺 seeta-assets/ 时这里直接失败，
 # 按 face-engine/README.md 第 8 节准备资产（本机缓存 ~/.cache/enevts/seeta 可整目录拷入）。
@@ -52,4 +87,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 STOPSIGNAL SIGTERM
 
-ENTRYPOINT ["python3", "main.py"]
+ENTRYPOINT ["./face-engine.bin"]

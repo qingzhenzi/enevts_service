@@ -192,6 +192,8 @@ bun run dev
 
 控制面 + 人脸服务 + 真实 SeetaFace6 引擎 + Caddy 反代有一套完整编排，步骤、验证清单、备份和回滚见 [deploy/README.md](deploy/README.md)。
 
+正式发布建议使用预构建镜像和私有仓库，构建保护与发布步骤见 [docs/release.md](docs/release.md)。生产镜像只运行编译/压缩后的代码：控制面不携带 source map，人脸服务运行 bytenode 字节码，人脸引擎运行 Nuitka 原生二进制。
+
 ```bash
 ./scripts/stack-up.sh                     # 本机验证 → https://localhost:8443（自签）
 ./scripts/stack-up.sh --config            # 交互式写入 .env 后启动

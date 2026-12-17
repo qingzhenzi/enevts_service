@@ -700,7 +700,8 @@ function detectionLoop(timestamp: number) {
   }
 
   if (!armed) {
-    if (forcedRearmAt && Date.now() >= forcedRearmAt) {
+    if (forcedRearmAt) {
+      if (Date.now() < forcedRearmAt) return
       armed = true
       forcedRearmAt = 0
       noFaceSince = 0
@@ -1256,7 +1257,7 @@ onBeforeUnmount(cleanup)
             <p>{{ result.message }}</p>
           </div>
         </div>
-        <div v-if="!sleeping && !screenOff && !result" class="face-scan-brand">{{ brandMark }}</div>
+        <div v-if="!sleeping && !screenOff" class="face-scan-brand">{{ brandMark }}</div>
       </template>
 
       <div v-if="!config || settingsOpen" class="face-modal-backdrop">
@@ -1669,7 +1670,7 @@ onBeforeUnmount(cleanup)
 
 .face-scan-brand {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   right: 0;
   bottom: 16px;
   left: 0;

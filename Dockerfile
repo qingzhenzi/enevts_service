@@ -1,6 +1,6 @@
 # 控制面（Nuxt）生产镜像。
 # 注意：Node 24 LTS（Nuxt 对 node 版本有要求）；better-sqlite3 依赖包内自带 linux-x64 prebuild。
-FROM node:24-bookworm-slim AS build
+FROM node:24.22.3-bookworm-slim AS build
 WORKDIR /app
 
 RUN npm install -g pnpm@10 --no-audit --no-fund
@@ -9,9 +9,10 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
-RUN pnpm build
+RUN pnpm build \
+    && find /app/.output -type f -name '*.map' -delete
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24.22.3-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
