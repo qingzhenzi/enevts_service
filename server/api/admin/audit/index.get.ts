@@ -17,6 +17,7 @@ export default defineEventHandler(async (event) => {
       or lower(coalesce(${tables.auditEvents.targetType}, '')) like ${pattern}
       or lower(coalesce(${tables.auditEvents.targetId}, '')) like ${pattern}
       or lower(coalesce(${tables.auditEvents.ip}, '')) like ${pattern}
+      or lower(coalesce(${tables.auditEvents.requestId}, '')) like ${pattern}
     )`)
   }
 

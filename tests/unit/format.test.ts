@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration, userFacingMessage } from '../../app/utils/format'
+import { apiErrorMessage, formatDuration, userFacingMessage } from '../../app/utils/format'
 
 describe('formatDuration', () => {
   it('formats seconds, minutes, hours and days', () => {
@@ -30,5 +30,26 @@ describe('userFacingMessage', () => {
     expect(userFacingMessage('line1\nline2')).toBe('')
     expect(userFacingMessage('x'.repeat(300))).toBe('')
     expect(userFacingMessage('TypeError: Cannot read properties of undefined')).toBe('')
+  })
+})
+
+
+describe('apiErrorMessage', () => {
+  it('appends a trace id from the response header', () => {
+    const traceId = 'a'.repeat(32)
+    const error = {
+      data: { message: '请求失败' },
+      response: { headers: new Headers({ 'x-request-id': traceId }) },
+    }
+    expect(apiErrorMessage(error)).toBe(`请求失败（traceId: ${traceId}）`)
+  })
+
+  it('keeps sanitization and still exposes a valid trace id', () => {
+    const traceId = 'b'.repeat(32)
+    const error = {
+      data: { message: '<html>internal error</html>' },
+      response: { headers: new Headers({ 'x-request-id': traceId }) },
+    }
+    expect(apiErrorMessage(error)).toBe(`请求失败（traceId: ${traceId}）`)
   })
 })

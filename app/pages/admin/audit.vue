@@ -93,7 +93,7 @@ function goPage(next: number) {
       <div class="audit-toolbar">
         <el-input
           v-model="qInput"
-          placeholder="搜索操作者、动作、对象、IP"
+          placeholder="搜索操作者、动作、对象、IP、traceId"
           clearable
           size="small"
           style="width: 210px;"
@@ -202,6 +202,12 @@ function goPage(next: number) {
             <span class="mono muted">{{ row.ip || '—' }}</span>
           </template>
         </el-table-column>
+
+        <el-table-column label="traceId" width="230">
+          <template #default="{ row }">
+            <span class="mono muted trace-id" :title="row.requestId || ''">{{ row.requestId || '—' }}</span>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="pager">
@@ -231,6 +237,11 @@ function goPage(next: number) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.trace-id {
+  font-size: 11px;
+  word-break: break-all;
 }
 
 .pager {

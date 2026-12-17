@@ -53,16 +53,19 @@ export interface FaceChallenge {
 export class FaceClientError extends Error {
   status?: number
   code?: string
+  traceId?: string
 
-  constructor(message: string, options: { status?: number, code?: string } = {}) {
+  constructor(message: string, options: { status?: number, code?: string, traceId?: string } = {}) {
     super(message)
     this.name = 'FaceClientError'
     this.status = options.status
     this.code = options.code
+    this.traceId = options.traceId
   }
 }
 
 const STORAGE_KEY = 'enevts.face-client.v1'
+const REQUEST_TIMEOUT_MS = 10_000
 
 function asMeta(value: unknown): FaceClientDeviceMeta {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -133,6 +136,34 @@ function randomHex(bytes: number) {
   return Array.from(data, value => value.toString(16).padStart(2, '0')).join('')
 }
 
+function newClientTrace() {
+  const traceId = randomHex(16)
+  const spanId = randomHex(8)
+  return {
+    traceId,
+    traceparent: `00-${traceId}-${spanId}-01`,
+  }
+}
+
+function requestTimeoutSignal() {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  }
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  return controller.signal
+}
+
+function isTimeoutError(error: unknown) {
+  const name = (error as any)?.name
+  return name === 'TimeoutError' || name === 'AbortError'
+}
+
+function responseTraceId(response: Response, fallback: string) {
+  const header = response.headers.get('x-request-id')?.trim()
+  return header || fallback
+}
+
 function toHex(buffer: ArrayBuffer) {
   return Array.from(new Uint8Array(buffer), value => value.toString(16).padStart(2, '0')).join('')
 }
@@ -155,7 +186,7 @@ async function hmacHex(secret: string, value: string) {
 }
 
 async function readResponse(response: Response) {
-  const text = await response.text().catch(() => '')
+  const text = await response.text()
   if (!text) return null
   try {
     return JSON.parse(text) as any
@@ -191,7 +222,9 @@ export async function deviceRequest<T = any>(
 
   const method = (options.method ?? 'POST').toUpperCase()
   const rawBody = options.body === undefined ? '' : JSON.stringify(options.body)
-  const headers = await createDeviceHeaders(config, method, path, rawBody)
+  const trace = newClientTrace()
+  const headers: Record<string, string> = await createDeviceHeaders(config, method, path, rawBody)
+  headers.traceparent = trace.traceparent
   if (rawBody) headers['content-type'] = 'application/json'
 
   let response: Response
@@ -201,26 +234,50 @@ export async function deviceRequest<T = any>(
       headers,
       body: rawBody || undefined,
       cache: 'no-store',
+      signal: requestTimeoutSignal(),
     })
   } catch (err) {
-    throw new FaceClientError(`控制面不可达：${(err as Error)?.message ?? '网络错误'}`, {
-      code: 'network_error',
-    })
+    const timeout = isTimeoutError(err)
+    throw new FaceClientError(
+      timeout ? `控制面请求超时（${REQUEST_TIMEOUT_MS / 1000} 秒）` : '控制面不可达，请检查网络',
+      {
+        code: timeout ? 'request_timeout' : 'network_error',
+        traceId: trace.traceId,
+      },
+    )
   }
 
-  const data = await readResponse(response)
+  const traceId = responseTraceId(response, trace.traceId)
+  let data: any
+  try {
+    data = await readResponse(response)
+  } catch (err) {
+    const timeout = isTimeoutError(err)
+    throw new FaceClientError(
+      timeout ? `控制面请求超时（${REQUEST_TIMEOUT_MS / 1000} 秒）` : '控制面响应读取失败',
+      {
+        code: timeout ? 'request_timeout' : 'network_error',
+        traceId,
+      },
+    )
+  }
   if (!response.ok) {
     const code = data?.data?.code ?? data?.code
     throw new FaceClientError(responseError(data, response.status, '控制面返回', '控制面返回异常'), {
       status: response.status,
       code: typeof code === 'string' ? code : undefined,
+      traceId,
     })
   }
   if (data && typeof data === 'object' && data.ok === false) {
     const code = data?.data?.code ?? data?.code
     throw new FaceClientError(responseError(data, response.status, '控制面返回', '控制面返回异常'), {
       code: typeof code === 'string' ? code : undefined,
+      traceId,
     })
+  }
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    return { ...data, traceId } as T
   }
   return (data ?? {}) as T
 }
@@ -408,6 +465,7 @@ async function postFaceFrames(challenge: FaceChallenge, frames: string[]) {
     )
   }
 
+  const trace = newClientTrace()
   let response: Response
   try {
     response = await fetch(url.href, {
@@ -415,26 +473,47 @@ async function postFaceFrames(challenge: FaceChallenge, frames: string[]) {
       headers: {
         authorization: `Bearer ${challenge.ticket}`,
         'content-type': 'application/json',
+        'x-request-id': trace.traceId,
       },
       body: JSON.stringify(faceBody),
       cache: 'no-store',
+      signal: requestTimeoutSignal(),
     })
   } catch (err) {
-    throw new FaceClientError(`人脸服务不可达：${(err as Error)?.message ?? '网络错误'}`, {
-      code: 'face_service_unreachable',
-    })
+    const timeout = isTimeoutError(err)
+    throw new FaceClientError(
+      timeout ? `人脸服务请求超时（${REQUEST_TIMEOUT_MS / 1000} 秒）` : '人脸服务不可达，请检查网络',
+      {
+        code: timeout ? 'face_service_timeout' : 'face_service_unreachable',
+        traceId: trace.traceId,
+      },
+    )
   }
-  const data = await readResponse(response)
+  const traceId = responseTraceId(response, trace.traceId)
+  let data: any
+  try {
+    data = await readResponse(response)
+  } catch (err) {
+    const timeout = isTimeoutError(err)
+    throw new FaceClientError(
+      timeout ? `人脸服务请求超时（${REQUEST_TIMEOUT_MS / 1000} 秒）` : '人脸服务响应读取失败',
+      {
+        code: timeout ? 'face_service_timeout' : 'face_service_unreachable',
+        traceId,
+      },
+    )
+  }
   if (!response.ok) {
     const code = data?.error?.code ?? data?.code
     throw new FaceClientError(responseError(data, response.status, '人脸服务返回', '人脸服务返回异常'), {
       status: response.status,
       code: typeof code === 'string' ? code : undefined,
+      traceId,
     })
   }
   const receipt = typeof data?.receipt === 'string' ? data.receipt : ''
   if (!receipt) {
-    throw new FaceClientError('人脸服务未返回 receipt', { code: 'face_missing_receipt' })
+    throw new FaceClientError('人脸服务未返回 receipt', { code: 'face_missing_receipt', traceId })
   }
   return receipt
 }
@@ -454,6 +533,7 @@ export async function submitFaceRecognition(
     verified?: boolean
     decision?: string
     person?: { uid?: string, name?: string } | null
+    traceId?: string
   }>(config, resultPath, { body: { receipt } })
 }
 
@@ -469,6 +549,7 @@ export async function submitFaceEnrollment(
     verified?: boolean
     decision?: string
     person?: { uid?: string, name?: string } | null
+    traceId?: string
   }>(config, '/api/device/face/enroll-result', { body: { receipt } })
 }
 

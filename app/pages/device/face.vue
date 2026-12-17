@@ -29,6 +29,7 @@ interface TerminalResult {
   message: string
   personName?: string
   personUid?: string
+  traceId?: string
 }
 
 const booted = ref(false)
@@ -109,6 +110,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let configPollTimer: ReturnType<typeof setInterval> | null = null
+let configPollInFlight = false
 let autoBeforeSettings = true
 let autoBeforeEnrollment = true
 
@@ -174,6 +176,16 @@ function friendlyMediaError(error: any) {
 function errorMessage(error: unknown) {
   if (error instanceof FaceClientError) return error.message
   return (error as Error)?.message || '操作失败'
+}
+
+function errorTraceId(error: unknown) {
+  return error instanceof FaceClientError ? error.traceId : undefined
+}
+
+function errorMessageWithTrace(error: unknown) {
+  const message = errorMessage(error)
+  const traceId = errorTraceId(error)
+  return traceId ? `${message}（traceId: ${traceId}）` : message
 }
 
 let audioContext: AudioContext | null = null
@@ -823,6 +835,7 @@ async function runFaceRecognition() {
         tone: 'error',
         title: '未识别',
         message: decision === 'no_match' ? '没有匹配到已登记人员，请正对镜头重试' : `识别未通过（${decision}）`,
+        traceId: recognition.traceId,
       })
       forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
       scanCooldownUntil = Date.now() + 3000
@@ -832,7 +845,12 @@ async function runFaceRecognition() {
     const person = recognition.person
     if (!person?.uid) {
       playFailureSound()
-      showResult({ tone: 'error', title: '识别异常', message: '人脸服务没有返回人员信息' })
+      showResult({
+        tone: 'error',
+        title: '识别异常',
+        message: '人脸服务没有返回人员信息',
+        traceId: recognition.traceId,
+      })
       forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
       scanCooldownUntil = Date.now() + 3000
       return
@@ -877,7 +895,12 @@ async function runFaceRecognition() {
       formError.value = '设备凭据无效或已吊销，请重新填写设备 Token 和 HMAC 密钥'
     }
     playFailureSound()
-    showResult({ tone: 'error', title: '打卡失败', message: errorMessage(error) }, 6000)
+    showResult({
+      tone: 'error',
+      title: '打卡失败',
+      message: errorMessage(error),
+      traceId: errorTraceId(error),
+    }, 6000)
     forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
     scanCooldownUntil = Date.now() + 3000
   } finally {
@@ -957,7 +980,7 @@ async function startEnrollment() {
     const frames = await captureBurst(frameCount)
     const enrolled = await submitFaceEnrollment(current, challenge, frames)
     if (enrolled.enrolled !== true) {
-      throw new FaceClientError('人脸录入未完成')
+      throw new FaceClientError('人脸录入未完成', { traceId: enrolled.traceId })
     }
 
     armed = false
@@ -970,7 +993,12 @@ async function startEnrollment() {
   } catch (error) {
     const message = errorMessage(error)
     playFailureSound()
-    showResult({ tone: 'error', title: '录入失败', message }, 6000)
+    showResult({
+      tone: 'error',
+      title: '录入失败',
+      message,
+      traceId: errorTraceId(error),
+    }, 6000)
     enrollmentError.value = message
     enrollmentOpen.value = true
     autoEnabled.value = false
@@ -1046,7 +1074,8 @@ async function heartbeat() {
 
 async function refreshTerminalConfig() {
   const current = config.value
-  if (!current || credentialsInvalid.value || document.visibilityState !== 'visible') return
+  if (!current || credentialsInvalid.value || document.visibilityState !== 'visible' || configPollInFlight) return
+  configPollInFlight = true
   try {
     const data = await deviceRequest<{ brandMark?: string }>(
       current,
@@ -1062,6 +1091,8 @@ async function refreshTerminalConfig() {
     }
   } catch {
     // 轮询失败不打断终端，下一次心跳会兜底刷新配置。
+  } finally {
+    configPollInFlight = false
   }
 }
 
@@ -1132,7 +1163,7 @@ async function saveSettings() {
       `${next.deviceName || next.label} 已启用自动打卡`,
     )
   } catch (error) {
-    formError.value = errorMessage(error)
+    formError.value = errorMessageWithTrace(error)
   } finally {
     saving.value = false
   }
@@ -1270,6 +1301,7 @@ onBeforeUnmount(cleanup)
           <div v-if="result.tone === 'error'" class="face-error-prompt">
             <strong class="face-error-title">错误</strong>
             <span class="face-error-reason">{{ result.title }}：{{ result.message }}</span>
+            <span v-if="result.traceId" class="face-error-trace">traceId {{ result.traceId }}</span>
           </div>
           <div v-else-if="result.personUid" class="face-person-prompt">
             <strong class="face-prompt-name" :class="{ 'is-success': result.tone === 'success' }">
@@ -1821,6 +1853,14 @@ onBeforeUnmount(cleanup)
   font-weight: 600;
   line-height: 1.25;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+}
+
+.face-error-trace {
+  margin-top: 6px;
+  color: rgba(248, 250, 252, 0.58);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: clamp(12px, 1.5vh, 16px);
+  letter-spacing: 0.2px;
 }
 
 .face-text-prompt strong {

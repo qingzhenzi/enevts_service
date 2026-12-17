@@ -38,7 +38,14 @@ export function userFacingMessage(value: unknown, fallback = '') {
 
 export function apiErrorMessage(error: unknown, fallback = '请求失败') {
   const err = error as any
-  return userFacingMessage(err?.data?.message, '') || userFacingMessage(err?.message, '') || fallback
+  const message = userFacingMessage(err?.data?.message, '') || userFacingMessage(err?.message, '') || fallback
+  const headerTraceId = err?.response?.headers?.get?.('x-request-id')
+    || err?.headers?.get?.('x-request-id')
+  const bodyTraceId = err?.data?.traceId ?? err?.data?.data?.traceId
+  const traceId = [headerTraceId, bodyTraceId]
+    .map(value => typeof value === 'string' ? value.trim() : '')
+    .find(value => /^[A-Za-z0-9._-]{8,64}$/.test(value))
+  return traceId && !message.includes(traceId) ? `${message}（traceId: ${traceId}）` : message
 }
 
 /** 秒数转可读时长，用于在线历史汇总 */

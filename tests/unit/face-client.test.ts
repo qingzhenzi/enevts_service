@@ -102,3 +102,63 @@ describe('device error responses', () => {
     })
   })
 })
+
+
+describe('client tracing and timeout', () => {
+  it('sends a traceparent, a timeout signal, and returns the response trace id', async () => {
+    const traceId = 'a'.repeat(32)
+    let seen: any
+    vi.stubGlobal('window', { localStorage: memoryStorage() })
+    vi.stubGlobal('fetch', async (_path: string, init: any) => {
+      seen = init
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-request-id': traceId },
+      })
+    })
+
+    const data = await deviceRequest(
+      { deviceToken: 'evt_test', hmacSecret: 'test-secret' },
+      '/api/device/test',
+    ) as any
+
+    expect(seen.headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/)
+    expect(seen.signal).toBeInstanceOf(AbortSignal)
+    expect(seen.signal.aborted).toBe(false)
+    expect(data.traceId).toBe(traceId)
+  })
+
+  it('turns a timed-out request into a short traceable error', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage() })
+    vi.stubGlobal('fetch', async () => {
+      throw new DOMException('The operation was aborted', 'TimeoutError')
+    })
+
+    await expect(deviceRequest(
+      { deviceToken: 'evt_test', hmacSecret: 'test-secret' },
+      '/api/device/test',
+    )).rejects.toMatchObject({
+      code: 'request_timeout',
+      message: '控制面请求超时（10 秒）',
+      traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    })
+  })
+
+  it('exposes the server trace id when a device request is rejected', async () => {
+    const traceId = 'b'.repeat(32)
+    vi.stubGlobal('window', { localStorage: memoryStorage() })
+    vi.stubGlobal('fetch', async () => new Response(
+      JSON.stringify({ message: '<html>internal stack</html>' }),
+      { status: 500, headers: { 'content-type': 'application/json', 'x-request-id': traceId } },
+    ))
+
+    await expect(deviceRequest(
+      { deviceToken: 'evt_test', hmacSecret: 'test-secret' },
+      '/api/device/test',
+    )).rejects.toMatchObject({
+      status: 500,
+      message: '控制面返回 HTTP 500',
+      traceId,
+    })
+  })
+})
