@@ -176,6 +176,7 @@ const form = reactive({
   heartbeatIntervalSec: 60,
 })
 const creating = ref(false)
+const createOpen = ref(false)
 const formError = ref('')
 
 async function createDevice() {
@@ -624,11 +625,14 @@ async function onExpandChange(row: any, rows: any[]) {
       </div>
       <div class="head-actions">
         <span class="muted">{{ total }} 台</span>
+        <el-button size="small" type="primary" @click="createOpen = !createOpen">
+          {{ createOpen ? '收起新增' : '新增设备' }}
+        </el-button>
         <NuxtLink to="/device/face" target="_blank" rel="noopener" class="btn btn-sm">刷脸终端</NuxtLink>
       </div>
     </header>
 
-    <el-card shadow="never">
+    <el-card v-if="createOpen" shadow="never" class="create-card">
       <template #header>
         <h2 class="card-title">新增设备</h2>
       </template>
@@ -761,6 +765,7 @@ async function onExpandChange(row: any, rows: any[]) {
         ref="tableRef"
         v-loading="pending"
         :data="data?.items ?? []"
+        size="small"
         row-key="id"
         stripe
         empty-text="还没有设备，先在上方创建一台"
@@ -990,26 +995,28 @@ async function onExpandChange(row: any, rows: any[]) {
         <el-table-column label="设备" min-width="180">
           <template #default="{ row: device }">
             <div class="strong">{{ device.name }}</div>
-            <div class="muted mono">{{ device.publicId }}</div>
-            <div v-if="device.location" class="muted">{{ device.location }}</div>
+            <div class="device-meta muted">
+              <span class="mono">{{ device.publicId }}</span>
+              <span v-if="device.location"> · {{ device.location }}</span>
+            </div>
           </template>
         </el-table-column>
 
         <el-table-column label="类型" width="120">
           <template #default="{ row: device }">
-            <el-tag :type="tagType(kindBadgeClass(device.kind))" effect="light">{{ kindLabel(device.kind) }}</el-tag>
+            <el-tag size="small" :type="tagType(kindBadgeClass(device.kind))" effect="light">{{ kindLabel(device.kind) }}</el-tag>
           </template>
         </el-table-column>
 
         <el-table-column label="状态" width="90">
           <template #default="{ row: device }">
-            <el-tag :type="tagType(statusBadge(device).class)" effect="light">{{ statusBadge(device).label }}</el-tag>
+            <el-tag size="small" :type="tagType(statusBadge(device).class)" effect="light">{{ statusBadge(device).label }}</el-tag>
           </template>
         </el-table-column>
 
         <el-table-column label="凭据" width="120">
           <template #default="{ row: device }">
-            <el-tag :type="device.signingKeySet ? 'success' : 'danger'" effect="light">
+            <el-tag size="small" :type="device.signingKeySet ? 'success' : 'danger'" effect="light">
               {{ device.signingKeySet ? '令牌 + HMAC' : '缺少签名密钥' }}
             </el-tag>
           </template>
@@ -1113,9 +1120,18 @@ async function onExpandChange(row: any, rows: any[]) {
   margin-bottom: 2px;
 }
 
+.device-meta {
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+:deep(.el-table .cell) {
+  line-height: 1.25;
+}
+
 :deep(.el-table td.el-table__cell),
 :deep(.el-table th.el-table__cell) {
-  padding: 5px 0;
+  padding: 3px 0;
 }
 
 .detail-title {
