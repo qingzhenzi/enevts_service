@@ -600,7 +600,7 @@ L2-Basic 的最终形态见 [README.md](../README.md) 的 L2-Basic 一节（卡/
 
 ### Phase 1：3 个大门试点（4–6 周）
 
-- 用 `terminal-sim/` 模拟 3 台门禁机（浏览器摄像头 / scrcpy 屏幕捕获），真实走 HMAC、取票、图像直传 face-service、回执交回控制面；页面显示通过/拒绝。详见 [terminal-sim/README.md](../terminal-sim/README.md)。
+- 使用控制面内置的网页刷脸终端 `/device/face`（浏览器摄像头），真实走 HMAC、取票、图像直传 face-service、回执交回控制面；页面显示通过/拒绝。
 - 服务端 1:1 + 卡/PIN；登记码/同意/审计；删除闭环。
 - 真实终端 2–3 台；阈值现场标定；活体攻击集首轮。
 - 断网/卡/PIN 本地权限表；消防/出门按钮/门磁联调。

@@ -13,7 +13,6 @@ logs
 .playwright-cli
 tests
 face-engine
-terminal-sim
 *.log
 .env
 .env.*

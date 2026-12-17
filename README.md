@@ -7,6 +7,7 @@
 > - 独立人脸服务器完整设计：[docs/face-platform-design.md](docs/face-platform-design.md)
 > - 门禁联动与可视化编排设计：[docs/automation-linkage-design.md](docs/automation-linkage-design.md)
 > - 多帧 burst/共识：[docs/face-service.md](docs/face-service.md) 第 4.7 节
+> - 当前实现状态与已知边界：[docs/project-status.md](docs/project-status.md)
 >
 > 本地演示：`pnpm demo:seed` 写入演示设备和 3 天历史，然后按 `data/demo-device.env` 运行 `pnpm device:sim`。
 > 测试：`pnpm test:unit`（纯逻辑）、`pnpm test:e2e`（真实 HTTP）、`pnpm test`（全部）。
@@ -84,50 +85,9 @@ pnpm dev
 
 协议、判定细节和错误码见 [docs/face-service.md](docs/face-service.md) 第 4.6、5、7 节；终端接入见 [docs/device-integration.md](docs/device-integration.md) 第 17.1 节。
 
-## 假打卡机（3 门试点）
-
-`terminal-sim/` 是一个零依赖的浏览器终端模拟器：本地 Node 进程持设备 token/secret，页面选摄像头或 scrcpy 窗口，完成“取票 → 图像直传 face-service → 回执交回控制面”，显示通过/拒绝。
-
-docker 栈起来后，假打卡机也有一条命令（它会自动把演示设备写进控制面、导出 Caddy 自签 CA，再起模拟器）：
-
-```bash
-./scripts/sim-up.sh                          # 3210，both（1:N + 1:1）
-./scripts/sim-up.sh --port 3211 --mode verify --label '室外门'
-./scripts/sim-up.sh --no-seed                # 复用已有演示凭据
-```
-
-打开 `http://127.0.0.1:3210`。手工启动等价形式：
-
-```bash
-# 每台模拟器一套设备凭据，对应控制面里的一个设备
-SIM_PORT=3210 SIM_LABEL='室内大厅门' \
-CONTROL_PLANE_URL='http://127.0.0.1:3001' \
-DEVICE_TOKEN='evt_...' DEVICE_HMAC_SECRET='evt_hmac_...' \
-PERSON_UID='E1001' SIM_MODE='both' \
-pnpm terminal:sim
-```
-
-![假打卡机页面](docs/images/terminal-sim.png)
-
-3 个门建议：
-
-| 门 | 端口 | 模式 |
-| --- | --- | --- |
-| 室内大厅 | 3210 | `both`（1:N + 1:1 兜底） |
-| 室外门 | 3211 | `verify`（1:1 + 卡/PIN） |
-| 第 3 个门 | 3212 | `verify` 或卡/PIN |
-
-摄像头来源：本机 webcam、Android USB webcam、scrcpy 窗口“屏幕捕获”、或 v4l2loopback 虚拟摄像头。scrcpy 摄像头示例：
-
-```bash
-scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-playback
-```
-
-然后在页面里选 `/dev/video2`。详见 [terminal-sim/README.md](terminal-sim/README.md)。
-
 ## 网页刷脸终端（/device/face）
 
-控制面内置一个全屏摄像头终端页面：`https://<域名>/device/face`（本机为 `https://localhost:8443/device/face`），不需要另外启动 terminal-sim。
+控制面内置一个全屏摄像头终端页面：`https://<域名>/device/face`（本机为 `https://localhost:8443/device/face`），不需要另外启动模拟器。
 
 - 首次打开会要求填写 **设备 Token** 和 **设备 HMAC 密钥**（后台「设备」页创建或重置凭据时显示一次），验证通过后把配置保存在**当前浏览器**；不同浏览器互不影响，可分别注册。
 - 终端显示名称读取后台「设备」页的设备名称，浏览器端不自定义。

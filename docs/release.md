@@ -59,8 +59,8 @@ docker compose -f compose.prod.yaml -f compose.release.yaml \
 部署前备份控制面 SQLite 数据目录（包含 WAL/SHM），部署后检查：
 
 ```bash
-curl -fsS https://fczy.qestudio.org/health
-curl -fsSI https://fczy.qestudio.org/device/face
+curl -fsS https://events.example.com/health
+curl -fsSI https://events.example.com/device/face
 ```
 
 回滚只需改用上一个版本的三个镜像变量重新执行 `pull` / `up -d --no-build`。

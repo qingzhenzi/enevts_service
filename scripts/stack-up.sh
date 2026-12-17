@@ -792,6 +792,3 @@ echo "  ${COMPOSE[*]} logs -f control        # 跟控制面日志"
 echo "  ${COMPOSE[*]} ps"
 echo "  ./scripts/stack-up.sh --down          # 停容器，保留数据卷"
 echo
-echo "假打卡机（terminal-sim）："
-echo "  ./scripts/sim-up.sh            # 自动写演示设备 + 导出自签 CA，然后开 http://127.0.0.1:3210"
-echo "  ./scripts/sim-up.sh --port 3211 --mode verify --label '室外门'"
