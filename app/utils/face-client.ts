@@ -1,4 +1,5 @@
 import { DEFAULT_TERMINAL_BRAND } from '../../shared/terminal'
+import { userFacingMessage } from './format'
 
 export type FaceClientMode = 'identify' | 'verify'
 export type FaceFlowKind = FaceClientMode | 'enroll'
@@ -159,8 +160,22 @@ async function readResponse(response: Response) {
   try {
     return JSON.parse(text) as any
   } catch {
-    return { message: text.slice(0, 300) }
+    // 代理/框架的 502/500 HTML 页面不能透传给终端；只标记为非 JSON。
+    return { __unparsed: true }
   }
+}
+
+function responseError(
+  data: any,
+  status: number,
+  fallback: string,
+  unexpected: string,
+) {
+  const message = userFacingMessage(data?.data?.message, '')
+    || userFacingMessage(data?.message, '')
+    || userFacingMessage(data?.error?.message, '')
+  if (message) return message
+  return data?.__unparsed ? `${unexpected}（HTTP ${status}）` : `${fallback} HTTP ${status}`
 }
 
 export async function deviceRequest<T = any>(
@@ -196,15 +211,14 @@ export async function deviceRequest<T = any>(
   const data = await readResponse(response)
   if (!response.ok) {
     const code = data?.data?.code ?? data?.code
-    const message = data?.data?.message ?? data?.message ?? `控制面返回 HTTP ${response.status}`
-    throw new FaceClientError(String(message), {
+    throw new FaceClientError(responseError(data, response.status, '控制面返回', '控制面返回异常'), {
       status: response.status,
       code: typeof code === 'string' ? code : undefined,
     })
   }
   if (data && typeof data === 'object' && data.ok === false) {
     const code = data?.data?.code ?? data?.code
-    throw new FaceClientError(String(data?.data?.message ?? data?.message ?? '控制面返回错误'), {
+    throw new FaceClientError(responseError(data, response.status, '控制面返回', '控制面返回异常'), {
       code: typeof code === 'string' ? code : undefined,
     })
   }
@@ -413,8 +427,7 @@ async function postFaceFrames(challenge: FaceChallenge, frames: string[]) {
   const data = await readResponse(response)
   if (!response.ok) {
     const code = data?.error?.code ?? data?.code
-    const message = data?.error?.message ?? data?.message ?? `人脸服务返回 HTTP ${response.status}`
-    throw new FaceClientError(String(message), {
+    throw new FaceClientError(responseError(data, response.status, '人脸服务返回', '人脸服务返回异常'), {
       status: response.status,
       code: typeof code === 'string' ? code : undefined,
     })

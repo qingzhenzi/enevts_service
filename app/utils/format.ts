@@ -17,9 +17,28 @@ export function formatDateTime(value?: string | null) {
   return dateTimeFormatter.format(date)
 }
 
+/**
+ * 只透出短文本错误，避免把代理/框架返回的 HTML、堆栈或内部实现细节直接展示给用户。
+ */
+export function userFacingMessage(value: unknown, fallback = '') {
+  if (typeof value !== 'string') return fallback
+  const text = value.trim()
+  if (!text || text.length > 240) return fallback
+  if (/[\r\n]/.test(text)) return fallback
+  if (/<\/?[a-z][^>]*>/i.test(text) || /<!doctype/i.test(text)) return fallback
+  if (/^[\[{]/.test(text) && /[}\]]$/.test(text)) return fallback
+  if (/^(?:HTTP\/\d\.\d|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)$/i.test(text)) {
+    return fallback
+  }
+  if (/(traceback|stack trace|node_modules|sqlite_|ECONN|ETIMEDOUT|ENOTFOUND|SyntaxError|TypeError|ReferenceError|Cannot read properties|Cannot find module|ENOENT|EACCES|\bat .+:\d+:\d+)/i.test(text)) {
+    return fallback
+  }
+  return text
+}
+
 export function apiErrorMessage(error: unknown, fallback = '请求失败') {
   const err = error as any
-  return err?.data?.message || err?.message || fallback
+  return userFacingMessage(err?.data?.message, '') || userFacingMessage(err?.message, '') || fallback
 }
 
 /** 秒数转可读时长，用于在线历史汇总 */

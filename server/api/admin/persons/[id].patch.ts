@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { deleteFaceSubject, findFaceSubjectByPersonId } from '../../../utils/face'
 
 export default defineEventHandler(async (event) => {
   const admin = await requireAdmin(event)
@@ -77,5 +78,33 @@ export default defineEventHandler(async (event) => {
     },
   }
 
-  return { person: toAdminPerson(updated[0]) }
+  let faceDeletion: {
+    attempted: boolean
+    deleted?: boolean
+    already?: boolean
+    warning?: string
+  } = { attempted: false }
+
+  // 归档意味着人员离场/离职，默认同步清理人脸模板，避免已归档人员继续保留生物特征。
+  // 人脸服务失败时人员仍然归档成功，并保留 delete_pending 供管理员稍后重试。
+  if (updates.status === 'archived' && person.status !== 'archived') {
+    const subject = await findFaceSubjectByPersonId(id)
+    if (subject && subject.status !== 'none' && subject.status !== 'deleted') {
+      faceDeletion.attempted = true
+      try {
+        const result = await deleteFaceSubject({ person: updated[0], admin })
+        faceDeletion.deleted = result.deleted
+        faceDeletion.already = result.already
+      } catch (err) {
+        faceDeletion.warning = '人员已归档，但人脸模板删除未确认，请到人员人脸详情重试'
+        log.warn('admin.person.face_delete_on_archive_failed', {
+          by: admin.dbId,
+          personId: id,
+          message: (err as Error).message,
+        })
+      }
+    }
+  }
+
+  return { person: toAdminPerson(updated[0]), faceDeletion }
 })

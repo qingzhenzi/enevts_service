@@ -227,6 +227,8 @@ DELETE /api/admin/persons/:id/face
 
 网络失败时状态停在 `delete_pending`，管理员可安全重试；人脸服务侧删除是幂等的，模板不存在也会返回“已不存在”的回执。
 
+归档人员时（`PATCH /api/admin/persons/:id` 将 `status` 设为 `archived`）控制面会同步尝试上述删除流程；删除失败时人员仍归档成功，人脸状态保留 `delete_pending`，管理员可稍后重试。恢复已归档人员不会恢复已删除的人脸，需要重新登记。
+
 ### 4.5 分组 1:N 识别（可选）
 
 设备没有卡/工号时，可以不传 `personUid`，直接发起组内识别：

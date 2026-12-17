@@ -2,6 +2,7 @@ import { createHash, createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createDeviceHeaders,
+  deviceRequest,
   loadFaceClientConfig,
   saveFaceClientConfig,
 } from '../../app/utils/face-client'
@@ -64,5 +65,40 @@ describe('browser face client protocol', () => {
     }
     saveFaceClientConfig(config)
     expect(loadFaceClientConfig()).toEqual(config)
+  })
+})
+
+
+describe('device error responses', () => {
+  it('does not expose a proxy/framework HTML error body to the terminal', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage() })
+    vi.stubGlobal('fetch', async () => new Response(
+      '<!doctype html><html><body><h1>502 Bad Gateway</h1></body></html>',
+      { status: 502, headers: { 'content-type': 'text/html' } },
+    ))
+
+    await expect(deviceRequest(
+      { deviceToken: 'evt_test', hmacSecret: 'test-secret' },
+      '/api/device/test',
+    )).rejects.toMatchObject({
+      status: 502,
+      message: '控制面返回异常（HTTP 502）',
+    })
+  })
+
+  it('keeps a short JSON error message but hides HTML inside it', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage() })
+    vi.stubGlobal('fetch', async () => new Response(
+      JSON.stringify({ statusCode: 500, message: '<html>internal stack trace</html>' }),
+      { status: 500, headers: { 'content-type': 'application/json' } },
+    ))
+
+    await expect(deviceRequest(
+      { deviceToken: 'evt_test', hmacSecret: 'test-secret' },
+      '/api/device/test',
+    )).rejects.toMatchObject({
+      status: 500,
+      message: '控制面返回 HTTP 500',
+    })
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDuration } from '../../app/utils/format'
+import { formatDuration, userFacingMessage } from '../../app/utils/format'
 
 describe('formatDuration', () => {
   it('formats seconds, minutes, hours and days', () => {
@@ -15,5 +15,20 @@ describe('formatDuration', () => {
   it('treats negative/null as zero', () => {
     expect(formatDuration(-5)).toBe('0 秒')
     expect(formatDuration(null)).toBe('0 秒')
+  })
+})
+
+
+describe('userFacingMessage', () => {
+  it('keeps short human messages', () => {
+    expect(userFacingMessage('登记码已过期')).toBe('登记码已过期')
+  })
+
+  it('hides HTML, stack-like and oversized server responses', () => {
+    expect(userFacingMessage('<!doctype html><html><body>502 Bad Gateway</body></html>')).toBe('')
+    expect(userFacingMessage('SQLITE_ERROR: no such table')).toBe('')
+    expect(userFacingMessage('line1\nline2')).toBe('')
+    expect(userFacingMessage('x'.repeat(300))).toBe('')
+    expect(userFacingMessage('TypeError: Cannot read properties of undefined')).toBe('')
   })
 })

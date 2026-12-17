@@ -177,6 +177,11 @@ function errorMessage(error: unknown) {
 }
 
 let audioContext: AudioContext | null = null
+const soundLocked = ref(false)
+
+function syncSoundState() {
+  soundLocked.value = Boolean(audioContext && audioContext.state === 'suspended')
+}
 
 function getAudioContext() {
   if (typeof window === 'undefined') return null
@@ -184,21 +189,38 @@ function getAudioContext() {
     const Ctor = window.AudioContext || (window as any).webkitAudioContext
     if (!Ctor) return null
     audioContext = new Ctor()
-  }
-  if (audioContext.state === 'suspended') {
-    void audioContext.resume().catch(() => {})
+    audioContext.onstatechange = syncSoundState
   }
   return audioContext
 }
 
+function ensureAudioContext() {
+  const context = getAudioContext()
+  syncSoundState()
+  return context
+}
+
+function resumeAudioContext() {
+  const context = getAudioContext()
+  if (!context) return
+  if (context.state === 'suspended') {
+    void context.resume().then(syncSoundState).catch(() => {})
+    return
+  }
+  syncSoundState()
+}
+
 function unlockAudio() {
-  getAudioContext()
+  resumeAudioContext()
   wakeScreen()
 }
 
 function playTones(tones: Array<{ freq: number, duration: number, delay: number }>) {
   const context = getAudioContext()
   if (!context) return
+  syncSoundState()
+  // 等待桌面/浏览器手势解锁时只提示，不排队旧提示音，避免用户很久以后点击才突然播放。
+  if (context.state !== 'running') return
   const start = context.currentTime + 0.02
   for (const tone of tones) {
     const from = start + tone.delay
@@ -1169,6 +1191,7 @@ function cleanup() {
 
 onMounted(() => {
   config.value = loadFaceClientConfig()
+  ensureAudioContext()
   booted.value = true
   clockTimer = setInterval(() => {
     clockNow.value = Date.now()
@@ -1380,6 +1403,14 @@ onBeforeUnmount(cleanup)
       <div v-else-if="config && toast" class="face-toast">
         <strong>{{ toast.title }}</strong>
         <span>{{ toast.message }}</span>
+      </div>
+      <div
+        v-else-if="config && soundLocked && !settingsOpen && !enrollmentOpen && !screenOff"
+        class="face-toast face-toast-status"
+      >
+        <strong>提示音未启用</strong>
+        <span>点击屏幕任意位置启用提示音</span>
+        <button class="face-action" type="button" @click="unlockAudio">启用提示音</button>
       </div>
     </template>
 

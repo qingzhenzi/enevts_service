@@ -127,10 +127,13 @@ async function toggleArchive(person: any) {
   const archived = person.status === 'archived'
   const next = archived ? 'active' : 'archived'
   const verb = archived ? '恢复' : '归档'
+  const message = archived
+    ? `确定要恢复人员「${person.name}」吗？恢复后设备上报重新接受；已删除的人脸不会恢复，需要重新采集。`
+    : `确定要归档人员「${person.name}」吗？归档后设备上报会被拒绝，历史记录保留；将自动删除人脸模板（若已登记）。`
 
   try {
     await ElMessageBox.confirm(
-      `确定要${verb}人员「${person.name}」吗？归档后设备上报会被拒绝，历史记录保留；人脸模板不会自动删除。`,
+      message,
       `${verb}人员`,
       { type: 'warning', confirmButtonText: verb, cancelButtonText: '取消' },
     )
@@ -139,11 +142,17 @@ async function toggleArchive(person: any) {
   }
 
   try {
-    await $fetch(`/api/admin/persons/${person.id}`, {
+    const result = await $fetch<any>(`/api/admin/persons/${person.id}`, {
       method: 'PATCH',
       body: { status: next },
     })
-    ElMessage.success(`已${verb}`)
+    if (result?.faceDeletion?.warning) {
+      ElMessage.warning(result.faceDeletion.warning)
+    } else if (result?.faceDeletion?.attempted) {
+      ElMessage.success(`已${verb}并清理人脸登记`)
+    } else {
+      ElMessage.success(`已${verb}`)
+    }
     await refresh()
   } catch (err) {
     ElMessage.error(apiErrorMessage(err, `${verb}失败`))
