@@ -60,6 +60,7 @@ const form = reactive({
   heartbeat: 60,
   maxFuture: 300,
   maxAge: 30,
+  exitEnabled: true,
   brand: '',
 })
 
@@ -72,6 +73,7 @@ watch(data, (value) => {
   form.heartbeat = value.settings.heartbeatIntervalSecDefault
   form.maxFuture = value.settings.eventMaxFutureSec
   form.maxAge = value.settings.eventMaxAgeDays
+  form.exitEnabled = value.settings.attendanceExitEnabled !== false
   form.brand = value.settings.terminalBrand || ''
   initialized.value = true
 }, { immediate: true })
@@ -94,6 +96,7 @@ async function save() {
         heartbeatIntervalSecDefault: Number(form.heartbeat),
         eventMaxFutureSec: Number(form.maxFuture),
         eventMaxAgeDays: Number(form.maxAge),
+        attendanceExitEnabled: form.exitEnabled,
         terminalBrand: form.brand.trim(),
       },
     })
@@ -177,6 +180,17 @@ async function save() {
               </el-form-item>
             </el-col>
           </el-row>
+
+          <el-form-item label="离场打卡（进出双向）">
+            <el-switch
+              v-model="form.exitEnabled"
+              active-text="支持进入 + 离场"
+              inactive-text="仅签到（无离场）"
+            />
+            <div class="muted" style="font-size: 12px; margin-top: 4px;">
+              只有入口打卡终端、没有离场终端时请关闭。关闭后看板不再显示“在场/未签退”，改为“已签到”，离场列显示“不支持”。
+            </div>
+          </el-form-item>
 
           <el-form-item label="站点附加标识（终端固定显示 Powered by QEStudio，这里填写追加内容）">
             <el-input

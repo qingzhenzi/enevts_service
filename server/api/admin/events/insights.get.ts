@@ -9,6 +9,7 @@ import {
 } from '../../../utils/attendance'
 import { shanghaiDayKey, shanghaiDayStart, toIso } from '../../../utils/datetime'
 import { findPersonByUid } from '../../../utils/person'
+import { getAppSettings } from '../../../utils/settings'
 
 const MAX_DAYS = 92
 
@@ -38,11 +39,12 @@ function windowMeta(days: number, now: Date, todayKey: string) {
 }
 
 /** 人员 uid 不存在时返回全零结构，保持页面可用 */
-function emptyInsights(days: number, now: Date, todayKey: string, monthStartKey: string) {
+function emptyInsights(days: number, now: Date, todayKey: string, monthStartKey: string, exitEnabled: boolean) {
   const yesterdayKey = shiftDayKey(todayKey, -1)
   const window = windowMeta(days, now, todayKey)
   return {
     generatedAt: toIso(now),
+    attendanceExitEnabled: exitEnabled,
     window: {
       days,
       from: toIso(window.from),
@@ -94,6 +96,7 @@ export default defineEventHandler(async (event) => {
   await requireAdmin(event)
 
   const query = getQuery(event)
+  const settings = await getAppSettings()
   const deviceId = optionalId(query.deviceId, 'deviceId')
   let personId = optionalId(query.personId, 'personId')
 
@@ -111,7 +114,7 @@ export default defineEventHandler(async (event) => {
   const personUid = String(query.personUid ?? '').trim()
   if (personUid && !personId) {
     const person = await findPersonByUid(personUid)
-    if (!person) return emptyInsights(days, now, todayKey, monthStartKey)
+    if (!person) return emptyInsights(days, now, todayKey, monthStartKey, settings.attendanceExitEnabled)
     personId = person.id
   }
 
@@ -178,6 +181,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     generatedAt: toIso(now),
+    attendanceExitEnabled: settings.attendanceExitEnabled,
     window: {
       days,
       from: toIso(window.from),

@@ -136,6 +136,7 @@ export default defineEventHandler(async (event) => {
     date: dateKey,
     weekday: new Date(`${dateKey}T00:00:00Z`).getUTCDay(),
     generatedAt: toIso(now),
+    attendanceExitEnabled: settings.attendanceExitEnabled,
     workStart: workStart.text,
     slots: slots.map(slot => ({
       key: slot.key,

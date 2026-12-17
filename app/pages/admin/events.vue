@@ -145,6 +145,7 @@ const sessionsTotal = computed(() => Number(sessionData.value?.total ?? 0))
 const sessionPages = computed(() => Math.max(1, Math.ceil(sessionsTotal.value / SESSION_LIMIT)))
 const sessionItems = computed<any[]>(() => sessionData.value?.items ?? [])
 const hasPartial = computed(() => Boolean(insights.value?.partial || sessionData.value?.partial))
+const exitEnabled = computed(() => insights.value?.attendanceExitEnabled !== false)
 
 const deviceOptions = computed<any[]>(() => deviceData.value?.items ?? [])
 const personOptions = computed<any[]>(() => personData.value?.items ?? [])
@@ -236,6 +237,9 @@ function deltaClass(delta: number) {
     <p v-if="hasPartial" class="notice-inline">
       数据量较大，仅统计了最近的一部分打卡事件；请缩小时间范围以获得完整结果。
     </p>
+    <p v-if="insights && !exitEnabled" class="notice-inline">
+      当前站点未启用离场支持：仅记录进入签到，不计算在场/未签退。
+    </p>
 
     <div class="card events-filter-card">
       <form class="events-filter" @submit.prevent="applyFilters">
@@ -277,11 +281,14 @@ function deltaClass(delta: number) {
         </div>
       </div>
       <div class="kpi kpi-accent">
-        <div class="kpi-label">当前在场</div>
-        <div class="kpi-value">{{ todayInside }}<small>人</small></div>
+        <div class="kpi-label">{{ exitEnabled ? '当前在场' : '今日已签到' }}</div>
+        <div class="kpi-value">{{ exitEnabled ? todayInside : todayPersons }}<small>人</small></div>
         <div class="kpi-sub">
-          <span>今日已离开 {{ todayLeft }} 人</span>
-          <span>以最后一次进入为准</span>
+          <template v-if="exitEnabled">
+            <span>今日已离开 {{ todayLeft }} 人</span>
+            <span>以最后一次进入为准</span>
+          </template>
+          <span v-else>仅签到模式，离场不支持</span>
         </div>
       </div>
       <div class="kpi">
@@ -306,18 +313,18 @@ function deltaClass(delta: number) {
         <div class="card-head">
           <div>
             <h2>{{ analysisLabel }}打卡趋势</h2>
-            <p class="muted">按天汇总进入 / 离开人次，悬停查看人数</p>
+            <p class="muted">{{ exitEnabled ? '按天汇总进入 / 离开人次，悬停查看人数' : '按天汇总签到人次，悬停查看人数' }}</p>
           </div>
           <span class="muted">窗口内 {{ insights?.totals?.events ?? 0 }} 次</span>
         </div>
-        <AttendanceTrend :trend="trend" :loading="insightsPending" />
+        <AttendanceTrend :trend="trend" :loading="insightsPending" :exit-enabled="exitEnabled" />
       </div>
 
       <div class="card">
         <div class="card-head">
           <div>
             <h2>今日人员</h2>
-            <p class="muted">{{ todayPersons }} 人打卡 · {{ todayInside }} 人在场</p>
+            <p class="muted">{{ todayPersons }} 人打卡 · {{ exitEnabled ? `${todayInside} 人在场` : '仅签到' }}</p>
           </div>
           <NuxtLink to="/admin/persons" class="muted">人员库</NuxtLink>
         </div>
@@ -326,8 +333,8 @@ function deltaClass(delta: number) {
             <div class="roster-main">
               <div class="roster-name">
                 {{ person.name }}
-                <span class="badge" :class="person.inside ? 'badge-ok' : 'badge-muted'">
-                  {{ person.inside ? '在场' : '已离开' }}
+                <span class="badge" :class="exitEnabled ? (person.inside ? 'badge-ok' : 'badge-muted') : 'badge-ok'">
+                  {{ exitEnabled ? (person.inside ? '在场' : '已离开') : '已签到' }}
                 </span>
               </div>
               <div class="roster-sub">
@@ -337,7 +344,7 @@ function deltaClass(delta: number) {
             <div class="roster-time">
               <span>{{ person.firstInTime || person.firstAtTime }}</span>
               <span class="muted"> → </span>
-              <span>{{ person.lastOutTime || (person.inside ? '进行中' : person.lastAtTime) }}</span>
+              <span>{{ exitEnabled ? (person.lastOutTime || (person.inside ? '进行中' : person.lastAtTime)) : '离场不支持' }}</span>
             </div>
           </li>
         </ul>
@@ -348,13 +355,18 @@ function deltaClass(delta: number) {
     <div class="card">
       <div class="card-head">
         <div>
-          <h2>人员出勤热力图</h2>
-          <p class="muted">{{ analysisLabel }} · 单元格为当日首次进入时间，悬停查看完整记录</p>
+            <h2>人员出勤热力图</h2>
+            <p class="muted">
+              {{ analysisLabel }} · 单元格为当日{{ exitEnabled ? '首次进入时间' : '首次签到时间' }}，悬停查看完整记录
+            </p>
         </div>
         <div class="legend">
-          <span class="legend-item"><i class="dot is-in" /> 已打卡</span>
-          <span class="legend-item"><i class="dot is-inside" /> 在场</span>
-          <span class="legend-item"><i class="dot is-missing" /> 未签退</span>
+          <template v-if="exitEnabled">
+            <span class="legend-item"><i class="dot is-in" /> 已打卡</span>
+            <span class="legend-item"><i class="dot is-inside" /> 在场</span>
+            <span class="legend-item"><i class="dot is-missing" /> 未签退</span>
+          </template>
+          <span v-else class="legend-item"><i class="dot is-in" /> 已签到</span>
           <span class="legend-item"><i class="dot is-empty" /> 未打卡</span>
         </div>
       </div>
@@ -365,6 +377,7 @@ function deltaClass(delta: number) {
         :total-people="matrix.totalPeople"
         :truncated-people="matrix.truncatedPeople"
         :loading="insightsPending"
+        :exit-enabled="exitEnabled"
       />
     </div>
 
@@ -406,6 +419,7 @@ function deltaClass(delta: number) {
         :total="sessionsTotal"
         :page="page"
         :pages="sessionPages"
+        :exit-enabled="exitEnabled"
         @page="goPage"
       />
     </div>

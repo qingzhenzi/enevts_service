@@ -312,7 +312,7 @@ async function deleteFace() {
 
   try {
     await ElMessageBox.confirm(
-      `确认删除「${faceTarget.value.name}」的人脸模板？删除后需要重新采集。`,
+      `确认删除「${faceTarget.value.name}」的人脸模板？人脸服务会真正删除模板并清理本地存储，控制面只保留删除状态和审计记录，不保留模板或图像；删除后需要重新采集。`,
       '删除人脸',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
@@ -327,7 +327,7 @@ async function deleteFace() {
     faceCode.value = null
     await loadFaceDetail(faceTarget.value.id)
     await refresh()
-    ElMessage.success('人脸模板已删除')
+    ElMessage.success('人脸模板已真正删除')
   } catch (err) {
     faceError.value = apiErrorMessage(err, '删除失败')
   } finally {

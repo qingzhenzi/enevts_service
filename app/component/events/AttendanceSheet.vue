@@ -34,6 +34,7 @@ interface SheetData {
   date: string
   weekday: number
   generatedAt: string
+  attendanceExitEnabled?: boolean
   slots: SheetSlot[]
   summary: {
     totalPersons: number
@@ -75,6 +76,7 @@ const density = useCookie<'compact' | 'comfortable'>('enevts_attendance_density'
 })
 if (density.value !== 'comfortable') density.value = 'compact'
 const isCompact = computed(() => density.value !== 'comfortable')
+const exitEnabled = computed(() => props.sheet?.attendanceExitEnabled !== false)
 
 const rows = computed(() => props.sheet?.rows ?? [])
 const slots = computed(() => props.sheet?.slots ?? [])
@@ -151,6 +153,12 @@ function onWorkStartChange(event: Event) {
 }
 
 function statusLabel(state: string) {
+  if (!exitEnabled.value) {
+    if (state === 'absent') return '未到'
+    if (state === 'pending') return '待打卡'
+    if (state === 'inside' || state === 'missing-out' || state === 'left') return '已签到'
+    return '已到'
+  }
   if (state === 'absent') return '未到'
   if (state === 'pending') return '待打卡'
   if (state === 'inside') return '在场'
@@ -160,6 +168,12 @@ function statusLabel(state: string) {
 }
 
 function statusClass(state: string) {
+  if (!exitEnabled.value) {
+    if (state === 'absent') return 'badge-danger'
+    if (state === 'pending') return 'badge-warn'
+    if (state === 'unknown') return 'badge-muted'
+    return 'badge-ok'
+  }
   if (state === 'absent') return 'badge-danger'
   if (state === 'pending') return 'badge-warn'
   if (state === 'inside') return 'badge-ok'
@@ -187,7 +201,7 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
   if (cell.state === 'absent') return `${slot.label}：未到`
   return cell.time
     ? `${slot.label}：${cell.time}（${cell.count} 次打卡）`
-    : `${slot.label}：在场（时段内无打卡）`
+    : `${slot.label}：${exitEnabled.value ? '在场' : '已签到'}（时段内无打卡）`
 }
 </script>
 
@@ -243,13 +257,20 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
 
     </div>
 
+    <p v-if="sheet && !exitEnabled" class="notice-inline">
+      当前站点未启用离场支持：仅记录进入签到，不计算在场/未签退。
+    </p>
+
     <div v-if="sheet && isCompact" class="sheet-summary-compact">
       <span class="ss-item">应到 <strong>{{ sheet.summary.totalPersons }}</strong></span>
       <span class="ss-item is-ok">已到 <strong>{{ sheet.summary.presentPersons }}</strong></span>
       <span class="ss-item is-danger">未到 <strong>{{ sheet.summary.absentPersons }}</strong></span>
       <span class="ss-item is-warn">待打卡 <strong>{{ sheet.summary.pendingPersons }}</strong></span>
-      <span class="ss-item is-ok">在场 <strong>{{ sheet.summary.inside }}</strong></span>
-      <span class="ss-item is-warn">未签退 <strong>{{ sheet.summary.missingOut }}</strong></span>
+      <template v-if="exitEnabled">
+        <span class="ss-item is-ok">在场 <strong>{{ sheet.summary.inside }}</strong></span>
+        <span class="ss-item is-warn">未签退 <strong>{{ sheet.summary.missingOut }}</strong></span>
+      </template>
+      <span v-else class="ss-item">离场 <strong>不支持</strong></span>
       <span v-for="slot in slots" :key="slot.key" class="ss-item ss-slot">
         {{ slot.label }} <strong>{{ slotStats[slot.key]?.present ?? 0 }}</strong>
         <small v-if="slotStats[slot.key]?.pending">待 {{ slotStats[slot.key]?.pending }}</small>
@@ -274,13 +295,19 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
         <span>待打卡</span>
         <strong>{{ sheet.summary.pendingPersons }}</strong>
       </div>
-      <div class="sheet-stat is-inside">
-        <span>在场</span>
-        <strong>{{ sheet.summary.inside }}</strong>
-      </div>
-      <div class="sheet-stat is-warn is-missing">
-        <span>未签退</span>
-        <strong>{{ sheet.summary.missingOut }}</strong>
+      <template v-if="exitEnabled">
+        <div class="sheet-stat is-inside">
+          <span>在场</span>
+          <strong>{{ sheet.summary.inside }}</strong>
+        </div>
+        <div class="sheet-stat is-warn is-missing">
+          <span>未签退</span>
+          <strong>{{ sheet.summary.missingOut }}</strong>
+        </div>
+      </template>
+      <div v-else class="sheet-stat">
+        <span>离场</span>
+        <strong>不支持</strong>
       </div>
       <div v-for="slot in slots" :key="slot.key" class="sheet-stat is-slot">
         <span>{{ slot.label }} <small>{{ slot.startTime }}–{{ slot.endTime }}</small></span>

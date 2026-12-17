@@ -8,11 +8,20 @@ const props = defineProps<{
     outCount: number
   }>
   loading?: boolean
+  exitEnabled?: boolean
 }>()
 
-const maxTotal = computed(() => Math.max(1, ...props.trend.map(day => day.inCount + day.outCount)))
-const totalPunches = computed(() => props.trend.reduce((sum, day) => sum + day.inCount + day.outCount, 0))
-const activeDays = computed(() => props.trend.filter(day => day.inCount + day.outCount > 0).length)
+function dayOut(day: { outCount: number }) {
+  return props.exitEnabled === false ? 0 : day.outCount
+}
+
+function dayTotal(day: { inCount: number, outCount: number }) {
+  return day.inCount + dayOut(day)
+}
+
+const maxTotal = computed(() => Math.max(1, ...props.trend.map(day => dayTotal(day))))
+const totalPunches = computed(() => props.trend.reduce((sum, day) => sum + dayTotal(day), 0))
+const activeDays = computed(() => props.trend.filter(day => dayTotal(day) > 0).length)
 
 function weekdayLabel(date: string) {
   return ['日', '一', '二', '三', '四', '五', '六'][new Date(`${date}T00:00:00Z`).getUTCDay()] ?? ''
@@ -28,18 +37,23 @@ function dateLabel(date: string) {
 }
 
 function barHeight(day: { inCount: number, outCount: number }) {
-  const total = day.inCount + day.outCount
+  const total = dayTotal(day)
   return total > 0 ? `${(total / maxTotal.value) * 100}%` : '0%'
 }
 
 function segmentHeight(value: number, day: { inCount: number, outCount: number }) {
-  const total = day.inCount + day.outCount
+  const total = dayTotal(day)
   return total > 0 ? `${(value / total) * 100}%` : '0%'
 }
 
 function tooltip(day: { date: string, persons: number, events: number, inCount: number, outCount: number }) {
   const base = `${day.date} 周${weekdayLabel(day.date)}`
   if (!day.events) return `${base}：没有打卡`
+  if (props.exitEnabled === false) {
+    return day.inCount
+      ? `${base}：${day.persons} 人 · ${day.inCount} 次签到`
+      : `${base}：无签到`
+  }
   return `${base}：${day.persons} 人 · ${day.events} 次（进入 ${day.inCount} / 离开 ${day.outCount}）`
 }
 </script>
@@ -54,9 +68,9 @@ function tooltip(day: { date: string, persons: number, events: number, inCount: 
         :class="{ 'is-weekend': isWeekend(day.date) }"
         :title="tooltip(day)"
       >
-        <div v-if="day.inCount + day.outCount" class="trend-bar" :style="{ height: barHeight(day) }">
+        <div v-if="dayTotal(day)" class="trend-bar" :style="{ height: barHeight(day) }">
           <span
-            v-if="day.outCount"
+            v-if="exitEnabled !== false && day.outCount"
             class="trend-seg is-out"
             :style="{ height: segmentHeight(day.outCount, day) }"
           />
@@ -80,8 +94,8 @@ function tooltip(day: { date: string, persons: number, events: number, inCount: 
     <div v-if="trend.length" class="trend-foot">
       <span class="muted">{{ activeDays }} 天有记录 · 合计 {{ totalPunches }} 次</span>
       <span class="trend-legend">
-        <span class="legend-item"><i class="dot is-in" /> 进入</span>
-        <span class="legend-item"><i class="dot is-out" /> 离开</span>
+        <span class="legend-item"><i class="dot is-in" /> {{ exitEnabled === false ? '签到' : '进入' }}</span>
+        <span v-if="exitEnabled !== false" class="legend-item"><i class="dot is-out" /> 离开</span>
       </span>
     </div>
   </div>

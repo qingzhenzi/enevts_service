@@ -5,6 +5,7 @@ import {
   serializeAttendanceSession,
 } from '../../../utils/attendance'
 import { shanghaiDayKey } from '../../../utils/datetime'
+import { getAppSettings } from '../../../utils/settings'
 import { findPersonByUid } from '../../../utils/person'
 
 const MAX_RANGE_DAYS = 92
@@ -69,6 +70,7 @@ export default defineEventHandler(async (event) => {
     if (normalized) direction = normalized
   }
 
+  const settings = await getAppSettings()
   const rows = await queryAttendanceEvents({
     from,
     to,
@@ -85,6 +87,7 @@ export default defineEventHandler(async (event) => {
     .map(serializeAttendanceSession)
 
   return {
+    attendanceExitEnabled: settings.attendanceExitEnabled,
     items,
     total: sessions.length,
     limit,

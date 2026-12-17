@@ -31,6 +31,7 @@ const props = defineProps<{
   totalPeople?: number
   truncatedPeople?: number
   loading?: boolean
+  exitEnabled?: boolean
 }>()
 
 const weekdayShort = ['日', '一', '二', '三', '四', '五', '六']
@@ -45,14 +46,16 @@ function isWeekend(date: string) {
 }
 
 function cellClass(cell: MatrixCell | null, date: string) {
+  const exitEnabled = props.exitEnabled !== false
   return {
     'is-empty': !cell,
     'is-weekend': isWeekend(date),
     'is-today': date === props.today,
-    'is-inside': cell?.state === 'inside',
-    'is-left': cell?.state === 'left',
-    'is-missing': cell?.state === 'missing-out',
-    'is-unknown': cell?.state === 'unknown',
+    'is-inside': exitEnabled && cell?.state === 'inside',
+    // 不启用离场时，所有有打卡的日期都按“已签到”展示，不再区分在场/未签退。
+    'is-left': exitEnabled ? cell?.state === 'left' : Boolean(cell),
+    'is-missing': exitEnabled && cell?.state === 'missing-out',
+    'is-unknown': exitEnabled && cell?.state === 'unknown',
     'is-dense': Boolean(cell && cell.count >= 4),
   }
 }
@@ -65,6 +68,14 @@ function cellText(cell: MatrixCell | null) {
 function cellTooltip(cell: MatrixCell | null, date: string) {
   const dateLabel = `${date} 周${weekday(date)}`
   if (!cell) return `${dateLabel}：未打卡`
+  if (props.exitEnabled === false) {
+    const parts = [dateLabel]
+    parts.push(`签到 ${cell.firstInTime || cell.firstAtTime}`)
+    if (cell.lastAtTime !== cell.firstAtTime) parts.push(`最后 ${cell.lastAtTime}`)
+    parts.push(`${cell.count} 次打卡`)
+    parts.push('已签到')
+    return parts.join(' · ')
+  }
   const parts = [dateLabel]
   if (cell.firstInTime) parts.push(`进入 ${cell.firstInTime}`)
   else parts.push(`首次 ${cell.firstAtTime}`)

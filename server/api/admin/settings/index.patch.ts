@@ -70,6 +70,13 @@ export default defineEventHandler(async (event) => {
     patch.attendanceSlots = result.slots
   }
 
+  if ('attendanceExitEnabled' in body) {
+    if (typeof body.attendanceExitEnabled !== 'boolean') {
+      throw createError({ statusCode: 400, message: 'attendanceExitEnabled 必须是布尔值' })
+    }
+    patch.attendanceExitEnabled = body.attendanceExitEnabled
+  }
+
   if ('terminalBrand' in body) {
     if (typeof body.terminalBrand !== 'string') {
       throw createError({ statusCode: 400, message: 'terminalBrand 必须是字符串' })

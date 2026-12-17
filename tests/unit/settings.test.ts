@@ -16,6 +16,7 @@ afterEach(() => {
     'DEVICE_EVENT_MAX_AGE_DAYS',
     'FACE_IDENTIFY_ENABLED',
     'FACE_IDENTIFY_GROUPS',
+    'ATTENDANCE_EXIT_ENABLED',
     'TERMINAL_BRAND',
   ]) {
     if (envBackup[key] === undefined) delete process.env[key]
@@ -87,6 +88,14 @@ describe('default settings', () => {
     const settings = defaultAppSettings()
     expect(settings.faceIdentifyEnabled).toBe(false)
     expect(settings.faceIdentifyGroups).toEqual([])
+  })
+
+  it('defaults attendance exit support on unless env disables it', () => {
+    delete process.env.ATTENDANCE_EXIT_ENABLED
+    expect(defaultAppSettings().attendanceExitEnabled).toBe(true)
+
+    process.env.ATTENDANCE_EXIT_ENABLED = 'false'
+    expect(defaultAppSettings().attendanceExitEnabled).toBe(false)
   })
 })
 

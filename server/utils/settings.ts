@@ -23,6 +23,8 @@ export interface AppSettings {
   faceIdentifyGroups: string[]
   /** 考勤表时段（上午/中午/下午可自定义） */
   attendanceSlots: AttendanceSlotDefinition[]
+  /** 是否支持离场/签退；false 时界面按“仅签到”显示，不判断在场/未签退 */
+  attendanceExitEnabled: boolean
   /** 站点附加标识（终端固定显示 Powered by QEStudio 前缀，再把这里的内容追加在后面） */
   terminalBrand: string
 }
@@ -36,6 +38,7 @@ const KEYS: Record<keyof AppSettings, string> = {
   faceIdentifyEnabled: 'face.identifyEnabled',
   faceIdentifyGroups: 'face.identifyGroups',
   attendanceSlots: 'attendance.slots',
+  attendanceExitEnabled: 'attendance.exitEnabled',
   terminalBrand: 'site.terminalBrand',
 }
 
@@ -76,6 +79,7 @@ export function defaultAppSettings(): AppSettings {
       (process.env.FACE_IDENTIFY_GROUPS ?? '').split(',').map(item => item.trim()),
     ),
     attendanceSlots: ATTENDANCE_SLOTS.map(slot => ({ ...slot })),
+    attendanceExitEnabled: String(process.env.ATTENDANCE_EXIT_ENABLED ?? '').toLowerCase() !== 'false',
     terminalBrand: normalizeTerminalBrandExtra(process.env.TERMINAL_BRAND),
   }
 }
@@ -120,6 +124,10 @@ function applyValue(settings: AppSettings, key: string, value: unknown) {
   if (key === KEYS.attendanceSlots) {
     const normalized = normalizeAttendanceSlots(value)
     if (normalized) settings.attendanceSlots = normalized
+    return
+  }
+  if (key === KEYS.attendanceExitEnabled) {
+    if (typeof value === 'boolean') settings.attendanceExitEnabled = value
     return
   }
   if (key === KEYS.terminalBrand) {

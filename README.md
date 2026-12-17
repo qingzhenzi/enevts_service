@@ -152,6 +152,14 @@ scrcpy --video-source=camera --camera-facing=front --v4l2-sink=/dev/video2 --no-
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
 
+## 考勤离场模式
+
+- 后台「设置」→「设备与打卡」里的 **离场打卡（进出双向）** 控制考勤语义，默认开启。
+- 现场只有入口打卡终端、没有离场终端时，关闭该开关；看板/考勤表会切换为「仅签到」模式：不显示在场/未签退，离场列显示「不支持」，状态显示「已签到」。
+- 要真正记录离场，需要有终端上报 `direction=out`；单台默认方向为进入的终端无法自动推断人员是否离场。
+- 门禁联动的两台门锁/门禁只是动作目标，不能替代带方向的离场打卡数据。
+- 历史 `direction=out` 事件不会被删除；开关关闭时只是在考勤视图中按仅签到解释。环境变量 `ATTENDANCE_EXIT_ENABLED=false` 可作为首次默认值。
+
 ## Setup
 
 Make sure to install dependencies:

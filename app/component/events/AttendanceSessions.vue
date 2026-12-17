@@ -55,6 +55,7 @@ const props = defineProps<{
   total: number
   page: number
   pages: number
+  exitEnabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -111,6 +112,10 @@ function directionClass(value?: string | null) {
 }
 
 function stateLabel(state: string) {
+  if (props.exitEnabled === false) {
+    if (state === 'unknown') return '记录不全'
+    return state === 'inside' || state === 'missing-out' || state === 'left' ? '已签到' : '记录不全'
+  }
   if (state === 'inside') return '在场'
   if (state === 'missing-out') return '未签退'
   if (state === 'left') return '已离开'
@@ -118,6 +123,9 @@ function stateLabel(state: string) {
 }
 
 function stateClass(state: string) {
+  if (props.exitEnabled === false) {
+    return state === 'unknown' || !state ? 'badge-muted' : 'badge-ok'
+  }
   if (state === 'inside') return 'badge-ok'
   if (state === 'missing-out') return 'badge-warn'
   if (state === 'left') return 'badge-muted'
@@ -129,6 +137,7 @@ function entryTime(session: SessionItem) {
 }
 
 function exitTime(session: SessionItem) {
+  if (props.exitEnabled === false) return '不支持'
   if (session.lastOutTime) return session.lastOutTime
   if (session.state === 'inside') return '进行中'
   if (session.state === 'missing-out') return '未签退'
@@ -136,6 +145,7 @@ function exitTime(session: SessionItem) {
 }
 
 function durationText(session: SessionItem) {
+  if (props.exitEnabled === false) return '—'
   if (session.workSeconds == null) {
     return session.state === 'inside' ? '进行中' : '—'
   }
@@ -161,7 +171,7 @@ function goPage(next: number) {
         <thead>
           <tr>
             <th>人员</th>
-            <th>进场</th>
+            <th>{{ exitEnabled === false ? '签到' : '进场' }}</th>
             <th>离场</th>
             <th>在场时长</th>
             <th>打卡</th>
@@ -196,7 +206,8 @@ function goPage(next: number) {
                   <span class="strong">{{ session.count }}</span>
                   <span class="muted"> 次</span>
                   <span v-if="session.inCount || session.outCount" class="session-breakdown">
-                    {{ session.inCount }} 进 / {{ session.outCount }} 出
+                    <template v-if="exitEnabled === false">{{ session.inCount }} 次签到</template>
+                    <template v-else>{{ session.inCount }} 进 / {{ session.outCount }} 出</template>
                   </span>
                 </td>
                 <td class="session-device">{{ deviceText(session) }}</td>
