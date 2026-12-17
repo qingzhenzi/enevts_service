@@ -193,7 +193,9 @@ const faceLoading = ref(false)
 const faceError = ref('')
 const faceCode = ref<any>(null)
 const faceDeleting = ref(false)
-const showRenew = ref(false)
+const consentVisible = ref(false)
+const consentSubmitting = ref(false)
+const consentError = ref('')
 
 const consentForm = reactive({
   accepted: false,
@@ -202,6 +204,15 @@ const consentForm = reactive({
   groupId: 'default',
   note: '',
 })
+
+const canSubmitConsent = computed(() => (
+  consentForm.accepted
+  && consentForm.version.trim().length > 0
+  && Number.isInteger(consentForm.retentionDays)
+  && consentForm.retentionDays >= 1
+  && consentForm.retentionDays <= 3650
+  && consentForm.groupId.trim().length > 0
+))
 
 async function loadFaceDetail(personId: number) {
   faceDetail.value = await $fetch(`/api/admin/persons/${personId}/face`)
@@ -214,7 +225,9 @@ async function openFace(person: any) {
   faceCode.value = null
   faceError.value = ''
   faceDeleting.value = false
-  showRenew.value = false
+  consentVisible.value = false
+  consentSubmitting.value = false
+  consentError.value = ''
   consentForm.accepted = false
   consentForm.version = 'v1'
   consentForm.retentionDays = 365
@@ -237,17 +250,30 @@ function closeFace() {
   faceDetail.value = null
   faceCode.value = null
   faceError.value = ''
+  consentVisible.value = false
 }
 
-async function createEnrollCode() {
-  faceError.value = ''
-  if (!consentForm.accepted) {
-    faceError.value = '请先确认已取得本人对人脸信息处理的单独同意'
+function openConsentDialog() {
+  if (!faceTarget.value || !faceDetail.value) return
+  const face = faceDetail.value.face
+  consentForm.accepted = false
+  consentForm.version = face?.consentVersion || 'v1'
+  consentForm.retentionDays = 365
+  consentForm.groupId = face?.groupId || 'default'
+  consentForm.note = face?.consentNote || ''
+  consentError.value = ''
+  consentVisible.value = true
+}
+
+async function submitConsent() {
+  if (!faceTarget.value) return
+  if (!canSubmitConsent.value) {
+    consentError.value = '请先确认已取得单独同意，并填写完整的同意信息'
     return
   }
-  if (!faceTarget.value) return
 
-  faceLoading.value = true
+  consentError.value = ''
+  consentSubmitting.value = true
   try {
     faceCode.value = await $fetch(`/api/admin/persons/${faceTarget.value.id}/face/enroll-code`, {
       method: 'POST',
@@ -259,13 +285,14 @@ async function createEnrollCode() {
         groupId: consentForm.groupId.trim() || 'default',
       },
     })
-    showRenew.value = false
+    consentVisible.value = false
     await loadFaceDetail(faceTarget.value.id)
     await refresh()
+    ElMessage.success('已记录单独同意并生成登记码')
   } catch (err) {
-    faceError.value = apiErrorMessage(err, '生成登记码失败')
+    consentError.value = apiErrorMessage(err, '生成登记码失败')
   } finally {
-    faceLoading.value = false
+    consentSubmitting.value = false
   }
 }
 
@@ -504,21 +531,24 @@ async function deleteFace() {
             <el-descriptions-item v-if="faceDetail.face?.subjectId" label="subject" :span="2">
               <code class="mono">{{ faceDetail.face.subjectId }}</code>
             </el-descriptions-item>
+            <el-descriptions-item v-if="faceDetail.face?.consentNote" label="同意说明" :span="2">
+              {{ faceDetail.face.consentNote }}
+            </el-descriptions-item>
           </el-descriptions>
 
           <div class="face-actions">
             <el-button
-              v-if="faceDetail.face?.status !== 'active' || showRenew"
+              v-if="faceDetail.face?.status !== 'active'"
               type="primary"
-              :loading="faceLoading"
               :disabled="faceDeleting"
-              @click="createEnrollCode"
+              @click="openConsentDialog"
             >
               生成登记码
             </el-button>
             <el-button
-              v-if="faceDetail.face?.status === 'active' && !showRenew"
-              @click="showRenew = true"
+              v-if="faceDetail.face?.status === 'active'"
+              :disabled="faceDeleting"
+              @click="openConsentDialog"
             >
               重新采集 / 更新同意
             </el-button>
@@ -533,42 +563,6 @@ async function deleteFace() {
             </el-button>
           </div>
 
-          <div v-if="faceDetail.face?.status !== 'active' || showRenew" class="consent-box">
-            <h3>单独同意（必须）</h3>
-            <p class="muted">
-              采集前向本人说明用途：人脸信息用于门禁核验；图像只发送到独立人脸服务，控制面不保存图像和向量；
-              可随时要求删除。请记录同意版本、时间和保存期限。
-            </p>
-            <el-checkbox v-model="consentForm.accepted">
-              已向本人告知并取得人脸信息处理的单独同意
-            </el-checkbox>
-
-            <el-form label-position="top" class="consent-form">
-              <el-row :gutter="12">
-                <el-col :span="8">
-                  <el-form-item label="同意版本">
-                    <el-input v-model="consentForm.version" placeholder="v1" />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="8">
-                  <el-form-item label="保存期限（天）">
-                    <el-input-number v-model="consentForm.retentionDays" :min="1" :max="3650" controls-position="right" style="width: 100%;" />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="8">
-                  <el-form-item label="1:N 分组">
-                    <el-input v-model="consentForm.groupId" placeholder="default" />
-                  </el-form-item>
-                </el-col>
-                <el-col :span="24">
-                  <el-form-item label="同意说明 / 凭据（可选）">
-                    <el-input v-model="consentForm.note" placeholder="纸质同意书编号、OA 审批单号等" />
-                  </el-form-item>
-                </el-col>
-              </el-row>
-            </el-form>
-          </div>
-
           <el-card v-if="faceCode" shadow="never" class="notice" style="margin-top: 10px;">
             <div class="notice-head">
               <h2>一次性登记码</h2>
@@ -577,8 +571,7 @@ async function deleteFace() {
             <code class="secret">{{ faceCode.enrollment.code }}</code>
             <p class="muted">有效期至 {{ formatDateTime(faceCode.enrollment.expiresAt) }}，只能使用一次。</p>
             <p class="muted" style="margin-top: 8px;">
-              在门禁终端进入录入模式，输入人员 uid <code class="mono">{{ faceTarget.uid }}</code>
-              和上面的登记码，按提示采集；控制面验证回执后状态变为「已启用」。
+              在门禁终端进入录入模式，输入上面的登记码，按提示采集；控制面验证回执后状态变为「已启用」。
             </p>
           </el-card>
 
@@ -599,6 +592,123 @@ async function deleteFace() {
 
       <template #footer>
         <el-button :disabled="faceDeleting" @click="closeFace">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 人脸信息处理的单独同意单独弹窗，避免和登记码操作混在一起 -->
+    <el-dialog
+      v-model="consentVisible"
+      width="640px"
+      top="8vh"
+      append-to-body
+      :close-on-click-modal="false"
+      :close-on-press-escape="!consentSubmitting"
+      :show-close="!consentSubmitting"
+      @closed="consentError = ''"
+    >
+      <template #header>
+        <div>
+          <div class="consent-title">人脸信息处理单独同意</div>
+          <div class="muted mono" style="font-size: 12px;">
+            {{ faceTarget?.name }} · uid {{ faceTarget?.uid }}
+          </div>
+        </div>
+      </template>
+
+      <div class="consent-dialog">
+        <el-alert
+          type="warning"
+          :closable="false"
+          show-icon
+          title="采集前请向本人说明以下内容，并取得单独同意"
+        />
+
+        <div class="consent-points">
+          <div class="consent-point">
+            <span>使用目的</span>
+            <strong>门禁人脸核验与考勤打卡</strong>
+          </div>
+          <div class="consent-point">
+            <span>处理方式</span>
+            <strong>图像只发送到独立人脸服务，控制面不保存图像和向量</strong>
+          </div>
+          <div class="consent-point">
+            <span>保存期限</span>
+            <strong>从提交当天起计算，到期或删除后清理</strong>
+          </div>
+          <div class="consent-point">
+            <span>本人权利</span>
+            <strong>可随时要求查询、更正或删除人脸信息</strong>
+          </div>
+        </div>
+
+        <div class="consent-confirm">
+          <el-checkbox v-model="consentForm.accepted" :disabled="consentSubmitting">
+            已向本人告知上述内容，并取得人脸信息处理的单独同意
+          </el-checkbox>
+        </div>
+
+        <el-form label-position="top" class="consent-form" @submit.prevent="submitConsent">
+          <el-row :gutter="12">
+            <el-col :span="8">
+              <el-form-item label="同意版本" required>
+                <el-input v-model="consentForm.version" placeholder="例如 v1" :disabled="consentSubmitting" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="保存期限（天）" required>
+                <el-input-number
+                  v-model="consentForm.retentionDays"
+                  :min="1"
+                  :max="3650"
+                  controls-position="right"
+                  style="width: 100%;"
+                  :disabled="consentSubmitting"
+                />
+              </el-form-item>
+            </el-col>
+            <el-col :span="8">
+              <el-form-item label="1:N 分组" required>
+                <el-input v-model="consentForm.groupId" placeholder="default" :disabled="consentSubmitting" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="24">
+              <el-form-item label="同意说明 / 凭据（可选）">
+                <el-input
+                  v-model="consentForm.note"
+                  type="textarea"
+                  :rows="2"
+                  placeholder="纸质同意书编号、OA 审批单号等"
+                  :disabled="consentSubmitting"
+                />
+              </el-form-item>
+            </el-col>
+          </el-row>
+        </el-form>
+
+        <el-alert
+          v-if="consentError"
+          type="error"
+          :closable="false"
+          show-icon
+          :title="consentError"
+        />
+
+        <p class="muted consent-tip">
+          保存期限从提交当天起算；生成登记码后请在有效期内到门禁终端完成采集。
+        </p>
+      </div>
+
+      <template #footer>
+        <el-button :disabled="consentSubmitting" @click="consentVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="consentSubmitting"
+          :disabled="!canSubmitConsent"
+          @click="submitConsent"
+        >
+          确认同意并生成登记码
+        </el-button>
       </template>
     </el-dialog>
   </section>
@@ -652,30 +762,69 @@ async function deleteFace() {
   margin-top: 10px;
 }
 
-.consent-box {
-  margin-top: 10px;
+.consent-title {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.consent-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.consent-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.consent-point {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 10px 12px;
-  background: #fffaeb;
-  border: 1px solid #fedf89;
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
+  background: #f8fafc;
 }
 
-.consent-box h3 {
-  font-size: 13px;
-  margin-bottom: 4px;
-}
-
-.consent-box .muted {
+.consent-point span {
+  color: #64748b;
   font-size: 12px;
-  margin-bottom: 6px;
 }
 
-.consent-form {
-  margin-top: 6px;
+.consent-point strong {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.consent-confirm {
+  padding: 10px 12px;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  background: #fffbeb;
+}
+
+.consent-confirm :deep(.el-checkbox) {
+  height: auto;
+  white-space: normal;
+}
+
+.consent-confirm :deep(.el-checkbox__label) {
+  line-height: 1.5;
+  white-space: normal;
 }
 
 .consent-form :deep(.el-form-item) {
-  margin-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.consent-tip {
+  margin: 0;
+  font-size: 12px;
 }
 
 .notice-head {
