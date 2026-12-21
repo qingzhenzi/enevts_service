@@ -21,6 +21,7 @@ const { data, pending, error, refresh } = await useAsyncData(
 )
 
 const total = computed(() => Number(data.value?.total ?? 0))
+const summary = computed(() => data.value?.summary ?? { total: 0, online: 0, offline: 0, disabled: 0 })
 const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
 function applySearch() {
@@ -516,6 +517,11 @@ function statusBadge(device: any) {
     : { label: '离线', class: 'badge-warn' }
 }
 
+function statusDotClass(device: any) {
+  if (device.status !== 'active') return 'status-off'
+  return device.online ? 'status-ok' : 'status-warn'
+}
+
 // 深链：从场景编排双击节点跳到 /admin/devices?deviceId=… 时自动展开详情并滚到该行
 async function openDeviceFromQuery() {
   const raw = route.query.deviceId
@@ -613,13 +619,31 @@ async function onExpandChange(row: any, rows: any[]) {
         <p class="muted">每台设备使用「令牌 + HMAC 签名」两层凭据</p>
       </div>
       <div class="head-actions">
-        <span class="muted">{{ total }} 台</span>
         <el-button size="small" type="primary" @click="createOpen = !createOpen">
           {{ createOpen ? '收起新增' : '新增设备' }}
         </el-button>
         <NuxtLink to="/device/face" target="_blank" rel="noopener" class="btn btn-sm">刷脸终端</NuxtLink>
       </div>
     </header>
+
+    <div class="kpi-grid">
+      <div class="kpi kpi-accent">
+        <div class="kpi-label">设备总数</div>
+        <div class="kpi-value">{{ summary.total }}</div>
+      </div>
+      <div class="kpi kpi-ok">
+        <div class="kpi-label">在线</div>
+        <div class="kpi-value">{{ summary.online }}</div>
+      </div>
+      <div class="kpi kpi-warn">
+        <div class="kpi-label">离线</div>
+        <div class="kpi-value">{{ summary.offline }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">停用</div>
+        <div class="kpi-value">{{ summary.disabled }}</div>
+      </div>
+    </div>
 
     <el-card v-if="createOpen" shadow="never" class="create-card">
       <template #header>
@@ -999,42 +1023,52 @@ async function onExpandChange(row: any, rows: any[]) {
 
         <el-table-column label="状态" width="90">
           <template #default="{ row: device }">
-            <el-tag size="small" :type="tagType(statusBadge(device).class)" effect="light">{{ statusBadge(device).label }}</el-tag>
+            <span class="status" :class="statusDotClass(device)">{{ statusBadge(device).label }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="凭据" width="120">
+        <el-table-column label="凭据" width="176">
           <template #default="{ row: device }">
-            <el-tag size="small" :type="device.signingKeySet ? 'success' : 'danger'" effect="light">
-              {{ device.signingKeySet ? '令牌 + HMAC' : '缺少签名密钥' }}
-            </el-tag>
+            <span class="status" :class="device.signingKeySet ? 'status-ok' : 'status-danger'">
+              {{ device.signingKeySet ? 'HMAC 已配置' : '缺签名密钥' }}
+            </span>
+            <span class="muted cred-count">{{ device.activeTokens }} 个令牌</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="最后活跃" width="160">
+        <el-table-column label="最后活跃" width="150">
           <template #default="{ row: device }">
             <span class="muted">{{ formatDateTime(device.lastSeenAt) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="有效令牌" width="80">
-          <template #default="{ row: device }">{{ device.activeTokens }}</template>
-        </el-table-column>
-
-        <el-table-column label="操作" width="210" align="right">
+        <el-table-column label="操作" width="170" align="right">
           <template #default="{ row: device }">
             <div class="row-actions">
               <el-button
+                link
+                type="primary"
                 size="small"
-                plain
                 @click="navigateTo({ path: '/admin/automation/rules', query: { deviceId: device.id } })"
               >
                 联动
               </el-button>
-              <el-button size="small" @click="resetCredentials(device)">重置凭据</el-button>
-              <el-button size="small" :type="device.status === 'active' ? 'danger' : 'primary'" plain @click="toggleStatus(device)">
+              <el-button
+                link
+                size="small"
+                :type="device.status === 'active' ? 'danger' : 'primary'"
+                @click="toggleStatus(device)"
+              >
                 {{ device.status === 'active' ? '停用' : '启用' }}
               </el-button>
+              <el-dropdown trigger="click" @command="command => command === 'reset' && resetCredentials(device)">
+                <el-button link size="small">更多</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="reset">重置凭据</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
           </template>
         </el-table-column>
@@ -1084,8 +1118,14 @@ async function onExpandChange(row: any, rows: any[]) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+
+.cred-count {
+  margin-left: 8px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .row-actions :deep(.el-button + .el-button) {

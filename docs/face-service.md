@@ -425,38 +425,15 @@ Content-Type: application/json
 
 ## 7. 人脸服务接口
 
-| 方法 | 路径 | 认证 | 说明 |
-| --- | --- | --- | --- |
-| GET | `/health` | 无 | 服务名/版本/引擎名/1:N 开关 |
-| POST | `/v1/enroll` | 票据（purpose=enroll） | 采集 + 活体 + 提特征 + 加密存储 |
-| POST | `/v1/verify` | 票据（purpose=verify） | 活体 + 解密模板 + 1:1 比对 |
-| POST | `/v1/identify` | 票据（purpose=identify） | 组内 1:N 检索，只返回候选 subject |
-| POST | `/v1/admin/delete` | 管理 JWS（admin_delete） | 删除模板，签删除回执 |
-| GET | `/v1/admin/stats` | 管理 JWS（admin_stats） | 模板数量等运维指标 |
-| POST | `/v1/admin/identify-config` | 管理 JWS（admin_config，携带 `identify.enabled/groups`） | 运行时开关 1:N、更新分组白名单并持久化 |
+端点、请求响应格式、错误码以 [face-service-contract.md](face-service-contract.md) 为准（第 5、7 节）。本节只保留设计要点：
 
-`/v1/enroll` 和 `/v1/verify` 的请求：
+- 端点：`/health`、`/v1/enroll`、`/v1/verify`、`/v1/identify`，以及三个管理端点（删除、统计、1:N 配置）。
+- `/v1/enroll` 与 `/v1/verify` 接受多帧 `images`；旧终端仍可只发单帧 `image`。本系统不做 IR 活体。
+- 响应只返回 `receipt`，不返回向量、分数或模板。
+- 多帧不一致时，回执 `consensus=false`、`outcome=no_match`，HTTP 仍是 200。
+- 票据在前置校验失败时不消费（如帧数不足）；分析阶段失败后票据作废，终端必须重新换票。
 
-```json
-{ "images": ["data:image/jpeg;base64,...", "data:image/jpeg;base64,..."] }
-```
-
-`images` 是多帧数组；旧终端仍可只发 `image` 单帧，两者择一。不收 `irImage` 字段（本系统不做 IR 活体）。支持 `image/jpeg`、`image/png`、`image/webp`，单图默认上限 2 MB（多帧按每帧计算）。响应只返回 `receipt`，不返回向量、分数或模板。
-
-错误（直接由 face-service 返回给终端）：
-
-| HTTP | `code` | 含义 |
-| --- | --- | --- |
-| 400 | `missing_image` | `image`/`images` 为空 |
-| 400 | `invalid_images` | `images` 不是字符串数组 |
-| 400 | `too_many_frames` | 帧数超过单请求上限（默认 12，受 `FACE_BURST_MAX_FRAMES` 控制） |
-| 400 | `insufficient_frames` | `required` 票据帧数不足；票据未消费，补帧后可用同一张票重试 |
-| 400 | `invalid_image` | 某一帧不是合法 base64 图片；票据未消费 |
-| 413 | `image_too_large` | 单帧超过 2 MB（每帧独立计算） |
-| 403 | `l2_identify_disabled` | L2 票据调用 `/v1/identify`（1:N 关闭） |
-| 200 | `receipt.consensus=false` | 多帧不一致或分数不稳定；回执 `outcome=no_match`，不是 HTTP 错误 |
-
-浏览器/终端不要把这些错误当“通过”，也不要拿已消费的票据重试（重新换票）。
+浏览器/终端不要把错误或 `no_match` 当作“通过”。
 
 ## 8. 加密与密钥
 
@@ -614,37 +591,7 @@ pnpm test:e2e         # 全部端到端测试
 
 人脸服务通过 `FACE_PROVIDER=http` 把分析委托给独立引擎。本仓库的 [face-engine](../face-engine/README.md) 已实现真实 SeetaFace6（ResNet50-1024），启动后把 `FACE_ENGINE_URL` 指向它即可。
 
-契约：
-
-```http
-POST {FACE_ENGINE_URL}/v1/analyze
-Authorization: Bearer {FACE_ENGINE_TOKEN}
-Content-Type: application/json
-
-{
-  "image": "<base64，不含 data URL 前缀>",
-  "mime": "image/jpeg",
-  "purpose": "enroll | verify | identify",
-  "want": ["embedding", "liveness", "quality", "landmarks"]
-}
-```
-
-
-响应：
-
-```json
-{
-  "embedding": [0.01, -0.02, "..."],
-  "dim": 1024,
-  "model": "seetaface6-resnet50-1024",
-  "modelFamily": "seetaface6",
-  "engineVersion": "6.1.0",
-  "liveness": { "passed": true, "real": 1.0, "spoof": 0.0, "fuzzy": 0.0, "score": 1.0 },
-  "quality": { "passed": true, "score": 0.55, "blur": 0.30, "size": 117, "yaw": null, "pitch": null, "roll": null }
-}
-```
-
-要求：
+引擎接口（请求、响应字段、错误映射）以 [face-service-contract.md](face-service-contract.md) 第 8 节为准。引擎实现要点：
 
 - `embedding` 维度 32–4096，有限数值；服务端会做 L2 归一化；
 - `quality.passed=false` 时人脸服务返回 422 `quality_failed`，终端应重新采集；
