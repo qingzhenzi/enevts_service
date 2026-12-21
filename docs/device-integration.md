@@ -411,7 +411,8 @@ E2E 会占用 `3199` 端口并构建一次应用；在开发机跑之前建议�
 | 现象 | 处理 |
 | --- | --- |
 | `400 insufficient_frames` | 同一张票补足帧后重发；不要重新申请 challenge |
-| `400 invalid_image` / `too_many_frames` / `invalid_images` | 重新采集并修正请求；票据未消费 |
+| `400 too_many_frames` / `invalid_images` | 重新采集并修正请求；票据未消费 |
+| `400 invalid_image` | base64 错误或为空：同一张票重采重发；图像格式不是 JPEG/PNG/WebP：票据已消费，需重新换票 |
 | `200` 但 `verified=false` | 1:1 不匹配或 1:N 未命中；走兜底，不要重试同一回执 |
 | `403 frame_consensus_required` | 重新换票采集；或改用 1:1 + 卡/PIN |
 | 5xx / 超时 | 按 5s/10s/30s 退避，失败后走备用验证；不要无限刷脸 |

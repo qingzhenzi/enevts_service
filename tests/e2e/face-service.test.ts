@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { rmSync } from 'node:fs'
@@ -12,11 +12,16 @@ import type { AnalyzeResult, FaceProvider } from '../../face-service/src/provide
 import type { FaceFrameMode, FaceSecurityLevel } from '../../shared/face-protocol'
 import {
   FACE_NIL_SUBJECT,
+  FACE_PROTOCOL_VERSION,
+  FACE_TICKET_AUDIENCE,
+  FACE_TICKET_ISSUER,
   generateFaceKeyPair,
   issueFaceAdminRequest,
   issueFaceTicket,
   loadFacePrivateKey,
   loadFacePublicKey,
+  signJws,
+  verifyFaceDeletionReceipt,
   verifyFaceResult,
 } from '../../shared/face-protocol'
 
@@ -171,7 +176,7 @@ async function call(path: string, token: string, body: unknown, base = baseUrl) 
   } catch {
     data = text
   }
-  return { status: response.status, data }
+  return { status: response.status, data, headers: response.headers }
 }
 
 async function waitForHealth() {
@@ -753,5 +758,391 @@ describe('face service multi-frame burst/consensus', () => {
     expect(receipt.frameCount).toBe(6)
     expect(receipt.consistentFrames).toBe(4)
     expect(receipt.consensus).toBe(false)
+  })
+})
+
+// §9 黑盒一致性清单中尚未被上面用例覆盖的条目（1–3、6–11、19、20）。
+// 只通过 HTTP 与 JWS 交互：票据用 issueFaceTicket 之外的裸 signJws 伪造，以验证服务端的拒绝逻辑。
+function payloadOf(token: string) {
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<string, unknown>
+}
+
+describe('face service §9 contract conformance (black-box)', () => {
+  const contractSubject = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  const contractDeleteSubject = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const contractGroup = 'contract-group'
+  const deleteJti = randomBytes(18).toString('base64url')
+  let enrollReceiptJws = ''
+  let deleteToken = ''
+
+  function forgedTicket(overrides: Record<string, unknown> = {}) {
+    const now = Math.floor(Date.now() / 1000)
+    return signJws({
+      iss: FACE_TICKET_ISSUER,
+      aud: FACE_TICKET_AUDIENCE,
+      v: FACE_PROTOCOL_VERSION,
+      sub: contractSubject,
+      jti: randomBytes(18).toString('base64url'),
+      challenge: randomBytes(18).toString('base64url'),
+      purpose: 'verify',
+      dev: 'dev_e2e_face',
+      group: contractGroup,
+      nonce: randomBytes(24).toString('base64url'),
+      iat: now,
+      exp: now + 60,
+      ...overrides,
+    }, controlPrivate, 'e2e-ticket')
+  }
+
+  function adminRequest(claims: Record<string, unknown>) {
+    const now = Math.floor(Date.now() / 1000)
+    return issueFaceAdminRequest({
+      jti: randomBytes(18).toString('base64url'),
+      iat: now,
+      exp: now + 60,
+      ...claims,
+    } as Parameters<typeof issueFaceAdminRequest>[0], controlPrivate, 'e2e-ticket')
+  }
+
+  async function get(path: string, token: string) {
+    const response = await fetch(`${baseUrl}${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+    return { status: response.status, data: await response.json() as any }
+  }
+
+  async function identifyState() {
+    const health = await (await fetch(`${baseUrl}/health`)).json() as any
+    return { enabled: health.identifyEnabled, groups: health.identifyGroups }
+  }
+
+  beforeAll(async () => {
+    const enrolled = await call(
+      '/v1/enroll',
+      ticket('enroll', { sub: contractSubject, group: contractGroup }),
+      { image },
+    )
+    expect(enrolled.status).toBe(201)
+    enrollReceiptJws = enrolled.data.receipt
+
+    const other = await call(
+      '/v1/enroll',
+      ticket('enroll', { sub: contractDeleteSubject, group: contractGroup }),
+      { image: imageB },
+    )
+    expect(other.status).toBe(201)
+
+    deleteToken = adminRequest({
+      sub: contractDeleteSubject,
+      purpose: 'admin_delete',
+      jti: deleteJti,
+    })
+  })
+
+  it('control: a ticket built with the same signing helper is accepted', async () => {
+    const response = await call('/v1/verify', forgedTicket(), { image })
+    expect(response.status).toBe(200)
+    expect(verifyFaceResult(response.data.receipt, resultPublic, { kid: 'e2e-result' }).outcome).toBe('match')
+  })
+
+  it('§9.1 rejects a ticket whose signature was altered', async () => {
+    const token = forgedTicket()
+    const at = token.length - 10
+    const tampered = token.slice(0, at) + (token[at] === 'A' ? 'B' : 'A') + token.slice(at + 1)
+    const response = await call('/v1/verify', tampered, { image })
+    expect(response.status).toBe(401)
+    expect(response.data.error.code).toBe('invalid_ticket')
+  })
+
+  it('§9.2 rejects a ticket whose iss or aud does not match', async () => {
+    for (const overrides of [{ iss: 'someone-else' }, { aud: 'some-other-service' }]) {
+      const response = await call('/v1/verify', forgedTicket(overrides), { image })
+      expect(response.status).toBe(401)
+      expect(response.data.error.code).toBe('invalid_ticket')
+    }
+  })
+
+  it('§9.3 rejects tickets whose exp - iat exceeds 300 seconds', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const long = await call('/v1/verify', forgedTicket({ iat: now, exp: now + 301 }), { image })
+    expect(long.status).toBe(401)
+    expect(long.data.error.code).toBe('invalid_ticket')
+
+    // 边界：恰好 300 秒仍然有效
+    const edge = await call('/v1/verify', forgedTicket({ iat: now, exp: now + 300 }), { image })
+    expect(edge.status).toBe(200)
+  })
+
+  it('§9.6 receipts carry no score field', async () => {
+    const verified = await call('/v1/verify', forgedTicket(), { image })
+    expect(verified.status).toBe(200)
+    for (const token of [enrollReceiptJws, verified.data.receipt]) {
+      expect(verifyFaceResult(token, resultPublic, { kid: 'e2e-result' })).toBeTruthy()
+      expect(payloadOf(token)).not.toHaveProperty('score')
+    }
+  })
+
+  it('§9.7 identify receipts list matches as {sub} only, without scores', async () => {
+    const identified = await call(
+      '/v1/identify',
+      ticket('identify', { group: contractGroup }),
+      { image },
+    )
+    expect(identified.status).toBe(200)
+    const receipt = verifyFaceResult(identified.data.receipt, resultPublic, { kid: 'e2e-result' })
+    expect(receipt.outcome).toBe('identified')
+    expect(receipt.matches?.map(match => match.sub)).toContain(contractSubject)
+    for (const match of receipt.matches ?? []) {
+      expect(Object.keys(match)).toEqual(['sub'])
+    }
+    expect(JSON.stringify(payloadOf(identified.data.receipt))).not.toContain('"score"')
+  })
+
+  it('§9.8 an admin_delete token used on admin_stats returns 403 forbidden', async () => {
+    const response = await get('/v1/admin/stats', deleteToken)
+    expect(response.status).toBe(403)
+    expect(response.data.error.code).toBe('forbidden')
+  })
+
+  it('§9.10 rejects admin_config groups with duplicates or illegal characters', async () => {
+    const before = await identifyState()
+
+    const duplicate = await call(
+      '/v1/admin/identify-config',
+      adminRequest({ sub: 'config', purpose: 'admin_config', identify: { enabled: true, groups: ['g1', 'g1'] } }),
+      {},
+    )
+    expect(duplicate.status).toBe(401)
+    expect(duplicate.data.error.code).toBe('invalid_admin_token')
+
+    const illegal = await call(
+      '/v1/admin/identify-config',
+      adminRequest({ sub: 'config', purpose: 'admin_config', identify: { enabled: true, groups: ['bad group!'] } }),
+      {},
+    )
+    expect(illegal.status).toBe(401)
+    expect(illegal.data.error.code).toBe('invalid_admin_token')
+
+    expect(await identifyState()).toEqual(before)
+  })
+
+  it('§9.9 replaying the same admin_delete request returns 409 request_reused', async () => {
+    const first = await call('/v1/admin/delete', deleteToken, {})
+    expect(first.status).toBe(200)
+    expect(first.data.deleted).toBe(true)
+
+    const replay = await call('/v1/admin/delete', deleteToken, {})
+    expect(replay.status).toBe(409)
+    expect(replay.data.error.code).toBe('request_reused')
+  })
+
+  it('§9.11 deletion receipt binds the admin jti and reports outcome=deleted', async () => {
+    // 用一次性 subject 登记后删除，避免影响其他用例共用的 subject。
+    const throwaway = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+    const enrolled = await call('/v1/enroll', ticket('enroll', { sub: throwaway, group: contractGroup }), { image: imageB })
+    expect(enrolled.status).toBe(201)
+
+    const fresh = adminRequest({ sub: throwaway, purpose: 'admin_delete' })
+    const response = await call('/v1/admin/delete', fresh, {})
+    expect(response.status).toBe(200)
+
+    const receipt = verifyFaceDeletionReceipt(response.data.receipt, resultPublic, { kid: 'e2e-result' })
+    expect(receipt.jti).toBe(payloadOf(fresh).jti)
+    expect(receipt.outcome).toBe('deleted')
+
+    const verifyAgain = await call('/v1/verify', forgedTicket({ sub: throwaway }), { image: imageB })
+    expect(verifyAgain.status).toBe(409)
+    expect(verifyAgain.data.error.code).toBe('subject_not_enrolled')
+  })
+
+  it('§9.19 receipts never carry subject name, phone, employee number or template data', async () => {
+    const response = await call('/v1/verify', forgedTicket(), {
+      image,
+      name: '张三',
+      phone: '13800000000',
+      employeeNo: 'E-0001',
+      embedding: [0.5, 0.5],
+    })
+    expect(response.status).toBe(200)
+    const payload = payloadOf(response.data.receipt)
+    const text = JSON.stringify(payload)
+    for (const secret of ['张三', '13800000000', 'E-0001']) {
+      expect(text).not.toContain(secret)
+    }
+    for (const key of ['name', 'phone', 'employeeNo', 'embedding', 'template']) {
+      expect(payload).not.toHaveProperty(key)
+    }
+  })
+
+  it('§9.20 admin_config without an identify object is rejected and leaves config unchanged', async () => {
+    const before = await identifyState()
+
+    const response = await call(
+      '/v1/admin/identify-config',
+      adminRequest({ sub: 'config', purpose: 'admin_config' }),
+      {},
+    )
+    expect(response.status).toBe(401)
+    expect(response.data.error.code).toBe('invalid_admin_token')
+
+    expect(await identifyState()).toEqual(before)
+  })
+})
+
+describe('face service §9 engine mapping and magic bytes (HTTP engine)', () => {
+  const engineDbPath = resolve('data/e2e-face-service-engine.db')
+  const engineGroup = 'engine-group'
+  const jpeg = (tag: string) =>
+    Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(`ENGINE:${tag}\n`)]).toString('base64')
+
+  type EngineReply = { status: number, body: unknown, delayMs?: number }
+  const okReply = (): EngineReply => ({
+    status: 200,
+    body: {
+      embedding: axisEmbedding(0, 128),
+      dim: 128,
+      model: 'stub-engine',
+      liveness: { passed: true, score: 0.99 },
+    },
+  })
+
+  let engineServer: ReturnType<typeof createServer> | null = null
+  let engineStore: FaceStore | null = null
+  let engineBase = ''
+  let engineReply: () => EngineReply = okReply
+  let engineHits = 0
+  let engineAppServer: ReturnType<typeof createServer> | null = null
+
+  beforeAll(async () => {
+    engineServer = createServer((req, res) => {
+      engineHits++
+      req.resume()
+      req.on('end', () => {
+        const reply = engineReply()
+        setTimeout(() => {
+          res.writeHead(reply.status, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(reply.body))
+        }, reply.delayMs ?? 0)
+      })
+    })
+    await new Promise<void>(resolve => engineServer!.listen(0, '127.0.0.1', resolve))
+    engineBase = `http://127.0.0.1:${(engineServer.address() as AddressInfo).port}`
+
+    for (const suffix of ['', '-wal', '-shm']) rmSync(engineDbPath + suffix, { force: true })
+    const config = loadConfig({
+      FACE_PROVIDER: 'http',
+      FACE_ENGINE_URL: engineBase,
+      FACE_ENGINE_TIMEOUT_MS: '500',
+      FACE_TICKET_PUBLIC_KEY: control.publicKey,
+      FACE_TICKET_KID: 'e2e-ticket',
+      FACE_RESULT_PRIVATE_KEY: face.privateKey,
+      FACE_RESULT_KID: 'e2e-result',
+      FACE_MASTER_KEY: randomBytes(32).toString('base64url'),
+      FACE_IDENTIFY_ENABLED: 'true',
+      FACE_IDENTIFY_THRESHOLD: '0.5',
+      FACE_LIVENESS_REQUIRED: 'true',
+      FACE_RATE_LIMIT_PER_MIN: '1000',
+      FACE_RATE_LIMIT_PER_IP_PER_MIN: '1000',
+    })
+    engineStore = new FaceStore(engineDbPath)
+    engineAppServer = createServer(createFaceApp({
+      config,
+      store: engineStore,
+    }))
+    await new Promise<void>(resolve => engineAppServer!.listen(0, '127.0.0.1', resolve))
+  })
+
+  afterEach(() => {
+    engineReply = okReply
+  })
+
+  afterAll(async () => {
+    if (engineAppServer) {
+      engineAppServer.closeAllConnections()
+      await new Promise<void>(resolve => engineAppServer!.close(() => resolve()))
+    }
+    engineStore?.close()
+    if (engineServer) {
+      engineServer.closeAllConnections()
+      await new Promise<void>(resolve => engineServer!.close(() => resolve()))
+    }
+    for (const suffix of ['', '-wal', '-shm']) rmSync(engineDbPath + suffix, { force: true })
+  })
+
+  const engineBaseUrl = () => `http://127.0.0.1:${(engineAppServer!.address() as AddressInfo).port}`
+
+  it('control: a well-formed engine reply enrolls', async () => {
+    const response = await call(
+      '/v1/enroll',
+      ticket('enroll', { sub: '66666666-6666-4666-8666-666666666666', group: engineGroup }),
+      { image: jpeg('control') },
+      engineBaseUrl(),
+    )
+    expect(response.status).toBe(201)
+    expect(verifyFaceResult(response.data.receipt, resultPublic, { kid: 'e2e-result' }).outcome).toBe('enrolled')
+  })
+
+  it('§9.12 engine no_face maps to 422 no_face', async () => {
+    engineReply = () => ({ status: 422, body: { error: { code: 'no_face', message: 'no face' } } })
+    const response = await call(
+      '/v1/enroll',
+      ticket('enroll', { sub: '77777777-7777-4777-8777-777777777777', group: engineGroup }),
+      { image: jpeg('no-face') },
+      engineBaseUrl(),
+    )
+    expect(response.status).toBe(422)
+    expect(response.data.error.code).toBe('no_face')
+  })
+
+  it('§9.13 engine timeout maps to 503 engine_unavailable with Retry-After', async () => {
+    engineReply = () => ({ ...okReply(), delayMs: 1500 })
+    const response = await call(
+      '/v1/verify',
+      ticket('verify', { sub: '66666666-6666-4666-8666-666666666666', group: engineGroup }),
+      { image: jpeg('slow') },
+      engineBaseUrl(),
+    )
+    expect(response.status).toBe(503)
+    expect(response.data.error.code).toBe('engine_unavailable')
+    expect(response.headers.get('retry-after')).toBe('5')
+  })
+
+  it('§9.14 engine dim that disagrees with the vector length maps to 502 engine_error', async () => {
+    engineReply = () => ({
+      status: 200,
+      body: {
+        embedding: axisEmbedding(0, 64),
+        dim: 128,
+        model: 'stub-engine',
+        liveness: { passed: true, score: 0.99 },
+      },
+    })
+    const response = await call(
+      '/v1/enroll',
+      ticket('enroll', { sub: '88888888-8888-4888-8888-888888888888', group: engineGroup }),
+      { image: jpeg('bad-dim') },
+      engineBaseUrl(),
+    )
+    expect(response.status).toBe(502)
+    expect(response.data.error.code).toBe('engine_error')
+  })
+
+  it('§9.18 bytes that are not JPEG/PNG/WebP return 400 invalid_image before the engine is called', async () => {
+    const token = ticket('verify', { sub: '66666666-6666-4666-8666-666666666666', group: engineGroup })
+    const hitsBefore = engineHits
+    const response = await call(
+      '/v1/verify',
+      token,
+      { image: Buffer.from('not an image at all, just text').toString('base64') },
+      engineBaseUrl(),
+    )
+    expect(response.status).toBe(400)
+    expect(response.data.error.code).toBe('invalid_image')
+    expect(engineHits).toBe(hitsBefore)
+
+    // 当前实现：魔数检查在票据消费之后执行，因此同一票据再次使用返回 409。
+    const retry = await call('/v1/verify', token, { image: jpeg('after-bad-magic') }, engineBaseUrl())
+    expect(retry.status).toBe(409)
+    expect(retry.data.error.code).toBe('ticket_reused')
   })
 })

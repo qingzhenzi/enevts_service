@@ -1279,10 +1279,8 @@ export function createFaceApp(deps: FaceAppDeps) {
     if (!store.consumeTicket(claims.jti, claims.purpose, claims.exp)) {
       throw new HttpError(409, 'request_reused', '管理请求已被使用')
     }
-    const identify = claims.identify
-    if (!identify) {
-      throw new HttpError(400, 'bad_admin_config', '管理请求缺少 identify 配置')
-    }
+    // assertFaceAdminClaims 已保证 admin_config 必带合法的 identify 对象
+    const identify = claims.identify!
 
     config.identifyEnabled = identify.enabled
     config.identifyGroups = identify.groups.slice()

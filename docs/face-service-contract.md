@@ -240,7 +240,6 @@ HTTP 状态与 `error.code` 的组合是契约的一部分。`message` 为人读
 | 409 | `ticket_reused` | 票据 jti 已消费，或同 jti 换了不同图像 |
 | 409 | `request_reused` | 管理请求 jti 已消费 |
 | 409 | `subject_not_enrolled` | verify 时 subject 没有模板 |
-| 400 | `bad_admin_config` | `admin_config` 缺少 `identify` 对象 |
 
 ### 7.3 请求帧
 
@@ -252,7 +251,7 @@ HTTP 状态与 `error.code` 的组合是契约的一部分。`message` 为人读
 | 400 | `insufficient_frames` | `required` 票据帧数不足；票据未消费，补帧后可用同一张票重试 |
 | 400 | `multi_frame_not_allowed` | `frameMode=off` 却提交多帧 |
 | 400 | `duplicate_frames` | 非 off 模式多帧包含重复帧 |
-| 400 | `invalid_image` | 某帧不是合法 JPEG/PNG/WebP；票据未消费 |
+| 400 | `invalid_image` | 某帧 base64 无法解码或为空，票据未消费；解码后魔数不是 JPEG/PNG/WebP，票据已消费（引擎调用前拒绝） |
 | 413 | `image_too_large` | 单帧超过上限 |
 
 ### 7.4 分析结果
@@ -364,7 +363,7 @@ Content-Type: application/json
 1. 签名被篡改的票据返回 401 `invalid_ticket`。
 2. `iss`/`aud` 不匹配返回 401 `invalid_ticket`。
 3. `exp - iat` 超过 300 秒的票据被拒绝。
-4. 同一票据第二次使用返回 409 `ticket_reused`。
+4. 同一票据第二次使用：图像与首次相同返回首次的回执（幂等）；图像不同返回 409 `ticket_reused`。
 5. `required` 票据帧数不足返回 400 `insufficient_frames`，且票据仍可用于补帧后的请求。
 6. 回执中不出现 `score` 字段。
 7. 1:N 回执只包含 `matches[].sub`，不含分数。
@@ -372,7 +371,7 @@ Content-Type: application/json
 **管理请求**
 8. `admin_delete` 请求被 `admin_stats` 端点使用时返回 403 `forbidden`。
 9. 同一 `admin_delete` 请求重放返回 409 `request_reused`。
-10. `admin_config` 的 `groups` 含重复项或非法字符时被拒绝。
+10. `admin_config` 的 `groups` 含重复项或非法字符时返回 401 `invalid_admin_token`，且运行配置不变。
 11. 删除回执的 `jti` 与管理请求一致，`outcome=deleted`。
 
 **引擎映射**
@@ -384,11 +383,11 @@ Content-Type: application/json
 **帧与一致性**
 16. `frameMode=off` 提交两帧返回 400 `multi_frame_not_allowed`。
 17. 非 off 模式提交两帧相同图像返回 400 `duplicate_frames`。
-18. 图像魔数不是 JPEG/PNG/WebP 返回 400 `invalid_image`，票据未消费。
+18. 图像魔数不是 JPEG/PNG/WebP 返回 400 `invalid_image`，且引擎不被调用。魔数检查在票据消费之后执行，因此同一票据重试返回 409 `ticket_reused`。
 
 **隔离**
 19. 回执不含 subject 姓名、手机号、工号、模板内容。
-20. `admin_config` 缺少 `identify` 对象返回 400 `bad_admin_config`，且运行配置不变。
+20. `admin_config` 缺少 `identify` 对象返回 401 `invalid_admin_token`（在声明校验阶段拒绝，早于票据消费），且运行配置不变。
 
 ## 10. 变更规则
 

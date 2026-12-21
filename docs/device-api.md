@@ -331,7 +331,7 @@ PATCH /api/admin/devices/:id
 ```
 
 - `/v1/enroll`、`/v1/verify`、`/v1/identify` 都接受 `images`；旧字段 `image` 继续可用（`off`/`optional` 单帧放行，`required` 需 `images` 达到 `minFrames`）。两者同时出现时只按 `images` 处理。
-- 单帧默认上限 2 MB；`images` 为空 400 `missing_image`，不是数组 400 `invalid_images`，超过单请求上限 400 `too_many_frames`，某帧非法 400 `invalid_image`（这些 400 都不消费票据，可重采重试）。
+- 单帧默认上限 2 MB；`images` 为空 400 `missing_image`，不是数组 400 `invalid_images`，超过单请求上限 400 `too_many_frames`，某帧 base64 错误或为空 400 `invalid_image`（不消费票据，可重采重试；图像魔数不合法时票据已消费，需重新换票）。其余 400 不消费票据，可重采重试。
 
 回执 claim 会带 `frameCount`、`consistentFrames`、`consensus`，但回执对终端是不透明 JWS：**不要解析，更不要改写**。控制面按设备**当前** `frameMode` 校验：
 

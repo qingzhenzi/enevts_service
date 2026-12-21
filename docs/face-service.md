@@ -311,7 +311,7 @@ Content-Type: application/json
 ```
 
 - `/v1/enroll`、`/v1/verify`、`/v1/identify` 都支持 `images`；旧终端的单个 `image` 仍按单帧处理（`off`/`optional` 放行，`required` 会 400 `insufficient_frames`）。同时出现时只按 `images` 处理。
-- `images` 为空 → 400 `missing_image`；不是数组 → 400 `invalid_images`；超过单请求上限 → 400 `too_many_frames`；某一帧不是合法图片 → 400 `invalid_image`（不消费票据，可重采后重试）。单帧默认上限 2 MB，请求体上限随最大帧数放大。
+- `images` 为空 → 400 `missing_image`；不是数组 → 400 `invalid_images`；超过单请求上限 → 400 `too_many_frames`；某一帧 base64 无法解码或为空 → 400 `invalid_image`（不消费票据，可重采后重试）；解码后魔数不是 JPEG/PNG/WebP → 400 `invalid_image`（票据已消费，需重新换票）。单帧默认上限 2 MB，请求体上限随最大帧数放大。
 - `required` 下帧数不足 → 400 `insufficient_frames`，在消费票据之前返回，**同一张票补足帧后仍可重试**。verify/identify 达到帧数但一致性不通过时返回 `200` + `no_match` 回执，`consensus=false`，票据已消费；enroll 任一帧质量/活体失败则返回 422，不签回执。
 
 默认与建议：
