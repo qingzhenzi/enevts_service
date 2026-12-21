@@ -17,6 +17,9 @@ const loading = ref(true)
 const error = ref('')
 const notice = ref('')
 
+const displayName = ref(user.value?.name ?? '')
+const savingProfile = ref(false)
+
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -45,8 +48,42 @@ onMounted(async () => {
     await navigateTo('/login')
     return
   }
+  displayName.value = user.value?.name ?? ''
   await loadStatus()
 })
+
+watch(() => user.value?.name, (name) => {
+  if (!savingProfile.value) displayName.value = name ?? ''
+})
+
+async function saveProfile() {
+  error.value = ''
+  notice.value = ''
+  const name = displayName.value.trim()
+  if (!name) {
+    error.value = '显示名字不能为空'
+    return
+  }
+  if (name.length > 64) {
+    error.value = '显示名字需为 1-64 个字符'
+    return
+  }
+
+  savingProfile.value = true
+  try {
+    await $fetch('/api/me', {
+      method: 'PATCH',
+      body: { name },
+    })
+    await session.fetch()
+    displayName.value = user.value?.name ?? name
+    notice.value = '显示名字已更新'
+  } catch (err) {
+    error.value = apiErrorMessage(err, '修改显示名字失败')
+  } finally {
+    savingProfile.value = false
+  }
+}
 
 async function loadStatus() {
   try {
@@ -175,6 +212,49 @@ function formatDate(value: string | null) {
     <p v-if="loading" class="muted">加载中…</p>
 
     <div v-else-if="status" class="account-grid">
+      <article class="card span-2 profile-card">
+        <div class="card-title">
+          <h2>个人资料</h2>
+        </div>
+        <p class="card-desc">
+          登录名是唯一的账号标识，不能修改；显示名字可以随时修改，会显示在后台和操作记录中。
+        </p>
+        <dl class="profile-meta">
+          <div>
+            <dt>账号 ID</dt>
+            <dd class="mono">{{ user?.id }}</dd>
+          </div>
+          <div>
+            <dt>登录名</dt>
+            <dd class="mono">{{ user?.username }}</dd>
+          </div>
+          <div>
+            <dt>邮箱</dt>
+            <dd>{{ user?.email || '—' }}</dd>
+          </div>
+        </dl>
+        <form class="stack profile-form" @submit.prevent="saveProfile">
+          <label class="field">
+            <span>显示名字</span>
+            <input
+              v-model="displayName"
+              class="input"
+              type="text"
+              maxlength="64"
+              autocomplete="name"
+              placeholder="请输入显示名字"
+              required
+            >
+            <small>1-64 个字符，可随时修改</small>
+          </label>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit" :disabled="savingProfile || !displayName.trim()">
+              {{ savingProfile ? '保存中…' : '保存显示名字' }}
+            </button>
+          </div>
+        </form>
+      </article>
+
       <article class="card">
         <div class="card-title">
           <h2>密码</h2>
@@ -352,6 +432,38 @@ function formatDate(value: string | null) {
   font-size: 13px;
   line-height: 1.55;
   margin-bottom: 10px;
+}
+
+.profile-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 16px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--bg, #f2f4f7);
+  border-radius: 8px;
+}
+
+.profile-meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-meta dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profile-meta dd {
+  margin: 0;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.profile-form {
+  max-width: 420px;
 }
 
 .stack {

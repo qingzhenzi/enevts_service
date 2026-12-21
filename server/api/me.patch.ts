@@ -22,6 +22,21 @@ export default defineEventHandler(async (event) => {
     patch.username = username
   }
 
+  if ('name' in body) {
+    if (typeof body.name !== 'string') {
+      throw createError({ statusCode: 400, message: '显示名字必须是字符串' })
+    }
+
+    const name = body.name.trim()
+    if (name.length < 1 || name.length > 64) {
+      throw createError({ statusCode: 400, message: '显示名字需为 1-64 个字符' })
+    }
+    if (/[\u0000-\u001f\u007f]/.test(name)) {
+      throw createError({ statusCode: 400, message: '显示名字不能包含控制字符' })
+    }
+    patch.name = name
+  }
+
   if ('locale' in body) {
     if (body.locale === null || body.locale === '') {
       patch.locale = null

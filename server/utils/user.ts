@@ -8,7 +8,7 @@ export type OAuthUserProfile =
   & { externalId: string }
 
 export type UserProfilePatch =
-  Partial<Pick<AppUser, 'username' | 'locale' | 'timezone' | 'phone'>>
+  Partial<Pick<AppUser, 'username' | 'name' | 'locale' | 'timezone' | 'phone'>>
 
 export const USER_ROLES = ['user', 'admin'] as const
 
@@ -151,7 +151,8 @@ export async function upsertOAuthUser(profile: OAuthUserProfile): Promise<AppUse
   }
 
   const updates: Record<string, unknown> = {
-    name: profile.name || existing.name,
+    // 显示名字可在账号安全页修改，重新登录时不能覆盖用户的自定义值
+    name: existing.name || profile.name,
     email: profile.email || existing.email,
     lastLoginAt: new Date(),
   }
@@ -178,6 +179,7 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
   const updates: Record<string, unknown> = {}
 
   if (patch.username !== undefined) updates.username = patch.username
+  if (patch.name !== undefined) updates.name = patch.name
   if (patch.locale !== undefined) updates.locale = patch.locale
   if (patch.timezone !== undefined) updates.timezone = patch.timezone
   if (patch.phone !== undefined) {
@@ -195,7 +197,7 @@ export async function updateUserProfile(user: AppUser, patch: UserProfilePatch):
         username: patch.username ?? user.username ?? user.id,
         provider: key.provider,
         externalId: key.externalId,
-        name: user.name,
+        name: patch.name ?? user.name,
         email: user.email,
         avatar: user.avatar ?? null,
         role: user.role === 'admin' ? 'admin' : 'user',

@@ -119,6 +119,51 @@ describe('admin user creation', () => {
     expect(forbidden.status).toBe(403)
   })
 
+  it('lets a user update their display name without changing the unique username', async () => {
+    const login = await jsonPost('/api/auth/password/login', {
+      login: 'alice',
+      password: 'Alice-Pass-1234',
+    })
+    expect(login.status).toBe(200)
+    const cookie = login.cookie ?? ''
+
+    const patchRes = await nuxtFetch('/api/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ name: '  Alice Display  ' }),
+    })
+    expect(patchRes.status).toBe(200)
+    const patched = await patchRes.json() as any
+    expect(patched.user.name).toBe('Alice Display')
+    expect(patched.user.username).toBe('alice')
+    expect(patched.user.email).toBe('alice@example.com')
+
+    const meRes = await nuxtFetch('/api/me', { headers: { cookie } })
+    expect(meRes.status).toBe(200)
+    const me = await meRes.json() as any
+    expect(me.user.name).toBe('Alice Display')
+    expect(me.user.username).toBe('alice')
+
+    const row = db.prepare('select username, name, email from users where username = ?').get('alice') as any
+    expect(row.username).toBe('alice')
+    expect(row.name).toBe('Alice Display')
+    expect(row.email).toBe('alice@example.com')
+
+    const emptyName = await nuxtFetch('/api/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ name: '   ' }),
+    })
+    expect(emptyName.status).toBe(400)
+
+    const tooLong = await nuxtFetch('/api/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ name: 'a'.repeat(65) }),
+    })
+    expect(tooLong.status).toBe(400)
+  })
+
   it('records admin and login operations in the audit log', async () => {
     const response = await nuxtFetch('/api/admin/audit?limit=100', {
       headers: { cookie: adminCookie },
