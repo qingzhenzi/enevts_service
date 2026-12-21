@@ -1126,7 +1126,7 @@ a:hover {
 }
 
 .events-filter-card {
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 
 .events-filter {
@@ -1174,14 +1174,14 @@ a:hover {
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .kpi {
   position: relative;
   overflow: hidden;
-  padding: 10px 12px 9px;
+  padding: 7px 10px 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -1206,8 +1206,8 @@ a:hover {
 }
 
 .kpi-value {
-  margin: 2px 0 1px;
-  font-size: 24px;
+  margin: 1px 0 0;
+  font-size: 20px;
   font-weight: 650;
   line-height: 1.2;
   letter-spacing: -0.5px;
@@ -1236,8 +1236,8 @@ a:hover {
 .insight-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr);
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .insight-grid .card {
@@ -1255,8 +1255,8 @@ a:hover {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 8px;
 }
 
 .card-head > div {
@@ -1274,7 +1274,7 @@ a:hover {
 }
 
 .card-head p {
-  margin-top: 2px;
+  margin-top: 0;
   font-size: 12px;
 }
 
@@ -1320,8 +1320,8 @@ a:hover {
   display: flex;
   align-items: flex-end;
   gap: 3px;
-  height: 130px;
-  padding: 6px 2px 0;
+  height: 96px;
+  padding: 4px 2px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1405,7 +1405,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 0;
-  max-height: 170px;
+  max-height: 132px;
   margin: 0;
   padding: 0;
   overflow: auto;
@@ -1416,7 +1416,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 4px;
+  padding: 3px 4px;
   border-bottom: 1px solid #f0f2f5;
   font-size: 12px;
 }
@@ -1485,7 +1485,7 @@ a:hover {
   position: sticky;
   left: 0;
   z-index: 3;
-  padding: 5px 8px;
+  padding: 3px 6px;
   border-bottom-color: var(--border);
   background: var(--surface);
   color: var(--muted);
@@ -1494,7 +1494,7 @@ a:hover {
 }
 
 .matrix-day {
-  padding: 4px 0 5px;
+  padding: 2px 0 3px;
   background: var(--surface);
   color: var(--muted);
   text-align: center;
@@ -1528,7 +1528,7 @@ a:hover {
   position: sticky;
   left: 0;
   z-index: 2;
-  padding: 5px 8px;
+  padding: 3px 6px;
   border-right-color: var(--border);
   background: var(--surface);
 }
@@ -1559,7 +1559,7 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
+  min-height: 22px;
   color: var(--muted);
   font-size: 9px;
   letter-spacing: -0.2px;
@@ -1630,9 +1630,9 @@ a:hover {
 .detail-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .detail-hint {
@@ -1658,7 +1658,7 @@ a:hover {
 
 .session-table th,
 .session-table td {
-  padding: 8px 10px;
+  padding: 5px 8px;
 }
 
 .session-table th {
@@ -1670,7 +1670,7 @@ a:hover {
 }
 
 .session-person {
-  min-width: 156px;
+  min-width: 140px;
 }
 
 .person-name {
@@ -1708,7 +1708,7 @@ a:hover {
 }
 
 .day-row td {
-  padding: 7px 10px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
   background: #f9fafb;
 }
@@ -1735,7 +1735,7 @@ a:hover {
 }
 
 .punch-row td {
-  padding: 0 10px 10px;
+  padding: 0 8px 6px;
   background: #fcfcfd;
 }
 
@@ -1971,12 +1971,12 @@ a:hover {
   }
 
   .kpi-value {
-    font-size: 24px;
+    font-size: 20px;
   }
 
   .trend-plot {
     gap: 1px;
-    height: 130px;
+    height: 96px;
   }
 
   .custom-range {
