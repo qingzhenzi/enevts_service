@@ -9,15 +9,16 @@ const route = useRoute()
 
 const qInput = ref('')
 const q = ref('')
+const statusFilter = ref('active')
 const page = ref(1)
 const limit = 20
 
 const { data, pending, error, refresh } = await useAsyncData(
   'admin-devices',
   () => requestFetch<any>('/api/admin/devices', {
-    query: { q: q.value || undefined, limit, offset: (page.value - 1) * limit },
+    query: { q: q.value || undefined, status: statusFilter.value === 'all' ? undefined : statusFilter.value, limit, offset: (page.value - 1) * limit },
   }),
-  { watch: [q, page] },
+  { watch: [q, statusFilter, page] },
 )
 
 const total = computed(() => Number(data.value?.total ?? 0))
@@ -545,6 +546,7 @@ async function openDeviceById(deviceId: number) {
     }
     qInput.value = publicId
     q.value = publicId
+    statusFilter.value = 'all'
     page.value = 1
     await refresh()
     await nextTick()
@@ -732,6 +734,13 @@ async function onExpandChange(row: any, rows: any[]) {
         <el-form inline @submit.prevent="applySearch">
           <el-form-item>
             <el-input v-model="qInput" placeholder="搜索名称或 publicId" clearable class="search-input" @keyup.enter="applySearch" />
+          </el-form-item>
+          <el-form-item>
+            <el-select v-model="statusFilter" style="width: 120px;" @change="applySearch">
+              <el-option label="启用" value="active" />
+              <el-option label="停用" value="disabled" />
+              <el-option label="全部状态" value="all" />
+            </el-select>
           </el-form-item>
           <el-form-item>
             <el-button type="primary" @click="applySearch">搜索</el-button>
@@ -991,13 +1000,13 @@ async function onExpandChange(row: any, rows: any[]) {
           </template>
         </el-table-column>
 
-        <el-table-column label="类型" width="120">
+        <el-table-column label="类型" width="100">
           <template #default="{ row: device }">
             <el-tag size="small" :type="tagType(kindBadgeClass(device.kind))" effect="light">{{ kindLabel(device.kind) }}</el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="80">
           <template #default="{ row: device }">
             <el-tag size="small" :type="tagType(statusBadge(device).class)" effect="light">{{ statusBadge(device).label }}</el-tag>
           </template>
@@ -1021,7 +1030,7 @@ async function onExpandChange(row: any, rows: any[]) {
           <template #default="{ row: device }">{{ device.activeTokens }}</template>
         </el-table-column>
 
-        <el-table-column label="操作" width="210" align="right">
+        <el-table-column label="操作" width="216" align="right">
           <template #default="{ row: device }">
             <div class="row-actions">
               <el-button

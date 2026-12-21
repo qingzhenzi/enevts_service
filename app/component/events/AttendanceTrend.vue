@@ -103,12 +103,12 @@ function tooltip(day: { date: string, persons: number, events: number, inCount: 
 
 <style scoped>
 .trend-plot {
-  height: 120px;
-  padding: 6px 2px 0;
+  height: 96px;
+  padding: 4px 2px 0;
 }
 
 .trend-foot {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .trend-empty {
@@ -117,7 +117,7 @@ function tooltip(day: { date: string, persons: number, events: number, inCount: 
 
 @media (max-width: 560px) {
   .trend-plot {
-    height: 100px;
+    height: 88px;
     gap: 1px;
   }
 }

@@ -8,14 +8,14 @@ const requestFetch = useRequestFetch()
 
 const qInput = ref('')
 const q = ref('')
-const statusFilter = ref('')
+const statusFilter = ref('active')
 const page = ref(1)
 const limit = 20
 
 const { data, pending, error, refresh } = await useAsyncData(
   'admin-persons',
   () => requestFetch<any>('/api/admin/persons', {
-    query: { q: q.value || undefined, status: statusFilter.value || undefined, limit, offset: (page.value - 1) * limit },
+    query: { q: q.value || undefined, status: statusFilter.value === 'all' ? undefined : statusFilter.value, limit, offset: (page.value - 1) * limit },
   }),
   { watch: [q, statusFilter, page] },
 )
@@ -371,16 +371,16 @@ async function deleteFace() {
             />
           </el-form-item>
           <el-form-item>
-            <el-select v-model="statusFilter" placeholder="全部状态" style="width: 130px;" @change="applySearch">
-              <el-option label="全部状态" value="" />
+            <el-select v-model="statusFilter" style="width: 130px;" @change="applySearch">
               <el-option label="在册" value="active" />
               <el-option label="停用" value="disabled" />
               <el-option label="已归档" value="archived" />
+              <el-option label="全部状态" value="all" />
             </el-select>
           </el-form-item>
           <el-form-item>
             <el-button type="primary" @click="applySearch">搜索</el-button>
-            <el-button @click="qInput = ''; statusFilter = ''; applySearch()">重置</el-button>
+            <el-button @click="qInput = ''; statusFilter = 'active'; applySearch()">重置</el-button>
           </el-form-item>
         </el-form>
       </div>

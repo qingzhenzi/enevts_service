@@ -428,20 +428,20 @@ function deltaClass(delta: number) {
 
 <style scoped>
 .events-head {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 section > .card,
 .insight-grid > .card {
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 
 section > .card {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .card-head {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .card-head p {

@@ -5,6 +5,7 @@ export default defineEventHandler(async (event) => {
 
   const { limit, offset } = parsePagination(event)
   const search = String(getQuery(event).q ?? '').trim().toLowerCase()
+  const status = String(getQuery(event).status ?? '').trim()
 
   const conditions: any[] = []
   if (search) {
@@ -13,6 +14,9 @@ export default defineEventHandler(async (event) => {
       lower(${tables.devices.publicId}) like ${pattern}
       or lower(${tables.devices.name}) like ${pattern}
     )`)
+  }
+  if (status === 'active' || status === 'disabled') {
+    conditions.push(eq(tables.devices.status, status))
   }
   const where = conditions.length ? and(...conditions) : undefined
 

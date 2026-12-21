@@ -103,7 +103,7 @@ onMounted(scrollToLatest)
 watch(() => [props.days, props.people], scrollToLatest)
 
 const gridStyle = computed(() => ({
-  gridTemplateColumns: `148px repeat(${Math.max(1, props.days.length)}, minmax(var(--matrix-cell-min, 26px), 1fr))`,
+  gridTemplateColumns: `128px repeat(${Math.max(1, props.days.length)}, minmax(var(--matrix-cell-min, 26px), 1fr))`,
 }))
 </script>
 
@@ -158,15 +158,15 @@ const gridStyle = computed(() => ({
 <style scoped>
 .matrix-corner,
 .matrix-person {
-  padding: 3px 6px;
+  padding: 2px 5px;
 }
 
 .matrix-day {
-  padding: 3px 0;
+  padding: 2px 0;
 }
 
 .matrix-cell {
-  min-height: 28px;
+  min-height: 22px;
 }
 
 .matrix-person-name {
@@ -183,15 +183,15 @@ const gridStyle = computed(() => ({
 }
 
 .matrix-scroll {
-  padding-bottom: 2px;
+  padding-bottom: 0;
 }
 
 .matrix-hint {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .matrix-note {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .empty {
