@@ -29,8 +29,8 @@ body,
 body {
   margin: 0;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.5;
   color: var(--text);
   background: var(--bg);
 }
@@ -109,17 +109,18 @@ a:hover {
 }
 
 .sidebar {
-  width: 220px;
-  flex: 0 0 220px;
+  width: 196px;
+  flex: 0 0 196px;
   background: #101828;
   color: #eaecf0;
-  padding: 16px 12px;
+  padding: 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .sidebar-head {
@@ -127,10 +128,11 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 0 4px;
 }
 
 .brand {
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.2px;
 }
@@ -138,19 +140,34 @@ a:hover {
 .brand span {
   color: #98a2b3;
   font-weight: 500;
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 12px;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nav-title {
+  padding: 0 10px 3px;
+  font-size: 11px;
+  color: #667085;
+  letter-spacing: 0.4px;
 }
 
 .nav a {
   color: #cbd5e1;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.4;
   text-decoration: none;
 }
 
@@ -159,21 +176,25 @@ a:hover {
   color: #fff;
 }
 
-.nav a.router-link-active {
-  background: var(--accent);
+.nav a.is-active {
+  background: #1d2939;
   color: #fff;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .sidebar-footer {
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #1d2939;
 }
 
 .who {
   display: flex;
   flex-direction: column;
+  padding: 0 4px;
   font-size: 12px;
   color: #98a2b3;
   word-break: break-all;
@@ -184,14 +205,28 @@ a:hover {
   font-size: 13px;
 }
 
-.sidebar .btn-ghost {
-  color: #cbd5e1;
-  border-color: #344054;
-  background: transparent;
+.sidebar-footer .who-links {
+  display: flex;
+  gap: 12px;
+  padding: 0 4px;
+  font-size: 12px;
 }
 
-.sidebar .btn-ghost:hover {
-  background: #1d2939;
+.sidebar-footer .who-links a,
+.sidebar-footer .who-links button {
+  color: #cbd5e1;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.sidebar-footer .who-links a:hover,
+.sidebar-footer .who-links button:hover {
+  color: #fff;
+  text-decoration: underline;
 }
 
 .sidebar .sidebar-toggle {
@@ -219,8 +254,8 @@ a:hover {
 .main {
   flex: 1;
   min-width: 0;
-  padding: 18px 24px 48px;
-  max-width: 1280px;
+  padding: 16px 20px 40px;
+  max-width: 1200px;
 }
 
 /* ---------- 页面/卡片 ---------- */
@@ -230,11 +265,11 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .page-head h1 {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 650;
 }
 
@@ -243,8 +278,8 @@ a:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 12px 14px;
-  margin-bottom: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
 }
 
 .card h2 {
@@ -324,7 +359,7 @@ a:hover {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
+  padding: 6px 12px;
   font: inherit;
   font-weight: 500;
   color: var(--text);
@@ -345,7 +380,7 @@ a:hover {
 }
 
 .btn-sm {
-  padding: 5px 10px;
+  padding: 4px 9px;
   font-size: 12px;
 }
 
@@ -368,6 +403,29 @@ a:hover {
 .btn-danger:hover {
   background: #fee4e2;
 }
+
+/* ---------- 状态圆点 ---------- */
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #98a2b3;
+}
+
+.status-ok::before { background: #12b76a; }
+.status-warn::before { background: #f79009; }
+.status-danger::before { background: #f04438; }
+.status-off::before { background: #98a2b3; }
 
 /* ---------- 表格 ---------- */
 

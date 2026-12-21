@@ -51,6 +51,17 @@ export default defineEventHandler(async (event) => {
     .from(tables.devices)
     .where(where)
 
+  // 全量统计（不受搜索条件影响），供后台概览和设备页 KPI 使用
+  const allDevices = await db
+    .select({ id: tables.devices.id, status: tables.devices.status })
+    .from(tables.devices)
+  const summary = { total: allDevices.length, online: 0, offline: 0, disabled: 0 }
+  for (const device of allDevices) {
+    if (device.status !== 'active') summary.disabled++
+    else if (openSet.has(device.id)) summary.online++
+    else summary.offline++
+  }
+
   return {
     items: rows.map(row => ({
       ...toAdminDevice(row),
@@ -58,6 +69,7 @@ export default defineEventHandler(async (event) => {
       activeTokens: counts.get(row.id) ?? 0,
     })),
     total: Number(counted[0]?.count ?? 0),
+    summary,
     limit,
     offset,
   }
