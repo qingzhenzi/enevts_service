@@ -44,8 +44,9 @@ const modelState = ref<ModelState>('idle')
 const modelError = ref('')
 const autoEnabled = ref(true)
 const busy = ref(false)
-// 识别/录入忙碌时的细进度条（0~1）：挑战往返约占前段，连拍按帧数推进，提交后停在 75% 等结果。
-const busyProgress = ref(0)
+// 结果面板（错误/成功）顶边的一条细倒计时条：随面板展示时长缩短并随面板一起消失，key 变化时重启动画。
+const resultCountKey = ref(0)
+const resultDurationMs = ref(6000)
 const credentialsInvalid = ref(false)
 const faceDetected = ref(false)
 const sleeping = ref(false)
@@ -299,8 +300,9 @@ function showResult(next: TerminalResult | null, durationMs?: number) {
     resultTimer = null
   }
   result.value = next
-  if (!next || next.tone !== 'busy') busyProgress.value = 0
   if (next && next.tone !== 'busy') {
+    resultDurationMs.value = durationMs ?? 6000
+    resultCountKey.value++
     resultTimer = setTimeout(() => {
       if (result.value === next) result.value = null
     }, durationMs ?? 6000)
@@ -822,13 +824,12 @@ function captureFrame() {
   return captureCanvas.toDataURL('image/jpeg', 0.78)
 }
 
-async function captureBurst(count: number, onProgress?: (fraction: number) => void) {
+async function captureBurst(count: number) {
   const frames: string[] = []
   for (let index = 0; index < count; index++) {
     if (index > 0) await sleep(120)
     const frame = captureFrame()
     if (frame) frames.push(frame)
-    onProgress?.((index + 1) / count)
   }
   return frames
 }
@@ -843,15 +844,12 @@ async function runFaceRecognition() {
 
   busy.value = true
   showResult({ tone: 'busy', title: '正在识别…', message: '请保持正对摄像头', personName: undefined })
-  busyProgress.value = 0.08
   try {
     const challenge = await requestFaceChallenge(current)
-    busyProgress.value = 0.2
     const frameCount = challenge.frameMode === 'off'
       ? 1
       : Math.min(12, Math.max(2, challenge.minFrames))
-    const frames = await captureBurst(frameCount, fraction => { busyProgress.value = 0.2 + 0.45 * fraction })
-    busyProgress.value = 0.75
+    const frames = await captureBurst(frameCount)
     const recognition = await submitFaceRecognition(current, challenge, frames)
 
     if (recognition.verified !== true) {
@@ -995,7 +993,6 @@ async function startEnrollment() {
   enrollmentError.value = ''
   busy.value = true
   showResult({ tone: 'busy', title: '准备录入…', message: '请正对摄像头' })
-  busyProgress.value = 0.08
   try {
     const faceReady = await waitForEnrollmentFace()
     if (!faceReady) {
@@ -1003,13 +1000,11 @@ async function startEnrollment() {
     }
 
     showResult({ tone: 'busy', title: '正在录入…', message: '请保持正对摄像头' })
-    busyProgress.value = 0.2
     const challenge = await requestFaceEnrollChallenge(current, code)
     const frameCount = challenge.frameMode === 'off'
       ? 1
       : Math.min(12, Math.max(2, challenge.minFrames))
-    const frames = await captureBurst(frameCount, fraction => { busyProgress.value = 0.2 + 0.45 * fraction })
-    busyProgress.value = 0.75
+    const frames = await captureBurst(frameCount)
     const enrolled = await submitFaceEnrollment(current, challenge, frames)
     if (enrolled.enrolled !== true) {
       throw new FaceClientError('人脸录入未完成', { traceId: enrolled.traceId })
@@ -1507,6 +1502,9 @@ onBeforeUnmount(cleanup)
         </header>
 
         <div v-if="result" class="face-bottom" :class="`is-${result.tone}`">
+          <div v-if="result.tone !== 'busy'" class="face-result-countdown" aria-hidden="true">
+            <span :key="resultCountKey" :style="{ animationDuration: `${resultDurationMs}ms` }" />
+          </div>
           <div v-if="result.tone === 'error'" class="face-error-prompt">
             <strong class="face-error-title">错误</strong>
             <span class="face-error-reason">{{ result.title }}：{{ result.message }}</span>
@@ -1523,9 +1521,6 @@ onBeforeUnmount(cleanup)
           <div v-else class="face-text-prompt">
             <strong>{{ result.title }}</strong>
             <p>{{ result.message }}</p>
-            <div v-if="result.tone === 'busy'" class="face-capture-bar" aria-hidden="true">
-              <span :style="{ width: `${Math.round(busyProgress * 100)}%` }" />
-            </div>
           </div>
         </div>
         <div v-if="!sleeping && !screenOff" class="face-scan-brand">{{ brandMark }}</div>
@@ -2099,22 +2094,43 @@ onBeforeUnmount(cleanup)
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
-/* 忙碌提示下的一条细进度条：只有一点点高，够看清连拍采到第几帧即可。 */
-.face-capture-bar {
-  width: min(220px, 55vw);
+/* 结果面板顶边的一条细倒计时条：随面板展示时长从左向右缩短，面板消失时一并消失。 */
+.face-result-countdown {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   height: 3px;
-  margin: 8px auto 0;
   overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
 }
 
-.face-capture-bar span {
+.face-result-countdown span {
   display: block;
+  width: 100%;
   height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #38bdf8, #bae6fd);
-  transition: width 0.18s ease;
+  transform-origin: left center;
+  background: #38bdf8;
+  animation-name: face-result-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.face-bottom.is-error .face-result-countdown span {
+  background: #f87171;
+}
+
+.face-bottom.is-success .face-result-countdown span {
+  background: #34d399;
+}
+
+@keyframes face-result-countdown {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
 }
 
 .face-toast {

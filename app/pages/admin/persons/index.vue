@@ -358,7 +358,6 @@ async function loadFaceDetail(personId: number) {
 }
 
 async function openFace(person: any) {
-  pendingOpenFacePageAfterConsent.value = false
   faceTarget.value = person
   faceVisible.value = true
   faceDetail.value = null
@@ -385,7 +384,6 @@ async function openFace(person: any) {
 
 function closeFace() {
   if (faceDeleting.value) return
-  pendingOpenFacePageAfterConsent.value = false
   faceVisible.value = false
   faceTarget.value = null
   faceDetail.value = null
