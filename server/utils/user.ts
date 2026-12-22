@@ -282,6 +282,7 @@ export function toAdminUser(row: Record<string, any>) {
     id: `${row.provider}:${row.externalId ?? ''}`,
     username: row.username,
     provider: row.provider,
+    hasPassword: Boolean(row.passwordHash),
     name: row.name ?? null,
     email: row.email ?? null,
     avatar: row.avatar ?? null,

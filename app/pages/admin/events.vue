@@ -41,6 +41,15 @@ const customFrom = ref(todayKey)
 const customTo = ref(todayKey)
 const page = ref(1)
 
+// 筛选收进右侧抽屉：抽屉里改的是草稿，点「查看结果」才应用，关掉抽屉不生效
+const filterDrawerOpen = ref(false)
+const draftDeviceId = ref('')
+const draftPersonId = ref('')
+const draftAnalysisWindow = ref<AnalysisWindow>('30')
+const draftDetailPreset = ref<DetailPreset>('7d')
+const draftCustomFrom = ref(todayKey)
+const draftCustomTo = ref(todayKey)
+
 const analysisDays = computed(() => {
   if (analysisWindow.value === 'month') {
     return Math.max(1, Number(todayKey.slice(8, 10)))
@@ -150,6 +159,20 @@ const exitEnabled = computed(() => insights.value?.attendanceExitEnabled !== fal
 const deviceOptions = computed<any[]>(() => deviceData.value?.items ?? [])
 const personOptions = computed<any[]>(() => personData.value?.items ?? [])
 
+const selectedDevice = computed(() => deviceOptions.value.find(device => String(device.id) === filters.deviceId) ?? null)
+const selectedPerson = computed(() => personOptions.value.find(person => String(person.id) === filters.personId) ?? null)
+const scopeLabel = computed(() => `${selectedDevice.value?.name || '全部设备'} / ${selectedPerson.value?.name || '全部人员'}`)
+const activeFilterCount = computed(() =>
+  (filters.deviceId ? 1 : 0) + (filters.personId ? 1 : 0) + (analysisWindow.value !== '30' ? 1 : 0),
+)
+const activeFilterSummary = computed(() => {
+  const parts: string[] = []
+  if (selectedDevice.value) parts.push(selectedDevice.value.name)
+  if (selectedPerson.value) parts.push(selectedPerson.value.name)
+  if (analysisWindow.value !== '30') parts.push(analysisLabel.value)
+  return parts.join(' · ')
+})
+
 const rangeOptions: Array<{ value: DetailPreset, label: string }> = [
   { value: 'today', label: '今天' },
   { value: 'yesterday', label: '昨天' },
@@ -165,6 +188,11 @@ const windowOptions: Array<{ value: AnalysisWindow, label: string }> = [
   { value: 'month', label: '本月' },
 ]
 
+const detailRangeLabel = computed(() => {
+  if (detailPreset.value === 'custom') return `${customFrom.value} 至 ${customTo.value}`
+  return rangeOptions.find(option => option.value === detailPreset.value)?.label ?? ''
+})
+
 watch(detailPreset, (value) => {
   if (value === 'custom' && (!customFrom.value || !customTo.value)) {
     customFrom.value = todayKey
@@ -173,20 +201,43 @@ watch(detailPreset, (value) => {
   page.value = 1
 })
 
-function applyFilters() {
-  page.value = 1
-  submitted.value += 1
+function openFilterDrawer() {
+  draftDeviceId.value = filters.deviceId
+  draftPersonId.value = filters.personId
+  draftAnalysisWindow.value = analysisWindow.value
+  draftDetailPreset.value = detailPreset.value
+  draftCustomFrom.value = customFrom.value
+  draftCustomTo.value = customTo.value
+  filterDrawerOpen.value = true
 }
 
-function resetFilters() {
-  filters.deviceId = ''
-  filters.personId = ''
-  analysisWindow.value = '30'
-  detailPreset.value = '7d'
-  customFrom.value = todayKey
-  customTo.value = todayKey
+function setDraftDetailPreset(value: DetailPreset) {
+  draftDetailPreset.value = value
+  if (value === 'custom' && (!draftCustomFrom.value || !draftCustomTo.value)) {
+    draftCustomFrom.value = todayKey
+    draftCustomTo.value = todayKey
+  }
+}
+
+function resetDraftFilters() {
+  draftDeviceId.value = ''
+  draftPersonId.value = ''
+  draftAnalysisWindow.value = '30'
+  draftDetailPreset.value = '7d'
+  draftCustomFrom.value = todayKey
+  draftCustomTo.value = todayKey
+}
+
+function applyDrawerFilters() {
+  filters.deviceId = draftDeviceId.value
+  filters.personId = draftPersonId.value
+  analysisWindow.value = draftAnalysisWindow.value
+  detailPreset.value = draftDetailPreset.value
+  customFrom.value = draftCustomFrom.value
+  customTo.value = draftCustomTo.value
   page.value = 1
   submitted.value += 1
+  filterDrawerOpen.value = false
 }
 
 function goPage(next: number) {
@@ -212,21 +263,15 @@ function deltaClass(delta: number) {
     <header class="page-head events-head">
       <div>
         <h1>打卡看板</h1>
-        <p class="muted">今日 / 昨日 / 本月概览、趋势图、人员热力图与打卡明细；时间按东八区（UTC+8）</p>
+        <p class="muted">今日 / 昨日 / 本月概览 · 时间按东八区（UTC+8）</p>
       </div>
       <div class="events-head-actions">
-        <span class="muted">分析窗口</span>
-        <div class="seg" role="group" aria-label="分析窗口">
-          <button
-            v-for="option in windowOptions"
-            :key="option.value"
-            type="button"
-            :class="{ active: analysisWindow === option.value }"
-            @click="analysisWindow = option.value"
-          >
-            {{ option.label }}
-          </button>
-        </div>
+        <span v-if="activeFilterSummary" class="muted filter-summary" :title="activeFilterSummary">{{ activeFilterSummary }}</span>
+        <span v-if="insights" class="muted events-updated">更新于 {{ formatDateTime(insights.generatedAt) }}</span>
+        <button class="btn btn-sm filter-btn" type="button" @click="openFilterDrawer">
+          筛选
+          <span v-if="activeFilterCount" class="filter-btn-count">{{ activeFilterCount }}</span>
+        </button>
         <NuxtLink to="/admin/attendance" class="btn btn-sm">考勤表 →</NuxtLink>
       </div>
     </header>
@@ -240,34 +285,6 @@ function deltaClass(delta: number) {
     <p v-if="insights && !exitEnabled" class="notice-inline">
       当前站点未启用离场支持：仅记录进入签到，不计算在场/未签退。
     </p>
-
-    <div class="card events-filter-card">
-      <form class="events-filter" @submit.prevent="applyFilters">
-        <label class="field-inline">
-          <span>设备</span>
-          <select v-model="filters.deviceId" class="select">
-            <option value="">全部设备</option>
-            <option v-for="device in deviceOptions" :key="device.id" :value="String(device.id)">
-              {{ device.name }}（{{ device.publicId }}）
-            </option>
-          </select>
-        </label>
-        <label class="field-inline">
-          <span>人员</span>
-          <select v-model="filters.personId" class="select">
-            <option value="">全部人员</option>
-            <option v-for="person in personOptions" :key="person.id" :value="String(person.id)">
-              {{ personLabel(person) }}
-            </option>
-          </select>
-        </label>
-        <div class="events-filter-actions">
-          <button class="btn btn-primary" type="submit">查询</button>
-          <button class="btn" type="button" @click="resetFilters">重置</button>
-          <span v-if="insights" class="muted events-updated">更新于 {{ formatDateTime(insights.generatedAt) }}</span>
-        </div>
-      </form>
-    </div>
 
     <div class="kpi-grid">
       <div class="kpi kpi-ok">
@@ -385,31 +402,9 @@ function deltaClass(delta: number) {
       <div class="card-head">
         <div>
           <h2>打卡明细</h2>
-          <p class="muted">同一人同一天合并为一组；展开可查看原始打卡与 Meta</p>
+          <p class="muted">{{ detailRangeLabel }} · {{ scopeLabel }} · 同一人同一天合并为一组</p>
         </div>
         <span class="muted">共 {{ sessionsTotal }} 组</span>
-      </div>
-
-      <div class="detail-toolbar">
-        <div class="seg" role="group" aria-label="明细时间范围">
-          <button
-            v-for="option in rangeOptions"
-            :key="option.value"
-            type="button"
-            :class="{ active: detailPreset === option.value }"
-            @click="detailPreset = option.value"
-          >
-            {{ option.label }}
-          </button>
-        </div>
-        <div v-if="detailPreset === 'custom'" class="custom-range">
-          <input v-model="customFrom" class="input" type="date" aria-label="开始日期" @change="page = 1" />
-          <span class="muted">至</span>
-          <input v-model="customTo" class="input" type="date" aria-label="结束日期" @change="page = 1" />
-        </div>
-        <span class="muted detail-hint">
-          {{ filters.deviceId || filters.personId ? '已按上方条件过滤' : '全部设备 / 全部人员' }}
-        </span>
       </div>
 
       <AttendanceSessions
@@ -423,6 +418,69 @@ function deltaClass(delta: number) {
         @page="goPage"
       />
     </div>
+
+    <el-drawer v-model="filterDrawerOpen" direction="rtl" size="min(340px, 92vw)" title="筛选与设置">
+      <div class="filter-drawer">
+        <label class="filter-field">
+          <span>设备</span>
+          <select v-model="draftDeviceId" class="select">
+            <option value="">全部设备</option>
+            <option v-for="device in deviceOptions" :key="device.id" :value="String(device.id)">
+              {{ device.name }}（{{ device.publicId }}）
+            </option>
+          </select>
+        </label>
+        <label class="filter-field">
+          <span>人员</span>
+          <select v-model="draftPersonId" class="select">
+            <option value="">全部人员</option>
+            <option v-for="person in personOptions" :key="person.id" :value="String(person.id)">
+              {{ personLabel(person) }}
+            </option>
+          </select>
+        </label>
+        <div class="filter-field">
+          <span>分析窗口</span>
+          <div class="seg seg-wrap" role="group" aria-label="分析窗口">
+            <button
+              v-for="option in windowOptions"
+              :key="option.value"
+              type="button"
+              :class="{ active: draftAnalysisWindow === option.value }"
+              @click="draftAnalysisWindow = option.value"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+        <div class="filter-field">
+          <span>明细范围</span>
+          <div class="seg seg-wrap" role="group" aria-label="明细时间范围">
+            <button
+              v-for="option in rangeOptions"
+              :key="option.value"
+              type="button"
+              :class="{ active: draftDetailPreset === option.value }"
+              @click="setDraftDetailPreset(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+        <div v-if="draftDetailPreset === 'custom'" class="custom-range filter-custom">
+          <input v-model="draftCustomFrom" class="input" type="date" aria-label="开始日期" />
+          <span class="muted">至</span>
+          <input v-model="draftCustomTo" class="input" type="date" aria-label="结束日期" />
+        </div>
+        <p class="muted filter-note">条件作用于概览、趋势、热力图与明细；点「查看结果」后生效，关闭抽屉不改变当前结果。</p>
+      </div>
+      <template #footer>
+        <div class="filter-drawer-foot">
+          <button class="btn" type="button" @click="resetDraftFilters">重置</button>
+          <button class="btn btn-primary" type="button" @click="applyDrawerFilters">查看结果</button>
+        </div>
+      </template>
+    </el-drawer>
   </section>
 </template>
 
@@ -450,6 +508,68 @@ section > .card {
 
 .legend {
   gap: 8px;
+}
+
+.filter-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.filter-field .select {
+  width: 100%;
+}
+
+.seg-wrap {
+  flex-wrap: wrap;
+}
+
+/* 抽屉里选项组平分宽度排成整齐的格子，不挤成第二行 */
+.filter-field .seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.filter-field .seg button {
+  padding: 5px 4px;
+  white-space: nowrap;
+}
+
+.filter-custom .input {
+  width: 0;
+  flex: 1;
+}
+
+.filter-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.filter-drawer-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+:deep(.el-drawer__header) {
+  margin-bottom: 6px;
+  padding: 12px 16px 0;
+}
+
+:deep(.el-drawer__body) {
+  padding: 10px 16px;
+}
+
+:deep(.el-drawer__footer) {
+  padding: 10px 16px 14px;
 }
 
 </style>

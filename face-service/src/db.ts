@@ -348,6 +348,74 @@ export class FaceStore {
     }
   }
 
+  /** 该票据最近是否已有审计行（质量/模型不匹配等辅助断言会先按错误码审计再抛错，避免重复记账） */
+  hasRecentAuditForTicket(jti: string): boolean {
+    const cutoff = Math.floor(Date.now() / 1000) - 30
+    const row = this.db.prepare('SELECT 1 AS hit FROM audit_events WHERE ticket_jti = ? AND created_at >= ? LIMIT 1')
+      .get(jti, cutoff) as { hit: number } | undefined
+    return row !== undefined
+  }
+
+  /**
+   * 人脸验证/识别统计（概览页运行分析）：按动作 × 结果分类计数，并按设备、失败原因拆分。
+   * 成功 = match / identified；重复 = 回执重放（receipt_replayed）与票据复用（ticket_reused）；
+   * 其余皆失败，失败原因取 outcome，outcome=error 时取 meta.reason（具体错误码）。
+   */
+  verifyStats(sinceSec: number) {
+    const since = Number.isFinite(sinceSec) && sinceSec > 0 ? Math.floor(sinceSec) : 0
+    const rows = this.db.prepare(`
+      SELECT action, outcome, device_ref, meta FROM audit_events
+      WHERE action IN ('verify', 'identify') AND created_at >= ?
+    `).all(since) as Array<{ action: string, outcome: string, device_ref: string | null, meta: string | null }>
+
+    const successOutcomes = new Set(['match', 'identified'])
+    const duplicateOutcomes = new Set(['receipt_replayed', 'ticket_reused'])
+    const actions: Record<string, { success: number, failure: number, duplicates: number, total: number }> = {
+      verify: { success: 0, failure: 0, duplicates: 0, total: 0 },
+      identify: { success: 0, failure: 0, duplicates: 0, total: 0 },
+    }
+    const reasonMap = new Map<string, number>()
+    const deviceMap = new Map<string, { deviceRef: string | null, action: string, success: number, failure: number, duplicates: number }>()
+
+    for (const row of rows) {
+      const bucket = actions[row.action] ?? (actions[row.action] = { success: 0, failure: 0, duplicates: 0, total: 0 })
+      bucket.total++
+      const kind = successOutcomes.has(row.outcome)
+        ? 'success' as const
+        : duplicateOutcomes.has(row.outcome) ? 'duplicates' as const : 'failure' as const
+      bucket[kind]++
+
+      if (kind === 'failure') {
+        let reason = row.outcome
+        if (row.outcome === 'error' && row.meta) {
+          try {
+            const meta = JSON.parse(row.meta) as { reason?: unknown }
+            if (typeof meta.reason === 'string' && meta.reason) reason = meta.reason
+          } catch { /* meta 损坏时用 outcome 兜底 */ }
+        }
+        const key = `${row.action}\u0000${reason}`
+        reasonMap.set(key, (reasonMap.get(key) ?? 0) + 1)
+      }
+
+      const deviceKey = `${row.device_ref ?? ''}\u0000${row.action}`
+      const device = deviceMap.get(deviceKey) ?? { deviceRef: row.device_ref, action: row.action, success: 0, failure: 0, duplicates: 0 }
+      device[kind]++
+      deviceMap.set(deviceKey, device)
+    }
+
+    return {
+      since,
+      actions,
+      byReason: [...reasonMap.entries()]
+        .map(([key, count]) => {
+          const [action, reason] = key.split('\u0000')
+          return { action: action ?? '', reason: reason ?? '', count }
+        })
+        .sort((a, b) => b.count - a.count),
+      byDevice: [...deviceMap.values()],
+    }
+  }
+
   pruneAudit(days: number): number {
     if (!Number.isFinite(days) || days <= 0) return 0
     const cutoff = Math.floor(Date.now() / 1000) - Math.floor(days * 86_400)

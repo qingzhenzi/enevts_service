@@ -44,7 +44,7 @@ from .errors import (
     UnsupportedMediaType,
 )
 from .log import JsonLogger
-from .metrics import Metrics
+from .metrics import Metrics, process_resources
 from .pool import AnalysisPool
 
 _ALLOWED_PURPOSES = ("enroll", "verify", "identify")
@@ -299,6 +299,7 @@ class EngineRequestHandler(BaseHTTPRequestHandler):
                 "timeoutMs": server.config.timeout_ms,
             },
             "metrics": server.metrics.snapshot(),
+            "resources": process_resources(),
         }
         self._send_json(200 if ready else 503, payload)
 

@@ -1213,6 +1213,119 @@ export async function getFaceServiceStatus() {
   }
 }
 
+export interface FaceServiceResources {
+  cpuPercent: number
+  cpuMaxPercent: number | null
+  rssBytes: number
+  rssMaxBytes: number | null
+  engine: {
+    cpuPercent: number
+    cpuMaxPercent: number | null
+    rssBytes: number
+    rssMaxBytes: number | null
+  } | null
+  totalCpuPercent: number
+  totalCpuMaxPercent: number | null
+  totalMemBytes: number
+}
+
+/** 人脸服务 + 人脸引擎资源占用（/health 最近 30 秒窗口汇总：平均 + 峰值）；不可达/未启用返回 null */
+export async function faceResources(): Promise<FaceServiceResources | null> {
+  if (!isFaceEnabled()) return null
+
+  let config: FaceControlConfig
+  try {
+    config = getFaceControlConfig()
+  } catch {
+    return null
+  }
+
+  try {
+    const response = await fetch(`${config.serviceUrl}/health`, {
+      signal: AbortSignal.timeout(2_000),
+    })
+    if (!response.ok) return null
+    const health: any = await response.json()
+    const raw = health?.resources
+    if (!raw || typeof raw.cpuPercent !== 'number') return null
+    const num = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+    const engineRaw = raw.engine
+    return {
+      cpuPercent: raw.cpuPercent,
+      cpuMaxPercent: num(raw.cpuMaxPercent),
+      rssBytes: typeof raw.rssBytes === 'number' ? raw.rssBytes : 0,
+      rssMaxBytes: num(raw.rssMaxBytes),
+      engine: engineRaw && typeof engineRaw.cpuPercent === 'number'
+        ? {
+            cpuPercent: engineRaw.cpuPercent,
+            cpuMaxPercent: num(engineRaw.cpuMaxPercent),
+            rssBytes: typeof engineRaw.rssBytes === 'number' ? engineRaw.rssBytes : 0,
+            rssMaxBytes: num(engineRaw.rssMaxBytes),
+          }
+        : null,
+      totalCpuPercent: typeof raw.totalCpuPercent === 'number'
+        ? raw.totalCpuPercent
+        : raw.cpuPercent + (typeof engineRaw?.cpuPercent === 'number' ? engineRaw.cpuPercent : 0),
+      totalCpuMaxPercent: num(raw.totalCpuMaxPercent),
+      totalMemBytes: typeof raw.totalMemBytes === 'number'
+        ? raw.totalMemBytes
+        : (typeof raw.rssBytes === 'number' ? raw.rssBytes : 0) + (typeof engineRaw?.rssBytes === 'number' ? engineRaw.rssBytes : 0),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 人脸验证/识别统计（概览页运行分析用）：以 admin_stats 票据向人脸服务索要
+ * since（秒级时间戳）以来的聚合：按动作的成功/失败/重复次数、失败原因分布、每设备拆分。
+ * 人脸服务不可达时返回 reachable=false 与全零结构，页面照常降级展示。
+ */
+export async function getFaceServiceVerifyStats(sinceSec: number) {
+  const empty = {
+    reachable: false,
+    actions: {} as Record<string, { success: number, failure: number, duplicates: number, total: number }>,
+    byReason: [] as Array<{ action: string, reason: string, count: number }>,
+    byDevice: [] as Array<{ deviceRef: string | null, action: string, success: number, failure: number, duplicates: number }>,
+  }
+  if (!isFaceEnabled()) return empty
+
+  let config: FaceControlConfig
+  try {
+    config = getFaceControlConfig()
+  } catch {
+    return empty
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000)
+  const requestToken = issueFaceAdminRequest({
+    sub: 'stats',
+    jti: token(18),
+    purpose: 'admin_stats',
+    iat: nowSec,
+    exp: nowSec + 60,
+  }, config.ticketPrivateKey, config.ticketKid ?? undefined)
+
+  try {
+    const response = await fetch(`${config.serviceUrl}/v1/admin/stats?since=${Math.floor(sinceSec)}`, {
+      headers: { authorization: `Bearer ${requestToken}` },
+      signal: AbortSignal.timeout(3_000),
+    })
+    if (!response.ok) return empty
+    const body: any = await response.json()
+    const verifyStats = body?.verifyStats
+    if (!verifyStats || body?.ok !== true) return empty
+    return {
+      reachable: true,
+      actions: verifyStats.actions ?? {},
+      byReason: Array.isArray(verifyStats.byReason) ? verifyStats.byReason : [],
+      byDevice: Array.isArray(verifyStats.byDevice) ? verifyStats.byDevice : [],
+    }
+  } catch {
+    return empty
+  }
+}
+
 /**
  * 网页设置 1:N 开关/白名单。
  *

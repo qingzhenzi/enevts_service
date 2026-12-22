@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
@@ -21,8 +21,10 @@ export default defineEventHandler(async (event) => {
     )`)
   }
 
-  const action = String(query.action ?? '').trim()
-  if (action) conditions.push(eq(tables.auditEvents.action, action))
+  // action 支持逗号分隔多值（如概览登录卡片跳转：auth.login,auth.login.totp）
+  const actions = String(query.action ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  if (actions.length === 1) conditions.push(eq(tables.auditEvents.action, actions[0]))
+  else if (actions.length > 1) conditions.push(inArray(tables.auditEvents.action, actions))
 
   const outcome = String(query.outcome ?? '').trim()
   if (outcome) {

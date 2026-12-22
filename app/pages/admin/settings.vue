@@ -303,10 +303,10 @@ async function save() {
             />
 
             <el-form label-position="top" @submit.prevent>
-              <el-form-item label="开启 1:N 人脸识别（关闭时只允许 1:1）">
+              <el-form-item label="开启 1:N 人脸识别（默认启用；关闭后只允许 1:1）">
                 <el-switch v-model="faceForm.enabled" />
                 <span class="muted" style="margin-left: 10px; font-size: 12px;">
-                  L2 设备始终关闭 1:N，仅 1:1 + 卡/PIN。
+                  默认启用 1:N 纯刷脸；1:1（人员 UID 核验）是可按设备在终端侧选择的可选模式。L2 设备始终关闭 1:N，仅 1:1 + 卡/PIN。
                 </span>
               </el-form-item>
               <el-form-item label="允许检索的分组白名单（逗号分隔；留空表示所有分组）">

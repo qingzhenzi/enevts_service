@@ -9,6 +9,17 @@ export default defineEventHandler(async (event) => {
 
   const result = await consumeFaceReceipt({ device, receipt, expectedPurpose: 'enroll' })
 
+  const auditPersonId = (result as any).personId ?? (result as any).person?.id ?? null
+  event.context.audit = {
+    targetId: auditPersonId,
+    meta: {
+      devicePublicId: device.publicId,
+      subjectId: (result as any).subjectId ?? (result as any).person?.subjectId ?? null,
+      enrolled: result.enrolled === true,
+      decision: result.decision ?? null,
+    },
+  }
+
   log.info('device.face.enroll_result', {
     device: device.publicId,
     enrolled: result.enrolled === true,

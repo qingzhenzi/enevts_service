@@ -127,6 +127,27 @@
       "when": 1797377715739,
       "tag": "0017_bitter_hairball",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797841307490,
+      "tag": "0018_mighty_pride",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797842351982,
+      "tag": "0019_violet_joystick",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797933996757,
+      "tag": "0020_smooth_starhawk",
+      "breakpoints": true
     }
   ]
 }

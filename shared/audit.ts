@@ -25,6 +25,10 @@ const RULES: AuditRule[] = [
   { method: 'PATCH', pattern: /^\/api\/admin\/persons\/(\d+)$/, action: 'person.update', targetType: 'person', targetIdGroup: 1 },
   { method: 'DELETE', pattern: /^\/api\/admin\/persons\/(\d+)\/face$/, action: 'person.face.delete', targetType: 'person', targetIdGroup: 1 },
   { method: 'POST', pattern: /^\/api\/admin\/persons\/(\d+)\/face\/enroll-code$/, action: 'person.face.enroll_code', targetType: 'person', targetIdGroup: 1 },
+  // 设备侧人脸登记链路（低频、权责相关）：票据签发与登记完成要留痕；
+  // 高频的 verify/identify 挑战与结果不进审计表（在打卡记录/事件与人脸服务审计中）。
+  { method: 'POST', pattern: /^\/api\/device\/face\/enroll-ticket$/, action: 'person.face.enroll_ticket', targetType: 'person' },
+  { method: 'POST', pattern: /^\/api\/device\/face\/enroll-result$/, action: 'person.face.enroll', targetType: 'person' },
   { method: 'PATCH', pattern: /^\/api\/admin\/face\/identify$/, action: 'face.identify.update', targetType: 'face' },
 
   { method: 'POST', pattern: /^\/api\/admin\/automation\/rules$/, action: 'automation.rule.create', targetType: 'rule' },
@@ -60,6 +64,7 @@ const RULES: AuditRule[] = [
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'auth.login': '登录',
   'auth.login.totp': '登录（动态码）',
+  'auth.login.microsoft': '登录（Microsoft）',
   'auth.logout': '退出登录',
   'auth.setup': '初始化管理员',
   'auth.password.change': '修改密码',
@@ -80,6 +85,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'person.update': '修改人员',
   'person.face.delete': '删除人脸',
   'person.face.enroll_code': '生成人脸登记码',
+  'person.face.enroll_ticket': '签发人脸登记票据',
+  'person.face.enroll': '完成人脸登记',
   'face.identify.update': '修改 1:N 识别配置',
   'settings.update': '修改系统设置',
   'automation.rule.create': '创建联动规则',

@@ -45,6 +45,20 @@ export default defineOAuthMicrosoftEventHandler({
       user: appUser,
     })
 
+    // OAuth 登录是 GET 回调，不在审计中间件的写请求规则内，须显式留痕（含自动开通新用户）。
+    await recordAuditEvent({
+      actorId: appUser.dbId ?? null,
+      actorName: appUser.name || null,
+      actorEmail: appUser.email || null,
+      action: 'auth.login.microsoft',
+      targetType: 'user',
+      targetId: appUser.dbId ?? null,
+      outcome: 'success',
+      ip: (event.context as any).clientIp ?? null,
+      requestId: (event.context as any).trace?.traceId ?? null,
+      meta: { provisionedNewUser: !existing, superAdmin },
+    })
+
     setCookie(event, I18N_LOCALE_COOKIE, resolveSupportedLocale(appUser.locale), {
       path: '/',
       sameSite: 'lax',
@@ -56,6 +70,15 @@ export default defineOAuthMicrosoftEventHandler({
 
   onError(event, error) {
     console.error('[Microsoft OAuth]', error)
+
+    void recordAuditEvent({
+      action: 'auth.login.microsoft',
+      targetType: 'user',
+      outcome: 'failure',
+      ip: (event.context as any).clientIp ?? null,
+      requestId: (event.context as any).trace?.traceId ?? null,
+      meta: { message: String((error as any)?.message ?? error).slice(0, 300) },
+    })
 
     return sendRedirect(event, '/login?error=microsoft')
   }

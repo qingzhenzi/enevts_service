@@ -251,6 +251,15 @@ a:hover {
   transform: rotate(180deg);
 }
 
+/* 桌面端面板不产生盒子；移动端它变成覆盖在内容之上的导航层 */
+.sidebar-panel {
+  display: contents;
+}
+
+.nav-backdrop {
+  display: none;
+}
+
 .main {
   flex: 1;
   min-width: 0;
@@ -572,46 +581,71 @@ a:hover {
     flex-direction: column;
   }
 
+  /* 顶栏吸顶；展开的导航是覆盖层，不把下面的正文顶开 */
   .sidebar {
     width: 100%;
     flex: 0 0 auto;
     height: auto;
-    position: static;
+    position: sticky;
+    top: 0;
+    z-index: 60;
     flex-direction: column;
     align-items: stretch;
     flex-wrap: nowrap;
     gap: 0;
-    padding: 12px 16px;
+    padding: 10px 16px;
+    /* 覆盖层面板要溢出顶栏显示，不能被桌面端的纵向滚动裁掉；面板自身可滚动 */
+    overflow: visible;
   }
 
   .sidebar .sidebar-toggle {
     display: inline-flex;
   }
 
-  .nav {
+  .sidebar-panel {
     display: none;
-    flex-direction: column;
-    gap: 4px;
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid #1d2939;
   }
 
-  .sidebar.is-open .nav {
+  .sidebar.is-open .sidebar-panel {
     display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100dvh - 52px);
+    overflow-y: auto;
+    background: #101828;
+    padding: 10px 16px 16px;
+    border-top: 1px solid #1d2939;
+    border-radius: 0 0 12px 12px;
+    box-shadow: 0 18px 36px rgba(16, 24, 40, 0.35);
+  }
+
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    padding: 0;
+    border: 0;
+    background: rgba(16, 24, 40, 0.45);
+    cursor: pointer;
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   .sidebar-footer {
-    display: none;
+    display: flex;
     margin: 12px 0 0;
   }
 
-  .sidebar.is-open .sidebar-footer {
-    display: flex;
-  }
-
   .main {
-    padding: 20px 16px 48px;
+    padding: 12px 12px 40px;
   }
 
   .search {
@@ -1183,35 +1217,32 @@ a:hover {
   box-shadow: var(--shadow);
 }
 
-.events-filter-card {
-  padding: 8px 10px;
+/* 筛选收进右侧抽屉（见 events.vue 的 el-drawer）；页内只留一个按钮和一行摘要 */
+.filter-btn {
+  position: relative;
 }
 
-.events-filter {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.events-filter .field-inline {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 190px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.events-filter .field-inline .select {
-  min-width: 220px;
-}
-
-.events-filter-actions {
-  display: flex;
+.filter-btn-count {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.filter-summary {
+  overflow: hidden;
+  max-width: 340px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .events-updated {
@@ -1239,7 +1270,7 @@ a:hover {
 .kpi {
   position: relative;
   overflow: hidden;
-  padding: 7px 10px 6px;
+  padding: 5px 10px 4px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -1264,8 +1295,8 @@ a:hover {
 }
 
 .kpi-value {
-  margin: 1px 0 0;
-  font-size: 20px;
+  margin: 0;
+  font-size: 18px;
   font-weight: 650;
   line-height: 1.2;
   letter-spacing: -0.5px;
@@ -1378,7 +1409,7 @@ a:hover {
   display: flex;
   align-items: flex-end;
   gap: 3px;
-  height: 96px;
+  height: 76px;
   padding: 4px 2px 0;
   border-bottom: 1px solid var(--border);
 }
@@ -1992,22 +2023,8 @@ a:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .events-filter .field-inline {
-    min-width: 0;
-    flex: 1 1 160px;
-  }
-
-  .events-filter .field-inline .select {
-    min-width: 0;
-  }
-
-  .events-filter-actions {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .events-updated {
-    margin-left: auto;
+  .filter-summary {
+    max-width: none;
   }
 
   .detail-hint {

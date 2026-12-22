@@ -159,7 +159,7 @@ bun run dev
 
 ## 生产部署（Docker Compose）
 
-控制面 + 人脸服务 + 真实 SeetaFace6 引擎 + Caddy 反代有一套完整编排，步骤、验证清单、备份和回滚见 [deploy/README.md](deploy/README.md)。
+控制面 + 人脸服务 + 真实 SeetaFace6 引擎 + Caddy 反代有一套完整编排，步骤、验证清单、备份和回滚见 [deploy/README.md](deploy/README.md)。不用 Docker 的源码直跑路径（Node 构建产物 + Python 引擎 + systemd）见 [docs/source-deploy.md](docs/source-deploy.md)。
 
 正式发布建议使用预构建镜像和私有仓库，构建保护与发布步骤见 [docs/release.md](docs/release.md)。生产镜像只运行编译/压缩后的代码：控制面不携带 source map，人脸服务运行 bytenode 字节码，人脸引擎运行 Nuitka 原生二进制。
 

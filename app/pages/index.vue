@@ -16,8 +16,6 @@ const { data: me } = await useAsyncData('home-me', async () => {
 const currentUser = computed(() => me.value?.user ?? user.value)
 const isAdmin = computed(() => currentUser.value?.role === 'admin' || currentUser.value?.role === 'superadmin')
 
-const features = ['刷脸打卡', '设备令牌 + HMAC 签名', '考勤统计与导出']
-
 async function logout() {
   await $fetch('/auth/logout', { method: 'POST' })
   await clear()
@@ -34,14 +32,11 @@ async function logout() {
       </div>
     </div>
 
-    <ul class="home-features">
-      <li v-for="item in features" :key="item">{{ item }}</li>
-    </ul>
-
     <template v-if="currentUser">
       <p class="home-account">当前账号：{{ currentUser.email }}</p>
       <div class="home-actions">
         <NuxtLink v-if="isAdmin" class="btn btn-primary" to="/admin">进入管理后台</NuxtLink>
+        <NuxtLink class="btn" to="/account">账户管理</NuxtLink>
         <button class="btn" type="button" @click="logout">退出登录</button>
       </div>
     </template>
@@ -94,26 +89,10 @@ async function logout() {
   margin-top: 2px;
 }
 
-.home-features {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 16px 0;
-  padding: 0;
-}
-
-.home-features li {
-  font-size: 12px;
-  color: var(--accent-dark);
-  background: var(--el-color-primary-light-9);
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-
 .home-account {
   color: var(--muted);
   font-size: 13px;
+  margin-top: 16px;
 }
 
 .home-actions {

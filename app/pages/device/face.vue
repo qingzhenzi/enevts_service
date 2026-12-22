@@ -44,6 +44,8 @@ const modelState = ref<ModelState>('idle')
 const modelError = ref('')
 const autoEnabled = ref(true)
 const busy = ref(false)
+// 识别/录入忙碌时的细进度条（0~1）：挑战往返约占前段，连拍按帧数推进，提交后停在 75% 等结果。
+const busyProgress = ref(0)
 const credentialsInvalid = ref(false)
 const faceDetected = ref(false)
 const sleeping = ref(false)
@@ -56,6 +58,18 @@ const enrollmentOpen = ref(false)
 const enrollmentCode = ref('')
 const enrollmentError = ref('')
 const enrollCodeInput = ref<HTMLInputElement | null>(null)
+// 管理员后台「临时人脸页」签发的登记码经 sessionStorage/?enrollCode= 带入，消费一次即删。
+const route = useRoute()
+const PENDING_ENROLL_CODE_KEY = 'enevts.pendingEnrollCode'
+// 后台「临时终端」按钮签发的临时凭据经 sessionStorage 带入，自动注册并在到期时自动退出；
+// 到期信息只存过期时间与设备标识（不存密钥），供本页和其他后台页面显示可用时间。
+const TEMP_TERMINAL_KEY = 'enevts.pendingTempTerminal'
+const TEMP_TERMINAL_PENDING_KEY = 'enevts.pendingTempTerminal:pending'
+const TEMP_TERMINAL_INFO_KEY = 'enevts.temp-terminal.v1'
+const tempExpiresAt = ref(0)
+const autoFilledEnrollCode = ref(false)
+let pendingEnrollCodeConsumed = false
+let pendingAutoEnrollStart = false
 
 const SHORTCUT_COUNT = 5
 const SHORTCUT_WINDOW_MS = 3000
@@ -137,6 +151,13 @@ const dateText = computed(() => new Intl.DateTimeFormat('zh-CN', {
 }).format(clockNow.value))
 
 const modeLabel = computed(() => config.value?.mode === 'verify' ? '1:1' : '1:N')
+
+const tempExpiresText = computed(() => tempExpiresAt.value
+  ? new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai' }).format(tempExpiresAt.value)
+  : '')
+const tempRemainingMinutes = computed(() => tempExpiresAt.value
+  ? Math.max(0, Math.ceil((tempExpiresAt.value - clockNow.value) / 60_000))
+  : 0)
 
 const modeParameters = computed(() => {
   const meta = config.value?.meta ?? {}
@@ -278,6 +299,7 @@ function showResult(next: TerminalResult | null, durationMs?: number) {
     resultTimer = null
   }
   result.value = next
+  if (!next || next.tone !== 'busy') busyProgress.value = 0
   if (next && next.tone !== 'busy') {
     resultTimer = setTimeout(() => {
       if (result.value === next) result.value = null
@@ -800,12 +822,13 @@ function captureFrame() {
   return captureCanvas.toDataURL('image/jpeg', 0.78)
 }
 
-async function captureBurst(count: number) {
+async function captureBurst(count: number, onProgress?: (fraction: number) => void) {
   const frames: string[] = []
   for (let index = 0; index < count; index++) {
     if (index > 0) await sleep(120)
     const frame = captureFrame()
     if (frame) frames.push(frame)
+    onProgress?.((index + 1) / count)
   }
   return frames
 }
@@ -820,12 +843,15 @@ async function runFaceRecognition() {
 
   busy.value = true
   showResult({ tone: 'busy', title: '正在识别…', message: '请保持正对摄像头', personName: undefined })
+  busyProgress.value = 0.08
   try {
     const challenge = await requestFaceChallenge(current)
+    busyProgress.value = 0.2
     const frameCount = challenge.frameMode === 'off'
       ? 1
       : Math.min(12, Math.max(2, challenge.minFrames))
-    const frames = await captureBurst(frameCount)
+    const frames = await captureBurst(frameCount, fraction => { busyProgress.value = 0.2 + 0.45 * fraction })
+    busyProgress.value = 0.75
     const recognition = await submitFaceRecognition(current, challenge, frames)
 
     if (recognition.verified !== true) {
@@ -930,12 +956,12 @@ async function waitForEnrollmentFace(timeoutMs = 15000) {
   return false
 }
 
-function openEnrollmentPrompt() {
+function openEnrollmentPrompt(prefillCode = '') {
   if (!config.value || busy.value) return
   wakeScreen()
   autoBeforeEnrollment = autoEnabled.value
   autoEnabled.value = false
-  enrollmentCode.value = ''
+  enrollmentCode.value = prefillCode
   enrollmentError.value = ''
   enrollmentOpen.value = true
   void nextTick(() => enrollCodeInput.value?.focus())
@@ -944,6 +970,8 @@ function openEnrollmentPrompt() {
 function closeEnrollmentPrompt() {
   enrollmentOpen.value = false
   enrollmentError.value = ''
+  autoFilledEnrollCode.value = false
+  pendingAutoEnrollStart = false
   autoEnabled.value = autoBeforeEnrollment
 }
 
@@ -967,6 +995,7 @@ async function startEnrollment() {
   enrollmentError.value = ''
   busy.value = true
   showResult({ tone: 'busy', title: '准备录入…', message: '请正对摄像头' })
+  busyProgress.value = 0.08
   try {
     const faceReady = await waitForEnrollmentFace()
     if (!faceReady) {
@@ -974,11 +1003,13 @@ async function startEnrollment() {
     }
 
     showResult({ tone: 'busy', title: '正在录入…', message: '请保持正对摄像头' })
+    busyProgress.value = 0.2
     const challenge = await requestFaceEnrollChallenge(current, code)
     const frameCount = challenge.frameMode === 'off'
       ? 1
       : Math.min(12, Math.max(2, challenge.minFrames))
-    const frames = await captureBurst(frameCount)
+    const frames = await captureBurst(frameCount, fraction => { busyProgress.value = 0.2 + 0.45 * fraction })
+    busyProgress.value = 0.75
     const enrolled = await submitFaceEnrollment(current, challenge, frames)
     if (enrolled.enrolled !== true) {
       throw new FaceClientError('人脸录入未完成', { traceId: enrolled.traceId })
@@ -1008,6 +1039,173 @@ async function startEnrollment() {
     busy.value = false
   }
 }
+
+// 消费后台「临时打开人脸页」带进来的登记码：本页未配置终端时先放回存储，
+// 配置完成（watch config)后自动打开录入并填码；摄像头+模型就绪后自动开始采集。
+function restoreTempInfo() {
+  let raw = ''
+  try { raw = localStorage.getItem(TEMP_TERMINAL_INFO_KEY) || '' } catch { return }
+  if (!raw) return
+  try {
+    const info = JSON.parse(raw)
+    const exp = new Date(info.expiresAt || '').getTime()
+    const saved = config.value
+    const isTempConfig = Boolean(saved && info.devicePublicId && saved.devicePublicId === info.devicePublicId)
+    if (!Number.isFinite(exp) || exp <= Date.now()) {
+      try { localStorage.removeItem(TEMP_TERMINAL_INFO_KEY) } catch { /* ignore */ }
+      // 只清掉临时终端自己的登录态；若浏览器里已手动注册过真实设备则保留。
+      if (isTempConfig) {
+        clearFaceClientStorage()
+        config.value = null
+      }
+      return
+    }
+    if (isTempConfig) tempExpiresAt.value = exp
+  } catch { /* ignore */ }
+}
+
+function readPendingTempRaw(): string {
+  try {
+    const own = sessionStorage.getItem(TEMP_TERMINAL_KEY) || ''
+    if (own) return own
+  } catch { /* ignore */ }
+  // 同源 localStorage 是主兜底：opener 被 rel=noopener 等切断时凭据仍能跨标签到达。
+  try {
+    const shared = localStorage.getItem(TEMP_TERMINAL_KEY) || ''
+    if (shared) return shared
+  } catch { /* ignore */ }
+  try {
+    const opener = window.opener as Window | null
+    if (opener && !opener.closed) return opener.sessionStorage.getItem(TEMP_TERMINAL_KEY) || ''
+  } catch { /* ignore */ }
+  return ''
+}
+
+function clearPendingTempRaw() {
+  try { sessionStorage.removeItem(TEMP_TERMINAL_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(TEMP_TERMINAL_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(TEMP_TERMINAL_PENDING_KEY) } catch { /* ignore */ }
+  try { window.opener?.sessionStorage?.removeItem(TEMP_TERMINAL_KEY) } catch { /* ignore */ }
+}
+
+function hasFreshTempPendingMarker(): boolean {
+  try {
+    const markedAt = Number(localStorage.getItem(TEMP_TERMINAL_PENDING_KEY) || 0)
+    return Number.isFinite(markedAt) && markedAt > 0 && Date.now() - markedAt < 30_000
+  }
+  catch {
+    return false
+  }
+}
+
+async function consumePendingTempTerminal(): Promise<boolean> {
+  let raw = readPendingTempRaw()
+  const openerAlive = (() => { try { return !!(window.opener && !window.opener.closed) } catch { return false } })()
+  if (!raw && (openerAlive || hasFreshTempPendingMarker())) {
+    // 后台先同步开窗/标记、再异步签发：凭据数秒内落到本标签或同源 localStorage，轮询等待其到达后自动注册进扫描页。
+    for (let i = 0; i < 30 && !raw; i++) {
+      await new Promise(resolve => setTimeout(resolve, 400))
+      raw = readPendingTempRaw()
+    }
+  }
+  if (!raw) return false
+  clearPendingTempRaw()
+  try {
+    const pending = JSON.parse(raw)
+    const exp = new Date(pending.expiresAt || '').getTime()
+    if (!pending.token || !Number.isFinite(exp) || exp <= Date.now()) {
+      showToast('临时终端授权已过期', '请回到人员库重新点「临时终端」签发')
+      return false
+    }
+    const next = await registerFaceClient({
+      deviceToken: String(pending.token),
+      // 只带令牌：密钥由 registerFaceClient 凭令牌自动拉取（限时临时令牌专用口）。
+      hmacSecret: String(pending.secret || ''),
+      // 模式/方向由后台点「临时终端」弹窗时选定并随凭据带入；旧凭据无此字段时默认自动识别、进入方向。
+      mode: pending.mode === 'verify' ? 'verify' : 'identify',
+      personUid: String(pending.personUid || ''),
+      direction: pending.direction === 'out' ? 'out' : 'in',
+    })
+    tempExpiresAt.value = exp
+    try {
+      localStorage.setItem(TEMP_TERMINAL_INFO_KEY, JSON.stringify({
+        expiresAt: new Date(exp).toISOString(),
+        devicePublicId: next.devicePublicId,
+      }))
+    } catch { /* ignore */ }
+    config.value = next
+    credentialsInvalid.value = false
+    showToast('临时终端已自动登录', `有效至 ${tempExpiresText.value}，到期后自动退出`)
+    return true
+  }
+  catch (error) {
+    showToast('临时终端授权失败', errorMessageWithTrace(error))
+    return false
+  }
+}
+
+function expireTempTerminal() {
+  clearFaceClientStorage()
+  try { localStorage.removeItem(TEMP_TERMINAL_INFO_KEY) } catch { /* ignore */ }
+  tempExpiresAt.value = 0
+  config.value = null
+  autoEnabled.value = false
+  credentialsInvalid.value = false
+  sleeping.value = false
+  screenOff.value = false
+  stopCamera()
+  showResult(null)
+  showToast('临时终端已到期', '临时授权已自动退出，如需继续使用请回到人员库重新签发', 6000)
+}
+
+function checkTempExpiry() {
+  if (tempExpiresAt.value && Date.now() >= tempExpiresAt.value) expireTempTerminal()
+}
+
+function consumePendingEnrollCode() {
+  if (pendingEnrollCodeConsumed || busy.value || settingsOpen.value) return
+  let code = ''
+  try {
+    code = sessionStorage.getItem(PENDING_ENROLL_CODE_KEY) || ''
+    if (code) sessionStorage.removeItem(PENDING_ENROLL_CODE_KEY)
+  }
+  catch { /* ignore */ }
+  if (!code) {
+    const raw = route.query.enrollCode ?? route.query.code
+    const fromQuery = Array.isArray(raw) ? raw[0] : raw
+    if (typeof fromQuery === 'string') code = fromQuery
+    if (code) {
+      try {
+        const url = new URL(location.href)
+        url.searchParams.delete('enrollCode')
+        url.searchParams.delete('code')
+        history.replaceState(null, '', url.toString())
+      }
+      catch { /* ignore */ }
+    }
+  }
+  if (!code) return
+  if (!config.value) {
+    try { sessionStorage.setItem(PENDING_ENROLL_CODE_KEY, code) } catch { /* ignore */ }
+    showToast('登记码已收到', '请先完成本页终端配置；配置后会自动打开录入并填好登记码')
+    return
+  }
+  pendingEnrollCodeConsumed = true
+  pendingAutoEnrollStart = true
+  autoFilledEnrollCode.value = true
+  openEnrollmentPrompt(code)
+  showToast('已自动填入登记码', '正对摄像头，马上开始采集')
+}
+
+watch(config, (value) => {
+  if (value) consumePendingEnrollCode()
+})
+
+watch([cameraReady, modelState], ([ready, ms]) => {
+  if (!pendingAutoEnrollStart || !ready || ms !== 'ready') return
+  pendingAutoEnrollStart = false
+  void startEnrollment()
+})
 
 function handleShortcut(event: KeyboardEvent) {
   if (!config.value || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
@@ -1150,6 +1348,11 @@ async function saveSettings() {
     })
     config.value = next
     credentialsInvalid.value = false
+    // 手动填写凭据保存后不再是临时终端，清掉临时到期信息。
+    if (tempExpiresAt.value) {
+      tempExpiresAt.value = 0
+      try { localStorage.removeItem(TEMP_TERMINAL_INFO_KEY) } catch { /* ignore */ }
+    }
     formError.value = ''
     settingsOpen.value = false
     autoEnabled.value = true
@@ -1221,12 +1424,14 @@ function cleanup() {
   landmarker = null
 }
 
-onMounted(() => {
+onMounted(async () => {
   config.value = loadFaceClientConfig()
+  restoreTempInfo()
   ensureAudioContext()
   booted.value = true
   clockTimer = setInterval(() => {
     clockNow.value = Date.now()
+    checkTempExpiry()
     checkIdleState()
   }, 1000)
   window.addEventListener('keydown', handleShortcut)
@@ -1242,7 +1447,9 @@ onMounted(() => {
   configPollTimer = setInterval(() => {
     void refreshTerminalConfig()
   }, CONFIG_POLL_INTERVAL_MS)
+  await consumePendingTempTerminal()
   if (config.value) void startTerminal()
+  consumePendingEnrollCode()
 })
 
 onBeforeUnmount(cleanup)
@@ -1288,6 +1495,7 @@ onBeforeUnmount(cleanup)
             <div>
               <strong>{{ displayLabel }}</strong>
               <span>{{ modeLabel }} · {{ modeParameters }}</span>
+              <span v-if="tempExpiresAt" class="temp-terminal-hint">⚠ 临时终端 · 有效至 {{ tempExpiresText }}（剩余约 {{ tempRemainingMinutes }} 分钟）</span>
             </div>
           </div>
           <div class="face-top-actions">
@@ -1315,6 +1523,9 @@ onBeforeUnmount(cleanup)
           <div v-else class="face-text-prompt">
             <strong>{{ result.title }}</strong>
             <p>{{ result.message }}</p>
+            <div v-if="result.tone === 'busy'" class="face-capture-bar" aria-hidden="true">
+              <span :style="{ width: `${Math.round(busyProgress * 100)}%` }" />
+            </div>
           </div>
         </div>
         <div v-if="!sleeping && !screenOff" class="face-scan-brand">{{ brandMark }}</div>
@@ -1335,11 +1546,11 @@ onBeforeUnmount(cleanup)
               <span>设备 Token</span>
               <input v-model="form.deviceToken" class="face-input" placeholder="evt_..." autocomplete="off" />
             </label>
-            <label class="face-field">
-              <span>设备 HMAC 密钥</span>
-              <input v-model="form.hmacSecret" class="face-input" type="password" placeholder="创建或重置设备凭据时显示一次" autocomplete="off" />
-            </label>
-            <div class="face-field-row">
+            <details class="face-secret-optional" :open="!!form.hmacSecret">
+              <summary>设备 HMAC 密钥（正式设备必填 · 临时终端令牌可留空自动拉取）</summary>
+              <input v-model="form.hmacSecret" class="face-input" type="password" placeholder="正式设备：创建或重置凭据时显示一次；临时终端可留空" autocomplete="off" />
+            </details>
+            <div v-if="config" class="face-field-row">
               <label class="face-field">
                 <span>识别模式</span>
                 <select v-model="form.mode" class="face-input">
@@ -1355,7 +1566,7 @@ onBeforeUnmount(cleanup)
                 </select>
               </label>
             </div>
-            <label v-if="form.mode === 'verify'" class="face-field">
+            <label v-if="config && form.mode === 'verify'" class="face-field">
               <span>人员 UID</span>
               <input v-model="form.personUid" class="face-input" placeholder="1:1 核验使用的人员 uid" />
             </label>
@@ -1370,7 +1581,7 @@ onBeforeUnmount(cleanup)
             </label>
 
             <p class="face-form-note">
-              设备 Token 和 HMAC 密钥在后台「设备」页创建或重置凭据时显示一次，仅保存在当前浏览器；不同浏览器可以分别注册；显示名称和重复打卡规则由服务端设置；快捷键：3 秒内连续按 L 5 次录入，连续按 S 5 次设置
+              注册只需填设备 Token（正式设备还需展开填写 HMAC 密钥，临时终端令牌可只填 Token 自动拉取密钥）；识别模式和打卡方向由服务端设备配置确定，注册后可在设置中调整；凭据仅保存在当前浏览器，不同浏览器可分别注册；显示名称和重复打卡规则由服务端设置；快捷键：3 秒内连续按 L 5 次录入，连续按 S 5 次设置
             </p>
             <p v-if="formError" class="face-form-error">{{ formError }}</p>
 
@@ -1412,6 +1623,7 @@ onBeforeUnmount(cleanup)
               />
             </label>
             <p class="face-form-note">开始后请正对摄像头，录入期间不要离开画面</p>
+            <p v-if="autoFilledEnrollCode && enrollmentCode.trim()" class="face-form-note">登记码已由后台自动签发并填入，正对摄像头点「开始录入」即可</p>
             <p v-if="enrollmentError" class="face-form-error">{{ enrollmentError }}</p>
             <div class="face-form-actions">
               <span class="face-form-spacer" />
@@ -1513,6 +1725,16 @@ onBeforeUnmount(cleanup)
   margin-top: 2px;
   color: rgba(248, 250, 252, 0.66);
   font-size: 12px;
+}
+
+.face-brand .temp-terminal-hint {
+  display: block;
+  margin-top: 3px;
+  color: #facc15;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
 }
 
 .face-top-actions {
@@ -1877,6 +2099,24 @@ onBeforeUnmount(cleanup)
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
+/* 忙碌提示下的一条细进度条：只有一点点高，够看清连拍采到第几帧即可。 */
+.face-capture-bar {
+  width: min(220px, 55vw);
+  height: 3px;
+  margin: 8px auto 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.face-capture-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #bae6fd);
+  transition: width 0.18s ease;
+}
+
 .face-toast {
   position: absolute;
   right: 24px;
@@ -2013,6 +2253,17 @@ onBeforeUnmount(cleanup)
 .face-input:focus {
   border-color: #38bdf8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+}
+
+.face-secret-optional summary {
+  cursor: pointer;
+  color: rgba(248, 250, 252, 0.66);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.face-secret-optional .face-input {
+  margin-top: 6px;
 }
 
 .face-form-note {

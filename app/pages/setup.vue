@@ -84,6 +84,9 @@ async function submit() {
         <label v-if="tokenRequired">
           <span>初始化令牌（SETUP_TOKEN）</span>
           <input v-model="setupToken" type="password" autocomplete="off" required>
+          <small class="token-hint">
+            安装时自动生成：部署机上查看安装输出末尾的 ★ 提示，或安装目录 <code>.env</code> 的 <code>SETUP_TOKEN</code>、<code>data/setup-token.txt</code>。每次运行 <code>./scripts/stack-up.sh</code> 启动且无人账号时也会再次打印。
+          </small>
         </label>
         <button class="btn btn-primary" type="submit" :disabled="pending">
           {{ pending ? '创建中…' : '创建管理员' }}
@@ -135,6 +138,13 @@ async function submit() {
   border: 1px solid var(--border, #d0d5dd);
   border-radius: 8px;
   font-size: 15px;
+}
+
+.token-hint {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--muted, #667085);
 }
 
 .setup-hint {

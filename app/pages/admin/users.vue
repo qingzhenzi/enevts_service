@@ -35,6 +35,16 @@ function roleLabel(role: string) {
 }
 
 /** 姓名 / 用户名 / 邮箱只展示去重后的补充信息，避免三行重复 */
+/** 登录方式按账号实际凭据显示：有密码可邮箱密码登录；绑定过 OAuth（如最初经微软登录建号）再叠加显示 */
+function loginMethodLabel(row: any) {
+  const methods: string[] = []
+  if (row.hasPassword) methods.push('邮箱密码')
+  const provider = String(row.provider ?? '')
+  if (provider === 'microsoft') methods.push('Microsoft')
+  else if (provider && provider !== 'local') methods.push(provider)
+  return methods.length ? methods.join(' + ') : '邮箱密码'
+}
+
 function userMeta(row: any) {
   const primary = row.name || row.username
   const parts: string[] = []
@@ -200,7 +210,9 @@ async function toggleStatus(target: any) {
           </template>
         </el-table-column>
 
-        <el-table-column label="登录方式" prop="provider" width="100" />
+        <el-table-column label="登录方式" width="160">
+          <template #default="{ row }">{{ loginMethodLabel(row) }}</template>
+        </el-table-column>
 
         <el-table-column label="角色" width="160">
           <template #default="{ row }">

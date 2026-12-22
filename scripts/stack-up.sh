@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # enevts 全栈一键启动：4 个容器（proxy → control → face-service → engine），可选 cloudflared。
 #
-# 本机验证（默认，8080/8443，自签证书）：
+# 本机验证（默认，明文 HTTP，只监听 127.0.0.1:8080，自行设置代理/网关时把网关反代指向它）：
 #   ./scripts/stack-up.sh
-#   → 打开 https://localhost:8443
+#   → 打开 http://localhost:8080
+#   不内置 HTTPS 是默认选择：TLS 交给你的网关终结；只有确实需要本机出证书
+#   （如给网关做 HTTPS 认证转发、或浏览器直连摄像头）才用 --mode local/production 的 HTTPS。
 #
 # 生产（Caddy 自动申请证书，需要 80/443 可达）：
 #   ./scripts/stack-up.sh --site events.example.com
@@ -18,7 +20,8 @@
 #   ./scripts/stack-up.sh --config
 #
 # 部署入口模式（也可以直接在 --config 里选择）：
-#   ./scripts/stack-up.sh --mode local
+#   ./scripts/stack-up.sh --mode http                    # 本机 HTTP（默认），自行设置代理指向 127.0.0.1:8080
+#   ./scripts/stack-up.sh --mode local                   # 本机 HTTPS 自签（localhost:8443）
 #   ./scripts/stack-up.sh --mode production --site events.example.com
 #   ./scripts/stack-up.sh --mode tunnel --site events.example.com --token-file /path/to/token.txt
 #
@@ -82,7 +85,7 @@ normalize_site() {
   printf '%s' "$v"
 }
 
-apply_deploy_mode() { # local | production | tunnel：写入模式对应的端口/监听地址/Caddy 协议
+apply_deploy_mode() { # http | local | production | tunnel：写入模式对应的端口/监听地址/Caddy 协议
   local mode="$1"
   case "$mode" in
     local)
@@ -102,6 +105,20 @@ apply_deploy_mode() { # local | production | tunnel：写入模式对应的端�
       set_env_var PROXY_HTTP_BIND 0.0.0.0
       set_env_var PROXY_HTTPS_BIND 0.0.0.0
       ;;
+    http)
+      # 默认模式：服务本身不监听 TLS，只在回环口提供明文 HTTP，由你自行设置的
+      # 代理/网关终结 TLS 后转发进来；网关在本机时指向 http://127.0.0.1:8080。
+      # SITE_ADDRESS 留空：Caddy 站点为 http://（catch-all :80，匹配任意 Host）。
+      # 网关转发时通常保留公网域名作 Host，写死 localhost 会匹配不上（返回空 200），
+      # 而 '*' 只匹配单标签主机（foo 可、a.example.com 不可），同样不行——必须留空。
+      set_env_var DEPLOY_MODE http
+      set_env_var SITE_ADDRESS ''
+      set_env_var CADDY_SCHEME http
+      set_env_var HTTP_PORT 8080
+      set_env_var HTTPS_PORT 8443
+      set_env_var PROXY_HTTP_BIND 127.0.0.1
+      set_env_var PROXY_HTTPS_BIND 127.0.0.1
+      ;;
     tunnel)
       set_env_var DEPLOY_MODE tunnel
       set_env_var CADDY_SCHEME http
@@ -111,7 +128,7 @@ apply_deploy_mode() { # local | production | tunnel：写入模式对应的端�
       set_env_var PROXY_HTTPS_BIND 127.0.0.1
       ;;
     *)
-      die "未知部署模式：$mode（可选：local / production / tunnel）"
+      die "未知部署模式：$mode（可选：http / local / production / tunnel）"
       ;;
   esac
 }
@@ -274,23 +291,23 @@ configure_interactively() {
     elif [[ -n "$current_site" && "$current_site" != "localhost" ]]; then
       current_mode=production
     else
-      current_mode=local
+      current_mode=http
     fi
   fi
   case "$current_mode" in
-    local) mode_default=1 ;;
+    http|local) mode_default=1 ;;
     production) mode_default=2 ;;
     tunnel) mode_default=3 ;;
     *) mode_default=1 ;;
   esac
-  select_option $'部署入口（决定公网如何访问以及监听哪些地址）\n  本机验证：只绑定 127.0.0.1:8080/8443，自签证书，不占用 80/443。\n  生产直连：绑定 0.0.0.0:80/443，Caddy 直接对公网提供 HTTPS 并申请证书。\n  Cloudflare Tunnel：不开放公网端口，Caddy 只在内部提供 HTTP；\n    cloudflared 主动连 Cloudflare，由 Tunnel 把公网域名转发到 proxy:80。' "$mode_default" \
-    "本机验证（localhost，8080/8443，自签）" \
+  select_option $'部署入口（决定公网如何访问以及监听哪些地址）\n  本机 HTTP（默认）：只绑定 127.0.0.1:8080 明文 HTTP，你自行设置的代理/网关在此终结 TLS 后转发进来；服务不内置 HTTPS。\n  生产直连：绑定 0.0.0.0:80/443，Caddy 直接对公网提供 HTTPS 并申请证书（需要给网关提供本机证书做认证转发时也用这档）。\n  Cloudflare Tunnel：不开放公网端口，Caddy 只在内部提供 HTTP；\n    cloudflared 主动连 Cloudflare，由 Tunnel 把公网域名转发到 proxy:80。\n  （浏览器直连摄像头且不用网关时，可改用 --mode local 的自签 HTTPS：localhost:8443。）' "$mode_default" \
+    "本机 HTTP（默认，127.0.0.1:8080，自行设置代理指向这里）" \
     "生产直连（真实域名，80/443，自动证书）" \
     "Cloudflare Tunnel（无需公网端口，内部 HTTP）"
   if (( SELECTED_INDEX == 0 )); then
-    deploy_mode=local
-    apply_deploy_mode local
-    printf '  → 站点地址：localhost\n'
+    deploy_mode=http
+    apply_deploy_mode http
+    printf '  → 站点地址：localhost（HTTP，你自行设置的代理/网关请指向 http://127.0.0.1:8080）\n'
   else
     if (( SELECTED_INDEX == 1 )); then
       deploy_mode=production
@@ -312,6 +329,11 @@ configure_interactively() {
       fi
       if [[ "$ans" =~ [[:space:]] || "$ans" == */* ]]; then
         say "域名格式不正确，只填域名（如 events.example.com）"
+        def_site=""
+        continue
+      fi
+      if [[ ! "$ans" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]; then
+        say "域名格式不正确（应为字母/数字/连字符的点分标签，如 events.example.com）"
         def_site=""
         continue
       fi
@@ -358,8 +380,10 @@ configure_interactively() {
   printf '\n-- 微软登录（可选） --\n'
   site=$(get_env_var SITE_ADDRESS)
   site=${site:-localhost}
-  if [[ "$site" == "localhost" ]]; then
+  if [[ ( "$site" == "localhost" || "$site" == "*" ) && "$deploy_mode" == "local" ]]; then
     redirect_uri="https://localhost:8443/auth/microsoft"
+  elif [[ "$site" == "localhost" || "$site" == "*" || -z "$site" ]]; then
+    redirect_uri="http://localhost:8080/auth/microsoft"
   else
     redirect_uri="https://${site}/auth/microsoft"
   fi
@@ -463,6 +487,9 @@ configure_interactively() {
   site=$(get_env_var SITE_ADDRESS)
   site=${site:-localhost}
   case "$deploy_mode" in
+    http)
+      printf '  部署入口：本机 HTTP → http://localhost:%s（明文，只绑定 127.0.0.1；TLS 由你自行设置的代理/网关终结并指向这里）\n' "$(get_env_var HTTP_PORT)"
+      ;;
     local)
       printf '  部署入口：本机验证 → https://localhost:%s（只绑定 127.0.0.1）\n' "$(get_env_var HTTPS_PORT)"
       ;;
@@ -489,10 +516,18 @@ configure_interactively() {
   fi
   printf '\n后台「设置」页还可调整注册域名、自动注册、限流、人脸阈值等；其他部署参数见 .env.example。\n'
 
-  if ! ask_yes_no $'\n配置已保存，现在启动？' y; then
-    say "已保存配置；稍后执行 ./scripts/stack-up.sh 启动"
-    exit 0
-  fi
+  # 保存后三选一：立即启动 / 返回重新配置（循环）/ 保存退出
+  while true; do
+    select_option $'\n配置已保存，接下来？' 1 \
+      "立即启动" \
+      "返回重新配置" \
+      "保存退出（稍后运行 ./scripts/stack-up.sh 启动）"
+    case $SELECTED_INDEX in
+      0) return 0 ;;
+      1) configure_interactively; return $? ;;
+      *) say "已保存配置；稍后执行 ./scripts/stack-up.sh 启动"; exit 0 ;;
+    esac
+  done
 }
 
 COMPOSE=(docker compose -f compose.prod.yaml)
@@ -549,11 +584,11 @@ if [[ -n "$MODE_ARG" || -n "$TOKEN_ARG" || -n "$TOKEN_FILE" || -n "$SITE_ARG" ]]
 fi
 if [[ -n "$MODE_ARG" ]]; then
   case "$MODE_ARG" in
-    local|production|tunnel) ;;
-    *) die "--mode 只能是 local / production / tunnel" ;;
+    http|local|production|tunnel) ;;
+    *) die "--mode 只能是 http / local / production / tunnel" ;;
   esac
-  if [[ "$MODE_ARG" == "local" && -n "$SITE_ARG" ]]; then
-    die "--mode local 固定使用 localhost，不能同时指定 --site"
+  if [[ ( "$MODE_ARG" == "local" || "$MODE_ARG" == "http" ) && -n "$SITE_ARG" ]]; then
+    die "--mode $MODE_ARG 固定使用 localhost，不能同时指定 --site"
   fi
   apply_deploy_mode "$MODE_ARG"
   export DEPLOY_MODE="$MODE_ARG"
@@ -573,7 +608,7 @@ if [[ -n "$SITE_ARG" ]]; then
   [[ -n "${SITE_ARG// /}" ]] || die "--site 不能为空"
   if [[ -z "$MODE_ARG" ]]; then
     current_mode=$(get_env_var DEPLOY_MODE)
-    if [[ ( -z "$current_mode" || "$current_mode" == "local" ) && "$SITE_ARG" != "localhost" ]]; then
+    if [[ ( -z "$current_mode" || "$current_mode" == "local" || "$current_mode" == "http" ) && "$SITE_ARG" != "localhost" ]]; then
       apply_deploy_mode production
       export DEPLOY_MODE=production
       say "--site 填写了真实域名，已切换为 production 模式"
@@ -650,10 +685,15 @@ if [[ -z "$deploy_mode" ]]; then
   elif [[ -n "$SITE_ADDRESS" && "$SITE_ADDRESS" != "localhost" ]]; then
     deploy_mode=production
   else
-    deploy_mode=local
+    deploy_mode=http
   fi
 fi
 case "$deploy_mode" in
+  http)
+    # 站点留空 = Caddy catch-all（:80 任意 Host）：网关转发时 Host 是公网域名，
+    # localhost 站点匹配不上会返回空 200。compose 侧用 ${SITE_ADDRESS-localhost} 保留空值。
+    SITE_ADDRESS=''
+    ;;
   local)
     if [[ -n "$SITE_ADDRESS" && "$SITE_ADDRESS" != "localhost" ]]; then
       say "本机验证模式固定使用 localhost（忽略 SITE_ADDRESS=$SITE_ADDRESS）"
@@ -662,10 +702,10 @@ case "$deploy_mode" in
     ;;
   production|tunnel)
     [[ -n "$SITE_ADDRESS" ]] || die "$deploy_mode 模式需要 SITE_ADDRESS（运行 ./scripts/stack-up.sh --config 配置）"
-    [[ "$SITE_ADDRESS" != "localhost" ]] || die "$deploy_mode 模式不能使用 localhost（本机验证请用 --mode local）"
+    [[ "$SITE_ADDRESS" != "localhost" ]] || die "$deploy_mode 模式不能使用 localhost（本机验证请用 --mode http 或 --mode local）"
     ;;
   *)
-    die "DEPLOY_MODE 无效：$deploy_mode（可选：local / production / tunnel）"
+    die "DEPLOY_MODE 无效：$deploy_mode（可选：http / local / production / tunnel）"
     ;;
 esac
 if [[ "$deploy_mode" == "tunnel" ]]; then
@@ -675,7 +715,7 @@ export DEPLOY_MODE="$deploy_mode"
 export SITE_ADDRESS
 
 case "$deploy_mode" in
-  local)      def_http=8080; def_https=8443; def_bind=127.0.0.1 ;;
+  http|local) def_http=8080; def_https=8443; def_bind=127.0.0.1 ;;
   production) def_http=80;   def_https=443;  def_bind=0.0.0.0 ;;
   tunnel)     def_http=8080; def_https=8443; def_bind=127.0.0.1 ;;
 esac
@@ -685,13 +725,14 @@ http_bind="${PROXY_HTTP_BIND:-$(get_env_var PROXY_HTTP_BIND)}"
 https_bind="${PROXY_HTTPS_BIND:-$(get_env_var PROXY_HTTPS_BIND)}"
 export HTTP_PORT="${http_port:-$def_http}"
 export HTTPS_PORT="${https_port:-$def_https}"
-if [[ "$deploy_mode" == "tunnel" ]]; then
-  # 公网入口只走 Cloudflare Tunnel：无论 .env 里残留什么，都只监听本机回环。
+if [[ "$deploy_mode" == "tunnel" || "$deploy_mode" == "http" ]]; then
+  # tunnel：公网入口只走 Cloudflare；http（默认）：TLS 由你自行设置的代理/网关终结，
+  # 服务本身只在回环口提供明文 HTTP。两种情况 Caddy 都只用 HTTP 并绑定回环（除非显式改 PROXY_*_BIND）。
   export CADDY_SCHEME=http
   export PROXY_HTTP_BIND="${PROXY_HTTP_BIND:-127.0.0.1}"
   export PROXY_HTTPS_BIND="${PROXY_HTTPS_BIND:-127.0.0.1}"
   if [[ "$PROXY_HTTP_BIND" != "127.0.0.1" && "$PROXY_HTTP_BIND" != "::1" ]]; then
-    say "警告：tunnel 模式 proxy 绑定在 $PROXY_HTTP_BIND，请确认防火墙没有把该端口暴露到公网"
+    say "警告：$deploy_mode 模式 proxy 绑定在 $PROXY_HTTP_BIND（非回环），明文 HTTP 会暴露到该网卡，请确认防火墙/网关范围"
   fi
 else
   export CADDY_SCHEME=https
@@ -700,8 +741,15 @@ else
 fi
 
 case "$deploy_mode" in
+  http)
+    HEALTH_HOST=localhost
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-/face}"
+    base="http://127.0.0.1:${HTTP_PORT}"
+    entry="http://localhost:${HTTP_PORT}"
+    mode_desc="本机 HTTP（默认，服务不内置 HTTPS；你自行设置的代理/网关指向 http://127.0.0.1:${HTTP_PORT} 并终结 TLS，仅监听 ${PROXY_HTTP_BIND}）"
+    ;;
   local)
-    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://localhost:${HTTPS_PORT}/face}"
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-/face}"
     base="https://localhost:${HTTPS_PORT}"
     entry="$base"
     mode_desc="本机验证（自签证书，仅监听 ${PROXY_HTTP_BIND}，不占用 80/443）"
@@ -709,13 +757,13 @@ case "$deploy_mode" in
   production)
     https_suffix=""
     [[ "$HTTPS_PORT" == "443" ]] || https_suffix=":${HTTPS_PORT}"
-    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://${SITE_ADDRESS}${https_suffix}/face}"
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-/face}"
     base="https://${SITE_ADDRESS}${https_suffix}"
     entry="$base"
     mode_desc="生产直连（${SITE_ADDRESS}，Caddy 自动申请证书，监听 ${PROXY_HTTP_BIND}:${HTTP_PORT}/${HTTPS_PORT}）"
     ;;
   tunnel)
-    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-https://${SITE_ADDRESS}/face}"
+    export FACE_DEVICE_URL="${FACE_DEVICE_URL:-/face}"
     base="http://127.0.0.1:${HTTP_PORT}"
     entry="https://${SITE_ADDRESS}"
     mode_desc="Cloudflare Tunnel（${SITE_ADDRESS} → cloudflared → proxy，Caddy 内部 HTTP，宿主机端口仅 ${PROXY_HTTP_BIND}）"
@@ -752,7 +800,7 @@ fi
 # ---------- 6. 等待健康 ----------
 wait_http() { # url timeout_sec
   local url=$1 deadline=$((SECONDS + $2))
-  until curl -skf -m 3 -H "Host: ${SITE_ADDRESS}" "$url" >/dev/null 2>&1; do
+  until curl -skf -m 3 -H "Host: ${HEALTH_HOST:-$SITE_ADDRESS}" "$url" >/dev/null 2>&1; do
     (( SECONDS < deadline )) || return 1
     sleep 2
   done
@@ -773,7 +821,7 @@ ok "真实引擎 seeta 就绪（mock:false, dim=1024）"
 # ---------- 7. 收尾 ----------
 "${COMPOSE[@]}" ps
 
-setup_state=$(curl -sk -m 5 -H "Host: ${SITE_ADDRESS}" "$base/api/auth/setup/status" || true)
+setup_state=$(curl -sk -m 5 -H "Host: ${HEALTH_HOST:-$SITE_ADDRESS}" "$base/api/auth/setup/status" || true)
 echo
 echo "完成："
 echo "  入口          $entry"
@@ -783,6 +831,16 @@ fi
 echo "  人脸健康      $entry/face/health"
 if [[ "$setup_state" == *'"available":true'* ]]; then
   echo "  初始化管理员  $entry/setup   ← 现在还没有用户，去这里建第一个管理员"
+  if [[ "$setup_state" == *'"setupTokenRequired":true'* ]]; then
+    setup_token_val=$(grep -m1 '^SETUP_TOKEN=' .env 2>/dev/null | cut -d= -f2- || true)
+    echo
+    echo "  ★ 初始化令牌 SETUP_TOKEN（创建第一个管理员时要填，就是上面页面里那个字段）："
+    if [[ -n "$setup_token_val" ]]; then
+      echo "    $setup_token_val"
+    fi
+    echo "    忘了在哪找：本机 .env 的 SETUP_TOKEN= 一行，或 data/setup-token.txt；"
+    echo "    页面表单字段下方也有提示。建好管理员后本提示不再打印，这个入口自动关闭。"
+  fi
 else
   echo "  登录          $entry/login   （已有管理员）"
 fi

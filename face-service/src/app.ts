@@ -13,6 +13,7 @@ import {
   TemplateCryptoError,
 } from './crypto.ts'
 import { cosineSimilarity, decideMatch, VectorError } from './vector.ts'
+import { getFaceResources } from './resources.ts'
 import {
   FaceProtocolError,
   faceFrameModeOf,
@@ -49,6 +50,12 @@ class HttpError extends Error {
     this.code = code
     this.retryAfterSec = retryAfterSec
   }
+}
+
+/** 从各类错误里取稳定的错误码，用作验证失败的审计原因 */
+function errorCodeOf(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code
+  return typeof code === 'string' && code ? code : 'internal_error'
 }
 
 interface RequestContext {
@@ -517,6 +524,7 @@ export function createFaceApp(deps: FaceAppDeps) {
 
     if (existing && existing.expires_at > now) {
       if (existing.request_hash !== hash) {
+        store.audit({ subjectId: ticket.purpose === 'identify' ? null : ticket.sub, action: ticket.purpose, outcome: 'ticket_reused', deviceRef: ticket.dev, ticketJti: ticket.jti })
         throw new HttpError(409, 'ticket_reused', '人脸票据已被使用')
       }
       return { receipt: existing.receipt, httpStatus: existing.http_status }
@@ -528,6 +536,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       if (raced && raced.expires_at > now && raced.request_hash === hash) {
         return { receipt: raced.receipt, httpStatus: raced.http_status }
       }
+      store.audit({ subjectId: ticket.purpose === 'identify' ? null : ticket.sub, action: ticket.purpose, outcome: 'ticket_reused', deviceRef: ticket.dev, ticketJti: ticket.jti })
       throw new HttpError(409, 'ticket_reused', '人脸票据已被使用')
     }
     return null
@@ -811,6 +820,7 @@ export function createFaceApp(deps: FaceAppDeps) {
     const policy = framePolicyOf(ticket)
     let frames: DecodedFrame[] | null = null
     const analyses: AnalyzeResult[] = []
+    let audited = false
 
     try {
       frames = decodeFrames(body, config.maxImageBytes, maxFramesFor(policy))
@@ -822,6 +832,7 @@ export function createFaceApp(deps: FaceAppDeps) {
 
       const cached = admitRequest(ticket, hash)
       if (cached) {
+        audited = true
         auditReplay('verify', ticket)
         sendCachedReceipt(ctx, cached)
         return
@@ -829,6 +840,7 @@ export function createFaceApp(deps: FaceAppDeps) {
 
       const template = store.getTemplate(ticket.sub)
       if (!template || template.status !== 'active') {
+        audited = true
         store.audit({ subjectId: ticket.sub, action: 'verify', outcome: 'no_template', deviceRef: ticket.dev, ticketJti: ticket.jti })
         throw new HttpError(409, 'subject_not_enrolled', '该人员尚未录入人脸')
       }
@@ -852,6 +864,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       if (livenessFailed) {
         const last = analyses[analyses.length - 1]!
         store.markAttempt(ticket.sub, false)
+        audited = true
         store.audit({
           subjectId: ticket.sub,
           action: 'verify',
@@ -918,6 +931,7 @@ export function createFaceApp(deps: FaceAppDeps) {
         : -1
 
       store.markAttempt(ticket.sub, verified)
+      audited = true
       store.audit({
         subjectId: ticket.sub,
         action: 'verify',
@@ -957,6 +971,20 @@ export function createFaceApp(deps: FaceAppDeps) {
       // 只回执，不回分数；终端把 receipt 原样交给控制面。
       cacheReceipt(ticket, hash, receipt, 200)
       sendJson(ctx.res, 200, { ok: true, receipt }, ctx.requestId)
+    } catch (err) {
+      // 未被终局审计覆盖的失败（无帧、无人脸、引擎错误等）补记一条，原因取错误码；
+      // 质量/模型类断言已按错误码审计过（同一票据已有行），不再重复记账
+      if (!audited && !store.hasRecentAuditForTicket(ticket.jti)) {
+        store.audit({
+          subjectId: ticket.sub,
+          action: 'verify',
+          outcome: 'error',
+          deviceRef: ticket.dev,
+          ticketJti: ticket.jti,
+          meta: { reason: errorCodeOf(err) },
+        })
+      }
+      throw err
     } finally {
       destroyFrames(frames)
       for (const analysis of analyses) analysis.embedding.fill(0)
@@ -987,6 +1015,14 @@ export function createFaceApp(deps: FaceAppDeps) {
     const group = ticket.group ?? config.defaultGroup
 
     if (config.identifyGroups.length > 0 && !config.identifyGroups.includes(group)) {
+      store.audit({
+        subjectId: null,
+        action: 'identify',
+        outcome: 'identify_group_disabled',
+        deviceRef: ticket.dev,
+        ticketJti: ticket.jti,
+        meta: { group },
+      })
       throw new HttpError(403, 'identify_group_disabled', '该分组未开启 1:N 识别')
     }
 
@@ -1000,6 +1036,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       model: string
       embedding: number[]
     }> = []
+    let audited = false
 
     try {
       frames = decodeFrames(body, config.maxImageBytes, maxFramesFor(policy))
@@ -1011,6 +1048,7 @@ export function createFaceApp(deps: FaceAppDeps) {
 
       const cached = admitRequest(ticket, hash)
       if (cached) {
+        audited = true
         auditReplay('identify', ticket)
         sendCachedReceipt(ctx, cached)
         return
@@ -1060,6 +1098,7 @@ export function createFaceApp(deps: FaceAppDeps) {
 
       if (livenessFailed) {
         const last = analyses[analyses.length - 1]!
+        audited = true
         store.audit({
           subjectId: null,
           action: 'identify',
@@ -1183,6 +1222,7 @@ export function createFaceApp(deps: FaceAppDeps) {
 
       if (best) store.markAttempt(best.sub, true)
 
+      audited = true
       store.audit({
         subjectId: best?.sub ?? null,
         action: 'identify',
@@ -1229,6 +1269,20 @@ export function createFaceApp(deps: FaceAppDeps) {
       // 只返回回执；候选 subject 和分数都不直接以 JSON 暴露给终端。
       cacheReceipt(ticket, hash, receipt, 200)
       sendJson(ctx.res, 200, { ok: true, receipt }, ctx.requestId)
+    } catch (err) {
+      // 未被终局审计覆盖的失败（无帧、无人脸、引擎错误等）补记一条，原因取错误码；
+      // 质量/模型类断言已按错误码审计过（同一票据已有行），不再重复记账
+      if (!audited && !store.hasRecentAuditForTicket(ticket.jti)) {
+        store.audit({
+          subjectId: null,
+          action: 'identify',
+          outcome: 'error',
+          deviceRef: ticket.dev,
+          ticketJti: ticket.jti,
+          meta: { reason: errorCodeOf(err) },
+        })
+      }
+      throw err
     } finally {
       destroyFrames(frames)
       for (const candidate of decryptedCandidates) candidate.embedding.fill(0)
@@ -1264,6 +1318,8 @@ export function createFaceApp(deps: FaceAppDeps) {
 
   function handleAdminStats(ctx: RequestContext) {
     requireAdmin(ctx.req, 'admin_stats')
+    const sinceParam = Number(new URL(ctx.req.url ?? '/', 'http://localhost').searchParams.get('since') ?? '')
+    const since = Number.isFinite(sinceParam) && sinceParam > 0 ? Math.floor(sinceParam) : 0
     sendJson(ctx.res, 200, {
       ok: true,
       service: 'enevts-face-service',
@@ -1271,6 +1327,7 @@ export function createFaceApp(deps: FaceAppDeps) {
       provider: provider.name,
       uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
       stats: store.stats(),
+      verifyStats: store.verifyStats(since),
     }, ctx.requestId)
   }
 
@@ -1327,6 +1384,8 @@ export function createFaceApp(deps: FaceAppDeps) {
 
       if (method === 'GET' && path === '/health') {
         status = 200
+        // 每秒采样环的最近 30 秒窗口汇总：平均 + 峰值（引擎不可达时 engine 为 null）
+        const resources = await getFaceResources(config.engineUrl ?? '')
         sendJson(res, 200, {
           ok: true,
           service: 'enevts-face-service',
@@ -1334,6 +1393,7 @@ export function createFaceApp(deps: FaceAppDeps) {
           provider: provider.name,
           identifyEnabled: config.identifyEnabled,
           identifyGroups: config.identifyGroups,
+          resources,
           time: new Date().toISOString(),
         }, requestId)
         return

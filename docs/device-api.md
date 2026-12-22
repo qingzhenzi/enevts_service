@@ -371,6 +371,6 @@ PATCH /api/admin/devices/:id
 | GET | `/api/admin/face/status` | 人脸服务配置/可达性/模板数量（管理员） |
 | PATCH | `/api/admin/face/identify` | 网页配置 1:N：`{ enabled: boolean, groups: string[] }`；先签名推送人脸服务，成功后落库并审计（管理员） |
 
-1:N 分组由设备 `meta.faceGroup` 决定（`PATCH /api/admin/devices/:id { "meta": { "faceGroup": "floor-3" } }`），没配置时用控制面 `FACE_DEFAULT_GROUP`；登记时也要写同一个 group。1:N 默认关闭，开启前只建议用在小的分组库。
+1:N 分组由设备 `meta.faceGroup` 决定（`PATCH /api/admin/devices/:id { "meta": { "faceGroup": "floor-3" } }`），没配置时用控制面 `FACE_DEFAULT_GROUP`；登记时也要写同一个 group。1:N 默认启用（终端默认模式即 1:N），1:1 核验为可选模式；只建议用在小的分组库，白名单与模板上限见 face-service.md。
 
 人脸相关错误码见 [face-service.md](face-service.md) 第 6 节。`verified=false` 用 `200` 返回，终端走卡/PIN/人工兜底；`challenge_used`、`challenge_expired`、`consent_expired` 不应盲目重试。

@@ -2,6 +2,10 @@
 #
 # SITE_ADDRESS=example.com 时 Caddy 自动申请证书（80/443 需可达）；
 # SITE_ADDRESS=localhost 时使用 Caddy 本地 CA（自签，仅用于本机验证）。
+# 默认 http 模式（CADDY_SCHEME=http 且 SITE_ADDRESS 留空）：服务不内置 HTTPS，
+# 只在回环口明文监听，由部署者自行设置的代理/网关终结 TLS 后转发到这里；
+# 站点写成 http:// 即 catch-all（:80 任意 Host），网关保留公网域名 Host 也能匹配。
+# （不要写 '*'：Caddy 的 * 只匹配单标签主机，a.example.com 匹配不上。）
 #
 # 边缘限流原则：宽松但始终生效，只挡洪水和扫描，账号级防爆破交给应用层。
 # - 静态资源、设备接口不参与边缘限流（设备共享出口 IP，单设备桶在应用层）；

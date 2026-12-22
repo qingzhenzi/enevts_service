@@ -206,6 +206,136 @@ const consentVisible = ref(false)
 const consentSubmitting = ref(false)
 const consentError = ref('')
 
+// 「临时终端」：签发 2 小时有效的网页临时终端凭据，并在新标签打开人脸页自动完成终端认证
+// （免填设备 Token/HMAC）；录入登记码仍在人员详情里生成、到终端页录入模式输入。
+// 过期时间存 localStorage 供页头显示可用时间，密钥本身只经 sessionStorage 带入新标签一次。
+const TEMP_TERMINAL_KEY = 'enevts.pendingTempTerminal'
+// localStorage 标记：点击「临时终端」时同步写入，人脸页据此知道要等一枚正在签发的临时凭据并轮询拉取。
+// 不能只靠 opener/sessionStorage：兜底链接带 rel=noopener、部分移动浏览器会切断 opener，凭据就传不过去。
+const TEMP_TERMINAL_PENDING_KEY = 'enevts.pendingTempTerminal:pending'
+const TEMP_TERMINAL_INFO_KEY = 'enevts.temp-terminal.v1'
+const TEMP_TERMINAL_MINUTES = 120
+const tempTerminalOpening = ref(false)
+// 点「临时终端」先弹窗选识别模式/打卡方向（并明确提示这是临时终端），确定后才签发创建。
+const tempDialogVisible = ref(false)
+const tempTerminalForm = reactive({
+  mode: 'identify' as 'identify' | 'verify',
+  direction: 'in' as 'in' | 'out',
+  personUid: '',
+})
+
+async function confirmTempTerminal() {
+  if (tempTerminalForm.mode === 'verify' && !tempTerminalForm.personUid.trim()) {
+    ElMessage.warning('1:1 核验模式需要填写人员 UID')
+    return
+  }
+  tempDialogVisible.value = false
+  await openTempTerminal()
+}
+const tempTerminalFallback = ref(false)
+let tempTerminalCleanupTimer: ReturnType<typeof setTimeout> | null = null
+const tempTerminalExpiresAt = ref(0)
+const tempNow = ref(Date.now())
+let tempTerminalTimer: ReturnType<typeof setInterval> | null = null
+
+function readTempTerminalInfo() {
+  try {
+    const raw = localStorage.getItem(TEMP_TERMINAL_INFO_KEY) || ''
+    if (!raw) {
+      tempTerminalExpiresAt.value = 0
+      return
+    }
+    const exp = new Date(JSON.parse(raw).expiresAt || '').getTime()
+    tempTerminalExpiresAt.value = Number.isFinite(exp) && exp > Date.now() ? exp : 0
+    if (!tempTerminalExpiresAt.value) localStorage.removeItem(TEMP_TERMINAL_INFO_KEY)
+  }
+  catch {
+    tempTerminalExpiresAt.value = 0
+  }
+}
+
+const tempTerminalHint = computed(() => {
+  if (!tempTerminalExpiresAt.value || tempTerminalExpiresAt.value <= tempNow.value) return ''
+  const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(tempTerminalExpiresAt.value)
+  const mins = Math.max(1, Math.ceil((tempTerminalExpiresAt.value - tempNow.value) / 60_000))
+  return `可用至 ${time}（剩余约 ${mins} 分钟）`
+})
+
+function clearPendingTempTerminal() {
+  try { sessionStorage.removeItem(TEMP_TERMINAL_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(TEMP_TERMINAL_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(TEMP_TERMINAL_PENDING_KEY) } catch { /* ignore */ }
+}
+
+async function openTempTerminal() {
+  if (tempTerminalOpening.value) return
+  tempTerminalOpening.value = true
+  tempTerminalFallback.value = false
+  // 必须在点击同步上下文里先开窗：等 fetch 返回再 window.open 会被移动端浏览器弹窗拦截。
+  // 新标签先打开人脸页，签发完成后把凭据直接写进它的 sessionStorage（同源可达），
+  // 它那边的消费逻辑也会轮询本标签的 sessionStorage，两种方式互为兜底。
+  let win: Window | null = null
+  // 同步写入「正在签发」标记：新标签人脸页挂载时据此轮询等待凭据落到 localStorage（不依赖 opener）。
+  try { localStorage.setItem(TEMP_TERMINAL_PENDING_KEY, String(Date.now())) } catch { /* ignore */ }
+  try { win = window.open('/device/face', '_blank') } catch { win = null }
+  try {
+    const result = await $fetch<any>('/api/admin/face/temp-terminal', {
+      method: 'POST',
+      body: { minutes: TEMP_TERMINAL_MINUTES },
+    })
+    const expiresAt = String(result.expiresAt || '')
+    // 只带令牌进新标签：人脸页凭令牌自动拉取 HMAC 密钥（仅临时终端令牌可拉取），密钥不经手本标签。
+    const payload = JSON.stringify({
+      token: result.token,
+      expiresAt,
+      mode: tempTerminalForm.mode,
+      direction: tempTerminalForm.direction,
+      personUid: tempTerminalForm.personUid.trim(),
+    })
+    try {
+      sessionStorage.setItem(TEMP_TERMINAL_KEY, payload)
+      // 同源 localStorage 兜底：opener 被切断的新标签也能拿到凭据（人脸页消费后立即清除）。
+      localStorage.setItem(TEMP_TERMINAL_KEY, payload)
+      localStorage.setItem(TEMP_TERMINAL_INFO_KEY, JSON.stringify({
+        expiresAt,
+        devicePublicId: result.device?.publicId || 'web-temp-terminal',
+      }))
+    } catch { /* ignore */ }
+    readTempTerminalInfo()
+    tempNow.value = Date.now()
+    if (win) {
+      try { win.sessionStorage.setItem(TEMP_TERMINAL_KEY, payload) } catch { /* 新标签会自行轮询本标签 */ }
+      ElMessage.success(`临时终端已签发（${TEMP_TERMINAL_MINUTES / 60} 小时），人脸页将自动完成终端认证`)
+      if (tempTerminalCleanupTimer) clearTimeout(tempTerminalCleanupTimer)
+      tempTerminalCleanupTimer = setTimeout(clearPendingTempTerminal, 60_000)
+    }
+    else {
+      // 浏览器拦截了预开窗口：页面顶部会出现兜底链接，点它同样会把授权带入新标签。
+      tempTerminalFallback.value = true
+      ElMessage.warning('临时终端已签发，但浏览器拦截了自动打开的新窗口，请点页面顶部提示中的链接打开')
+    }
+  }
+  catch (err) {
+    try { win?.close() } catch { /* ignore */ }
+    ElMessage.error(apiErrorMessage(err, '签发临时终端失败'))
+  }
+  finally {
+    tempTerminalOpening.value = false
+  }
+}
+
+onMounted(() => {
+  readTempTerminalInfo()
+  tempTerminalTimer = setInterval(() => {
+    tempNow.value = Date.now()
+    readTempTerminalInfo()
+  }, 30_000)
+})
+
+onBeforeUnmount(() => {
+  if (tempTerminalTimer) clearInterval(tempTerminalTimer)
+})
+
 const consentForm = reactive({
   accepted: false,
   version: 'v1',
@@ -228,6 +358,7 @@ async function loadFaceDetail(personId: number) {
 }
 
 async function openFace(person: any) {
+  pendingOpenFacePageAfterConsent.value = false
   faceTarget.value = person
   faceVisible.value = true
   faceDetail.value = null
@@ -254,6 +385,7 @@ async function openFace(person: any) {
 
 function closeFace() {
   if (faceDeleting.value) return
+  pendingOpenFacePageAfterConsent.value = false
   faceVisible.value = false
   faceTarget.value = null
   faceDetail.value = null
@@ -354,9 +486,24 @@ async function deleteFace() {
       </div>
       <div class="head-actions">
         <span class="muted">{{ total }} 人</span>
+        <span v-if="tempTerminalHint" class="muted temp-terminal-avail">{{ tempTerminalHint }}</span>
         <el-button type="primary" @click="createVisible = true">新增人员</el-button>
+        <el-button plain type="success" :loading="tempTerminalOpening" title="签发 2 小时有效的网页临时终端并在新标签打开人脸页自动完成终端认证；重新签发会使之前打开的临时终端失效" @click="tempDialogVisible = true">临时终端</el-button>
       </div>
     </header>
+
+    <el-alert
+      v-if="tempTerminalFallback"
+      type="warning"
+      :closable="true"
+      show-icon
+      style="margin-bottom: 10px;"
+      @close="tempTerminalFallback = false; clearPendingTempTerminal()"
+    >
+      临时终端已签发，但浏览器拦截了自动打开的新窗口：
+      <a href="/device/face" target="_blank" rel="noopener" class="temp-terminal-link">点此打开人脸页</a>
+      （会自动完成终端认证，授权会带入新标签）
+    </el-alert>
 
     <el-card shadow="never">
       <div class="toolbar">
@@ -446,7 +593,7 @@ async function deleteFace() {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="210" align="right">
+        <el-table-column label="操作" width="262" align="right">
           <template #default="{ row }">
             <template v-if="editingId === row.id">
               <el-button size="small" type="primary" @click="saveEdit(row)">保存</el-button>
@@ -490,6 +637,33 @@ async function deleteFace() {
     </el-card>
 
     <!-- 新增人员 -->
+    <el-dialog v-model="tempDialogVisible" title="创建临时终端" width="480px">
+      <el-alert type="warning" :closable="false" show-icon style="margin-bottom: 12px;">
+        临时终端仅在当前浏览器临时使用，授权有效期 2 小时，到期后人脸页会自动退出；重新签发会使之前打开的临时终端立即失效。
+      </el-alert>
+      <el-form label-width="90px">
+        <el-form-item label="识别模式">
+          <el-select v-model="tempTerminalForm.mode" style="width: 100%;">
+            <el-option label="自动识别（1:N）" value="identify" />
+            <el-option label="人员 UID 核验（1:1）" value="verify" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="tempTerminalForm.mode === 'verify'" label="人员 UID">
+          <el-input v-model="tempTerminalForm.personUid" placeholder="核验目标人员的 uid" />
+        </el-form-item>
+        <el-form-item label="打卡方向">
+          <el-select v-model="tempTerminalForm.direction" style="width: 100%;">
+            <el-option label="进入" value="in" />
+            <el-option label="离开" value="out" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="tempDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="tempTerminalOpening" @click="confirmTempTerminal">确定创建并打开人脸页</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="createVisible" title="新增人员" width="520px">
       <el-form label-position="top" @submit.prevent="createPerson">
         <el-form-item label="姓名">
@@ -575,12 +749,14 @@ async function deleteFace() {
           <el-card v-if="faceCode" shadow="never" class="notice" style="margin-top: 10px;">
             <div class="notice-head">
               <h2>一次性登记码</h2>
-              <el-button size="small" @click="copyEnrollCode">复制</el-button>
+              <div>
+                <el-button size="small" @click="copyEnrollCode">复制</el-button>
+              </div>
             </div>
             <code class="secret">{{ faceCode.enrollment.code }}</code>
             <p class="muted">有效期至 {{ formatDateTime(faceCode.enrollment.expiresAt) }}，只能使用一次。</p>
             <p class="muted" style="margin-top: 8px;">
-              在门禁终端进入录入模式，输入上面的登记码，按提示采集；控制面验证回执后状态变为「已启用」。
+              点人员库右上角「临时终端」会在新标签打开已自动完成终端认证的刷脸终端页，在录入模式输入上面的登记码后按提示采集；也可以把登记码拿到门禁终端录入。控制面验证回执后状态变为「已启用」。
             </p>
           </el-card>
 
@@ -728,6 +904,16 @@ async function deleteFace() {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.temp-terminal-avail {
+  white-space: nowrap;
+}
+
+.temp-terminal-link {
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .search-input {

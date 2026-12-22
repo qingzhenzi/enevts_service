@@ -92,9 +92,11 @@ export function getFaceControlConfig(): FaceControlConfig {
       throw new Error('FACE_SERVICE_URL 必须是 http(s) 地址')
     }
 
-    const deviceUrl = (process.env.FACE_DEVICE_URL ?? '').trim().replace(/\/+$/, '') || serviceUrl
-    if (!/^https?:\/\/[^\s]+$/i.test(deviceUrl)) {
-      throw new Error('FACE_DEVICE_URL 必须是 http(s) 地址')
+    // 默认同源相对路径 /face：浏览器按当前页面域名直连（Caddy 剥前缀反代到人脸服务），
+    // 网关域名、回环、局域网 IP 任意接入方式都不会不同源；写死绝对地址时换访问域名必触发跨源错误。
+    const deviceUrl = (process.env.FACE_DEVICE_URL ?? '').trim().replace(/\/+$/, '') || '/face'
+    if (!/^(https?:\/\/[^\s]+|\/(?!\/)[^\s]*)$/i.test(deviceUrl)) {
+      throw new Error('FACE_DEVICE_URL 必须是 http(s) 地址或以 / 开头的同源路径')
     }
 
     const burst = getFaceBurstConfig()
@@ -109,7 +111,8 @@ export function getFaceControlConfig(): FaceControlConfig {
       ticketTtlSec: intEnv(process.env.FACE_TICKET_TTL_SEC, 60, 15, 120),
       enrollCodeTtlSec: intEnv(process.env.FACE_ENROLL_CODE_TTL_SEC, 600, 120, 3600),
       requestTimeoutMs: intEnv(process.env.FACE_REQUEST_TIMEOUT_MS, 5_000, 500, 30_000),
-      identifyEnabled: String(process.env.FACE_IDENTIFY_ENABLED ?? '').toLowerCase() === 'true',
+      // 设计默认启用 1:N（纯刷脸）；仅当显式设为 false/0/no/off 才关闭。网页保存过 1:N 设置后以 app_settings 为准。
+      identifyEnabled: !['false', '0', 'no', 'off'].includes(String(process.env.FACE_IDENTIFY_ENABLED ?? 'true').trim().toLowerCase()),
       defaultGroup: (process.env.FACE_DEFAULT_GROUP ?? 'default').trim() || 'default',
       burstMinFrames: burst.minFrames,
       burstMinConsistent: burst.minConsistent,

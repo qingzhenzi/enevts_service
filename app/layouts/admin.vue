@@ -34,6 +34,7 @@ const groups: { title: string, items: NavItem[] }[] = [
     items: [
       { to: '/admin/users', label: '用户与角色' },
       { to: '/admin/audit', label: '审计日志' },
+      { to: '/admin/traffic', label: '路径分析' },
       { to: '/admin/settings', label: '设置' },
       { to: '/docs', label: '文档' },
     ],
@@ -57,6 +58,13 @@ async function logout() {
 
 <template>
   <div class="admin-shell">
+    <button
+      v-if="mobileNavOpen"
+      type="button"
+      class="nav-backdrop"
+      aria-label="收起导航"
+      @click="mobileNavOpen = false"
+    />
     <aside class="sidebar" :class="{ 'is-open': mobileNavOpen }">
       <div class="sidebar-head">
         <div class="brand">
@@ -76,6 +84,7 @@ async function logout() {
         </button>
       </div>
 
+      <div class="sidebar-panel">
       <nav id="admin-nav" class="nav">
         <div v-for="group in groups" :key="group.title || 'root'" class="nav-group">
           <div v-if="group.title" class="nav-title">{{ group.title }}</div>
@@ -99,6 +108,7 @@ async function logout() {
           <NuxtLink to="/account">账号安全</NuxtLink>
           <button type="button" @click="logout">退出登录</button>
         </div>
+      </div>
       </div>
     </aside>
 

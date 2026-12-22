@@ -20,6 +20,11 @@ export default defineEventHandler(async (event) => {
     sourceIp: event.context.clientIp || null,
   })
 
+  event.context.audit = {
+    targetId: personId,
+    meta: { devicePublicId: device.publicId, challengeId: challenge.challengeId },
+  }
+
   log.info('device.face.enroll_ticket_issued', {
     device: device.publicId,
     personId,

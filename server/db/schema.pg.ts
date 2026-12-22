@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp, boolean, uniqueIndex, index, jsonb, integer, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { pgTable, serial, text, timestamp, boolean, uniqueIndex, index, jsonb, integer, bigint, doublePrecision, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import type {
   AutomationCondition,
   AutomationTrigger,
@@ -410,4 +410,65 @@ export const auditEvents = pgTable('audit_events', {
   index('audit_events_created_idx').on(table.createdAt),
   index('audit_events_actor_idx').on(table.actorId, table.createdAt),
   index('audit_events_action_idx').on(table.action, table.createdAt),
+])
+
+// 流量聚合：概览「运行分析」的访问量来源（与 sqlite 版同构）。超过 90 天由采样插件定期清理。
+export const trafficBuckets = pgTable('traffic_buckets', {
+  id: serial('id').primaryKey(),
+  bucketStart: timestamp('bucket_start', { withTimezone: true }).notNull(),
+  path: text('path').notNull(),
+  kind: text('kind').notNull(), // page | api
+  statusClass: text('status_class').notNull(), // 2xx | 3xx | 4xx | 5xx
+  count: integer('count').notNull().default(0),
+  bytesOut: bigint('bytes_out', { mode: 'number' }).notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('traffic_buckets_unique').on(table.bucketStart, table.path, table.kind, table.statusClass),
+  index('traffic_buckets_start_idx').on(table.bucketStart),
+])
+
+// 逐条请求记录：路径分析页（/admin/traffic）明细与按路径/用户/IP 汇总的来源（与 sqlite 版同构）。
+export const requestLogs = pgTable('request_logs', {
+  id: serial('id').primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  method: text('method').notNull(),
+  path: text('path').notNull(),
+  kind: text('kind').notNull(), // page | api
+  status: integer('status').notNull(),
+  durationMs: doublePrecision('duration_ms').notNull().default(0),
+  bytesOut: bigint('bytes_out', { mode: 'number' }).notNull().default(0),
+  ip: text('ip'),
+  userId: integer('user_id'),
+  userName: text('user_name'),
+  userEmail: text('user_email'),
+}, (table) => [
+  index('request_logs_created_idx').on(table.createdAt),
+  index('request_logs_path_created_idx').on(table.path, table.createdAt),
+  index('request_logs_ip_created_idx').on(table.ip, table.createdAt),
+  index('request_logs_user_created_idx').on(table.userId, table.createdAt),
+])
+
+// 系统资源采样：控制面 + 人脸服务 + 人脸引擎进程的 CPU/内存占用及总和（与 sqlite 版同构）。
+export const resourceSamples = pgTable('resource_samples', {
+  id: serial('id').primaryKey(),
+  sampledAt: timestamp('sampled_at', { withTimezone: true }).notNull().defaultNow(),
+  controlCpuPct: doublePrecision('control_cpu_pct').notNull().default(0),
+  controlMemBytes: bigint('control_mem_bytes', { mode: 'number' }).notNull().default(0),
+  faceCpuPct: doublePrecision('face_cpu_pct'),
+  faceMemBytes: bigint('face_mem_bytes', { mode: 'number' }),
+  engineCpuPct: doublePrecision('engine_cpu_pct'),
+  engineMemBytes: bigint('engine_mem_bytes', { mode: 'number' }),
+  totalCpuPct: doublePrecision('total_cpu_pct').notNull().default(0),
+  totalMemBytes: bigint('total_mem_bytes', { mode: 'number' }).notNull().default(0),
+  // 窗口内每秒采样峰值：control/face/engine 各自 CPU 与内存峰值，总峰值为同时刻求和的最大值
+  controlCpuMaxPct: doublePrecision('control_cpu_max_pct').notNull().default(0),
+  controlMemMaxBytes: bigint('control_mem_max_bytes', { mode: 'number' }).notNull().default(0),
+  faceCpuMaxPct: doublePrecision('face_cpu_max_pct'),
+  faceMemMaxBytes: bigint('face_mem_max_bytes', { mode: 'number' }),
+  engineCpuMaxPct: doublePrecision('engine_cpu_max_pct'),
+  engineMemMaxBytes: bigint('engine_mem_max_bytes', { mode: 'number' }),
+  totalCpuMaxPct: doublePrecision('total_cpu_max_pct').notNull().default(0),
+  diskPct: doublePrecision('disk_pct'),
+}, (table) => [
+  index('resource_samples_at_idx').on(table.sampledAt),
 ])

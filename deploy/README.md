@@ -1,17 +1,25 @@
 # 生产部署（Docker Compose）
 
+> 不用 Docker、直接在宿主机上跑三个进程的等价路径见 [源码部署](../docs/source-deploy.md)（密钥规则与本页一致）。
+
 四个容器：`proxy`（Caddy，TLS/反代）→ `control`（Nuxt 控制面）→ `face-service`（人脸服务）→ `engine`（真实 SeetaFace6）；另可选 `cloudflared`（Cloudflare Tunnel）。
 
 ```
-生产直连：终端/浏览器 ──TLS──▶ caddy ──▶ control:3000（含 /api/device/ws WebSocket）
-                              └───▶ face-service:3100 ──▶ engine:3200（Seeta 已打包在 /opt/seeta）
-本机验证：浏览器 ──https://localhost:8443──▶ caddy（自签，只绑定 127.0.0.1）
+默认（http）：你的网关/代理 ──TLS 终结于网关──▶ http://127.0.0.1:8080 ──▶ caddy ──▶ control:3000
+                                              └──╶ face-service:3100 ──▶ engine:3200（Seeta 已打包在 /opt/seeta）
+生产直连：终端/浏览器 ──TLS──▶ caddy（80/443，自动证书）──▶ control:3000（含 /api/device/ws WebSocket）
+本机 HTTPS：浏览器 ──https://localhost:8443──▶ caddy（自签，只绑定 127.0.0.1）
 Tunnel  ：公网 ──TLS──▶ Cloudflare ──Tunnel──▶ cloudflared ──▶ proxy:80（Caddy 内部 HTTP，无公网端口）
 ```
 
+**HTTPS 默认不在服务内终结**：本机部署默认走明文 HTTP 回环口，由你自行设置的代理/网关终结 TLS。
+只有需要本机出证书的场景才开内置 HTTPS——生产直连（Caddy 自动申请证书，可给网关做 HTTPS 认证转发）
+或本机自签（浏览器直连摄像头时）。注意浏览器摄像头（`getUserMedia`）只在安全上下文可用：
+经网关 HTTPS 访问、或 `http://localhost` 没问题，但用局域网 IP 纯 HTTP 直连打不开摄像头。
+
 ## 前置条件
 
-1. Docker Engine + Compose v2（`docker compose version`）。
+1. Docker Engine + Compose v2（`docker compose version`）。Debian/Ubuntu 裸机可直接 `curl -fsSL https://get.docker.com | sh` 安装官方稳定版；装完确认当前用户在 `docker` 组或用 sudo 跑本页命令。
 2. SeetaFace6 真实资产已随 `enevts-face-engine:0.2.1` 镜像打包（`/opt/seeta/{lib,models}`，约 197MB），目标机只需 `docker load` 镜像，无需单独准备、`SEETA_DIR` 已不需要。
    只有在本机构建该镜像时才需要资产就位：把本机缓存 `~/.cache/enevts/seeta/{lib,models}` 拷进 `face-engine/seeta-assets/`（该目录不进 git，清单与哈希见 `face-engine/README.md` 第 8 节），缺失时构建在 Dockerfile COPY 处直接失败。
 3. 控制面 `.env`（`NUXT_APP_SECRET`、OAuth、`ADMIN_EMAILS` 等）。
@@ -30,11 +38,12 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 最快路径是仓库根的脚本，它把上面能自动补的前置条件检查/补齐（含引擎 token），然后等三个健康检查通过：
 
 ```bash
-./scripts/stack-up.sh                                   # 本机验证：https://localhost:8443（自签）
+./scripts/stack-up.sh                                   # 默认：本机 HTTP http://localhost:8080（自行设置代理指向这里）
+./scripts/stack-up.sh --mode local                      # 本机 HTTPS 自签：https://localhost:8443
 ./scripts/stack-up.sh --config                          # 交互式配置 .env 后启动
 ./scripts/stack-up.sh --mode production --site events.example.com   # 生产直连 80/443
 ./scripts/stack-up.sh --mode tunnel --site events.example.com --token-file /path/to/token.txt
-./scripts/stack-up.sh --site events.example.com         # 等同切到 production（原模式为 local/未设置时）
+./scripts/stack-up.sh --site events.example.com         # 等同切到 production（原模式为 http/local/未设置时）
 ./scripts/stack-up.sh --token <CLOUDFLARE_TUNNEL_TOKEN> # 写入 .env 并启用 cloudflared
 ./scripts/stack-up.sh --token-file /path/to/token.txt   # 从文件读 token
 ./scripts/stack-up.sh --build                           # 改过代码、要重建镜像时
@@ -49,7 +58,7 @@ echo "FACE_ENGINE_TOKEN=$TOKEN" >> .env
 
 | 配置项 | 作用 |
 | --- | --- |
-| 部署入口 / `SITE_ADDRESS` | 三选一：本机验证（自签，`127.0.0.1:8080/8443`）、生产直连（真实域名，`0.0.0.0:80/443` + 自动证书）、Cloudflare Tunnel（域名 + 无公网端口，Caddy 内部 HTTP） |
+| 部署入口 / `SITE_ADDRESS` | 四选一：本机 HTTP（默认，服务不内置 HTTPS，`127.0.0.1:8080` 明文、自行设置代理终结 TLS）、本机 HTTPS 自签（`127.0.0.1:8443`）、生产直连（真实域名，`0.0.0.0:80/443` + 自动证书）、Cloudflare Tunnel（域名 + 无公网端口，Caddy 内部 HTTP） |
 | `ADMIN_EMAILS` | 这些邮箱登录后强制为管理员 |
 | `SUPER_ADMIN_EMAILS` | 系统内不可改角色、不可封禁的超级管理员 |
 | `SETUP_TOKEN` | 首次 `/setup` 创建管理员时校验的一次性令牌，可选择自动生成/手动输入/不设置 |
@@ -212,7 +221,7 @@ Cloudflare 侧：在 Zero Trust → Networks → Tunnels 创建隧道并复制 t
 
 ## 首次初始化管理员
 
-栈起来后访问 `https://<域名>/setup`（或本地 `https://localhost:8443/setup`）创建第一个管理员：
+栈起来后访问 `https://<域名>/setup`（默认 http 模式为 `http://localhost:8080/setup`，自签模式为 `https://localhost:8443/setup`）创建第一个管理员：
 
 - 只在 `users` 表为空时可用，创建成功后入口自动关闭；
 - 如果设置了 `SETUP_TOKEN`，页面会要求填写同一个值（放在 `.env` 或 compose 环境里）；
@@ -241,7 +250,7 @@ curl -k -i -N --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
 ## 网络与安全
 
 - 只有 `proxy` 发布端口；`control`、`face-service`、`engine` 只在内部网络。
-- 应用网络固定为 `10.89.0.0/16`；`local` / `tunnel` 模式下 `proxy` 端口只绑定 `127.0.0.1`，`production` 模式才绑定 `0.0.0.0`。
+- 应用网络固定为 `10.89.0.0/16`；`http` / `local` / `tunnel` 模式下 `proxy` 端口只绑定 `127.0.0.1`，`production` 模式才绑定 `0.0.0.0`。默认 `http` 模式下 proxy 只监听回环明文端口，你自行设置的代理/网关应指向 `http://127.0.0.1:8080` 并在网关侧终结 TLS（此时边缘限流看到的源 IP 是网关地址，`X-Forwarded-For` 只信任 Tunnel 网段）。该模式 Caddy 站点留空为 catch-all（`:80` 任意 Host），网关保留公网域名 Host 转发进来也能匹配，无需在网关改写 Host；不要把站点写成 `*`（只匹配单标签主机）或 `localhost`（公网域名 Host 匹配不上、返回空 200）。
 - `cloudflared` 在专用 `tunnel` 网络（`10.90.0.0/24`），Caddy 只信任该网段发来的 `CF-Connecting-IP` / `X-Forwarded-For`；并覆写下游 `X-Forwarded-For` 为解析后的真实客户端 IP。`control` 的 `TRUSTED_PROXIES` 只信任 compose 网络中的 Caddy，`CLIENT_IP_HEADER` 留空。
 - `face-service` 设置了 `FACE_TRUST_PROXY=true`（仅 Caddy 可达），保留终端真实 IP 的限流。
 - 引擎以 `read_only` + `cap_drop: ALL` + 只读卷运行；库/模型不进镜像。
@@ -266,6 +275,24 @@ docker compose -f compose.prod.yaml cp control:/app/data/backup.db ./backup-$(da
 - 同时备份 `.env` 里的 `NUXT_APP_SECRET`（设备 HMAC 密钥靠它解密）。
 - 人脸数据单独备份 `enevts_face-data`；人脸主密钥（`FACE_MASTER_KEY`）必须与备份分开存放。
 - 升级先备份，再 `docker compose ... up -d --build`；迁移随启动自动执行。
+
+## 离线安装包（打包发给别人）
+
+```bash
+./scripts/package-release.sh                # 镜像缺了先构建，然后打包（--skip-build 复用本地镜像）
+# 产物 dist/enevts-<版本>.tar：4 个镜像 tar.gz + compose.prod.yaml + deploy/ + scripts/ + .env.example
+```
+
+目标机（Linux x86_64 + AVX2 + Docker/Compose v2）上解压后一条命令：
+
+```bash
+tar xf enevts-*.tar && cd enevts-*
+./install.sh --site events.example.com      # 或 ./install.sh --mode http 本机 HTTP（默认，代理指向 127.0.0.1:8080）
+```
+
+`install.sh` 会做环境检测与预检（架构/AVX2、Docker 缺了在 Debian/Ubuntu 自动安装、系统工具、磁盘/内存、端口占用、域名解析、Let's Encrypt/Cloudflare 边缘连通性），并在交互终端下引导选择部署方式：本机验证、网关服务器直连（自行备好域名/网关/80-443 放行）、Cloudflare Tunnel（需在控制台建隧道、Public Hostname 指向 `http://proxy:80` 并粘贴 token）；随后 `docker load` 镜像、生成人脸密钥（目标机没装 Node 也行，借控制面镜像里的 node）、
+生成 `NUXT_APP_SECRET` 和 `SETUP_TOKEN`（SETUP_TOKEN 打印出来并存 `data/setup-token.txt`），
+最后交给 `scripts/stack-up.sh` 启动。安装包不含真实 `.env`、密钥和数据卷，全部在目标机现生成。
 
 ## 升级 / 回滚
 

@@ -8,6 +8,7 @@ import {
 import {
   loadClientIpConfig, resolveClientIp, describeClientIpConfig, isPrivateIp,
 } from '../utils/client-ip'
+import { recordTraffic, recordRequestLog } from '../utils/stats'
 
 // ================= 配置 =================
 // 配置有误会直接抛错：生产环境下中间件在启动时加载，起不来比悄悄失效好
@@ -187,6 +188,26 @@ function handle(event: H3Event) {
         bytesIn: Number(h['content-length']) || 0, // 声明值；chunked 上传为 0
         bytesOut,
         client: { ip: client.ip },
+      })
+      // 概览页运行分析的流量计数（页面访问 = 非 API 的文档请求，其余为 API 请求）
+      void recordTraffic({
+        path: pathname,
+        kind: pathname.startsWith('/api/') ? 'api' : 'page',
+        status: res.statusCode,
+        bytesOut,
+      })
+      // 路径分析页明细：逐条记录路径与用户/IP（fire-and-forget，失败不影响请求）
+      const sessionUser = (event.context as any).user
+      void recordRequestLog({
+        method: req.method || 'GET',
+        path: pathname,
+        status: res.statusCode,
+        durationMs: Math.round(Number(process.hrtime.bigint() - start) / 1e4) / 100,
+        bytesOut,
+        ip: client.ip,
+        userId: typeof sessionUser?.dbId === 'number' ? sessionUser.dbId : null,
+        userName: sessionUser?.name || sessionUser?.username || null,
+        userEmail: sessionUser?.email || null,
       })
     } catch { /* 日志失败不影响连接收尾 */ }
   })

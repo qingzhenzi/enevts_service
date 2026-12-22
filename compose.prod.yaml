@@ -126,9 +126,9 @@ services:
       # 多帧阈值：开发/模拟器按 3 帧起（required 也能过），生产可调回 6/4 增强防伪。
       FACE_BURST_MIN_FRAMES: ${FACE_BURST_MIN_FRAMES:-3}
       FACE_BURST_MIN_CONSISTENT: ${FACE_BURST_MIN_CONSISTENT:-2}
-      # 终端走反代访问人脸服务，路径前缀在 Caddy 里剥掉。
-      # 非 443 端口（本地验证）时用 FACE_DEVICE_URL 覆盖，例如 https://localhost:8443/face。
-      FACE_DEVICE_URL: ${FACE_DEVICE_URL:-https://${SITE_ADDRESS:-localhost}/face}
+      # 终端走反代访问人脸服务，路径前缀在 Caddy 里剥掉。默认同源相对路径 /face，
+      # 浏览器按当前页面域名直连，任意接入方式（网关域名/回环/局域网 IP）都不会跨源。
+      FACE_DEVICE_URL: ${FACE_DEVICE_URL:-/face}
     volumes:
       - control-data:/app/data
       - control-logs:/app/logs
@@ -149,9 +149,11 @@ services:
       - "${PROXY_HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
       - "${PROXY_HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
-      # tunnel 模式为 http（Cloudflare 终止公网 TLS，Caddy 只在内部监听 80）；
-      # local/production 为 https。
+      # 注意是 - 不是 :-：http 模式故意把 SITE_ADDRESS 留空（Caddy catch-all 任意 Host），
+      # 用 :- 会把空值替换成 localhost，导致网关转发的公网域名 Host 匹配不上。
+      SITE_ADDRESS: ${SITE_ADDRESS-localhost}
+      # http（默认）/tunnel 为 http（TLS 分别由你的网关、Cloudflare 终结，Caddy 只在内部监听 80）；
+      # local/production 为 https（Caddy 自己出证书）。
       CADDY_SCHEME: ${CADDY_SCHEME:-https}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro

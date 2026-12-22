@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, uniqueIndex, index, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, integer, real, text, uniqueIndex, index, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import type {
   AutomationCondition,
   AutomationTrigger,
@@ -421,4 +421,68 @@ export const auditEvents = sqliteTable('audit_events', {
   index('audit_events_created_idx').on(table.createdAt),
   index('audit_events_actor_idx').on(table.actorId, table.createdAt),
   index('audit_events_action_idx').on(table.action, table.createdAt),
+])
+
+// 流量聚合：概览「运行分析」的访问量来源。中间件按 小时桶×路径×类型×状态分组 累加写入，
+// 热门路径统计直接由本表聚合，不逐条存请求日志。旧数据超过 90 天由采样插件定期清理。
+export const trafficBuckets = sqliteTable('traffic_buckets', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  bucketStart: integer('bucket_start', { mode: 'timestamp' }).notNull(),
+  path: text('path').notNull(),
+  kind: text('kind').notNull(), // page | api
+  statusClass: text('status_class').notNull(), // 2xx | 3xx | 4xx | 5xx
+  count: integer('count').notNull().default(0),
+  bytesOut: integer('bytes_out').notNull().default(0),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+}, (table) => [
+  uniqueIndex('traffic_buckets_unique').on(table.bucketStart, table.path, table.kind, table.statusClass),
+  index('traffic_buckets_start_idx').on(table.bucketStart),
+])
+
+// 逐条请求记录：路径分析页（/admin/traffic）明细与按路径/用户/IP 汇总的来源。
+// 中间件在响应关闭时 fire-and-forget 写入，超过 90 天由采样插件定期清理。
+export const requestLogs = sqliteTable('request_logs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  method: text('method').notNull(),
+  path: text('path').notNull(),
+  kind: text('kind').notNull(), // page | api
+  status: integer('status').notNull(),
+  durationMs: real('duration_ms').notNull().default(0),
+  bytesOut: integer('bytes_out').notNull().default(0),
+  ip: text('ip'),
+  userId: integer('user_id'),
+  userName: text('user_name'),
+  userEmail: text('user_email'),
+}, (table) => [
+  index('request_logs_created_idx').on(table.createdAt),
+  index('request_logs_path_created_idx').on(table.path, table.createdAt),
+  index('request_logs_ip_created_idx').on(table.ip, table.createdAt),
+  index('request_logs_user_created_idx').on(table.userId, table.createdAt),
+])
+
+// 系统资源采样：控制面进程 + 人脸服务进程 + 人脸引擎进程的 CPU/内存占用，
+// 以及三者总和。采样插件每 30 秒写一条；超过 90 天清理。
+export const resourceSamples = sqliteTable('resource_samples', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  sampledAt: integer('sampled_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  controlCpuPct: real('control_cpu_pct').notNull().default(0),
+  controlMemBytes: integer('control_mem_bytes').notNull().default(0),
+  faceCpuPct: real('face_cpu_pct'),
+  faceMemBytes: integer('face_mem_bytes'),
+  engineCpuPct: real('engine_cpu_pct'),
+  engineMemBytes: integer('engine_mem_bytes'),
+  totalCpuPct: real('total_cpu_pct').notNull().default(0),
+  totalMemBytes: integer('total_mem_bytes').notNull().default(0),
+  // 窗口内每秒采样峰值：control/face/engine 各自 CPU 与内存峰值，总峰值为同时刻求和的最大值
+  controlCpuMaxPct: real('control_cpu_max_pct').notNull().default(0),
+  controlMemMaxBytes: integer('control_mem_max_bytes').notNull().default(0),
+  faceCpuMaxPct: real('face_cpu_max_pct'),
+  faceMemMaxBytes: integer('face_mem_max_bytes'),
+  engineCpuMaxPct: real('engine_cpu_max_pct'),
+  engineMemMaxBytes: integer('engine_mem_max_bytes'),
+  totalCpuMaxPct: real('total_cpu_max_pct').notNull().default(0),
+  diskPct: real('disk_pct'),
+}, (table) => [
+  index('resource_samples_at_idx').on(table.sampledAt),
 ])

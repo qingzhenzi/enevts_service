@@ -548,6 +548,9 @@ function formatDate(value: string | null) {
   flex: 1 1 220px;
   padding: 7px 9px;
   background: var(--bg, #f2f4f7);
+  /* 全局 .secret 是深底亮字，这里覆盖成浅底后必须同时覆盖文字颜色，否则亮字在浅底上看不见。 */
+  color: var(--text, #101828);
+  font-weight: 600;
   border-radius: 8px;
   word-break: break-all;
   font-size: 13px;

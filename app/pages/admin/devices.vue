@@ -199,6 +199,7 @@ async function createDevice() {
       },
     })
 
+    createOpen.value = false
     showCredentials('设备已创建，凭据只显示一次', result.token.value, result.secret)
     form.name = ''
     form.publicId = ''
@@ -220,6 +221,12 @@ async function createDevice() {
 
 const secretPanel = ref<null | { title: string, entries: { label: string, value: string }[] }>(null)
 const copiedValue = ref('')
+const secretOpen = computed({
+  get: () => secretPanel.value !== null,
+  set: (open: boolean) => {
+    if (!open) secretPanel.value = null
+  },
+})
 
 function showCredentials(title: string, token: string, secret: string) {
   secretPanel.value = {
@@ -429,6 +436,24 @@ const detail = ref<any>(null)
 const history = ref<any>(null)
 const historyDays = ref(7)
 
+// 设备设置在右侧抽屉里改，不占表格展开行高度；与展开行共用同一份 detail 数据
+const settingsOpen = ref(false)
+const settingsTitle = ref('')
+
+async function openSettings(device: any) {
+  settingsTitle.value = device.name
+  settingsOpen.value = true
+  if (detailId.value === device.id && detail.value) return
+  detailId.value = device.id
+  detail.value = null
+  history.value = null
+  try {
+    await loadDetailAndHistory(device.id)
+  } catch (err) {
+    actionError.value = apiErrorMessage(err, '加载设备设置失败')
+  }
+}
+
 async function loadDetailAndHistory(deviceId: number) {
   const [deviceDetail, deviceHistory] = await Promise.all([
     $fetch(`/api/admin/devices/${deviceId}`),
@@ -621,8 +646,8 @@ async function onExpandChange(row: any, rows: any[]) {
         <p class="muted">每台设备使用「令牌 + HMAC 签名」两层凭据</p>
       </div>
       <div class="head-actions">
-        <el-button size="small" type="primary" @click="createOpen = !createOpen">
-          {{ createOpen ? '收起新增' : '新增设备' }}
+        <el-button size="small" type="primary" @click="createOpen = true">
+          新增设备
         </el-button>
         <NuxtLink to="/device/face" target="_blank" rel="noopener" class="btn btn-sm">刷脸终端</NuxtLink>
       </div>
@@ -647,64 +672,61 @@ async function onExpandChange(row: any, rows: any[]) {
       </div>
     </div>
 
-    <el-card v-if="createOpen" shadow="never" class="create-card">
-      <template #header>
-        <h2 class="card-title">新增设备</h2>
-      </template>
+    <el-drawer v-model="createOpen" direction="rtl" size="min(520px, 94vw)" title="新增设备" class="create-drawer">
 
       <el-form label-position="top" @submit.prevent="createDevice">
         <el-row :gutter="12">
-          <el-col :sm="12" :md="8">
+          <el-col :span="24">
             <el-form-item label="名称">
               <el-input v-model="form.name" placeholder="前台打卡机" />
             </el-form-item>
           </el-col>
-          <el-col :sm="12" :md="8">
+          <el-col :span="24">
             <el-form-item label="publicId">
               <el-input v-model="form.publicId" placeholder="留空自动生成" />
             </el-form-item>
           </el-col>
-          <el-col :sm="12" :md="8">
+          <el-col :span="24">
             <el-form-item label="位置">
               <el-input v-model="form.location" placeholder="1F 大厅" />
             </el-form-item>
           </el-col>
-          <el-col :sm="12" :md="8">
+          <el-col :span="24">
             <el-form-item label="设备类型">
               <el-select v-model="form.kind" style="width: 100%;">
                 <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :sm="12" :md="8">
+          <el-col :span="24">
             <el-form-item label="下行通道">
               <el-select v-model="form.transport" style="width: 100%;">
                 <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+          <el-col v-if="form.kind === 'terminal'" :span="24">
             <el-form-item label="人脸模式">
               <el-select v-model="form.faceMode" style="width: 100%;">
                 <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+          <el-col v-if="form.kind === 'terminal'" :span="24">
             <el-form-item label="安全等级">
               <el-select v-model="form.securityLevel" style="width: 100%;">
                 <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col v-if="form.kind === 'terminal'" :sm="12" :md="8">
+          <el-col v-if="form.kind === 'terminal'" :span="24">
             <el-form-item label="多帧策略">
               <el-select v-model="form.frameMode" style="width: 100%;">
                 <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :sm="12" :md="8">
+          <el-col :span="24">
             <el-form-item label="心跳间隔（秒）">
               <el-input-number v-model="form.heartbeatIntervalSec" :min="5" :max="86400" controls-position="right" style="width: 100%;" />
             </el-form-item>
@@ -725,13 +747,9 @@ async function onExpandChange(row: any, rows: any[]) {
 
         <el-button type="primary" :loading="creating" @click="createDevice">创建设备</el-button>
       </el-form>
-    </el-card>
+    </el-drawer>
 
-    <el-card v-if="secretPanel" shadow="never" class="secret-card">
-      <div class="secret-head">
-        <strong>{{ secretPanel.title }}</strong>
-        <el-button size="small" @click="secretPanel = null">关闭</el-button>
-      </div>
+    <el-dialog v-if="secretPanel" v-model="secretOpen" :title="secretPanel.title" width="min(520px, 92vw)" class="secret-dialog">
       <p class="muted">令牌和签名密钥都只显示这一次，请立刻保存到设备或密钥管理系统。</p>
       <div v-for="entry in secretPanel.entries" :key="entry.label" class="secret-block">
         <div class="muted">{{ entry.label }}</div>
@@ -742,7 +760,7 @@ async function onExpandChange(row: any, rows: any[]) {
           </el-button>
         </div>
       </div>
-    </el-card>
+    </el-dialog>
 
     <el-alert
       v-if="actionError"
@@ -812,90 +830,6 @@ async function onExpandChange(row: any, rows: any[]) {
                                     </el-tag>
                                   </el-descriptions-item>
                                 </el-descriptions>
-
-                                <el-form label-position="top" class="device-config" @submit.prevent>
-                                  <el-row :gutter="10">
-                                    <el-col :span="8">
-                                      <el-form-item label="设备类型">
-                                        <el-select
-                                          :model-value="detail.device.kind"
-                                          style="width: 100%;"
-                                          @change="value => editKind(detail.device, value)"
-                                        >
-                                          <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                        </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col :span="8">
-                                      <el-form-item label="下行通道">
-                                        <el-select
-                                          :model-value="detail.device.transport"
-                                          style="width: 100%;"
-                                          @change="value => editTransport(detail.device, value)"
-                                        >
-                                          <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                        </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
-                                      <el-form-item label="人脸分组">
-                                        <div class="config-inline">
-                                          <el-input :model-value="detail.device.meta?.faceGroup || 'default'" disabled />
-                                          <el-button size="small" @click="editFaceGroup(detail.device)">修改</el-button>
-                                        </div>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
-                                      <el-form-item label="人脸模式">
-                                        <el-select
-                                          :model-value="faceModeSelectValue(detail.device.meta?.faceMode)"
-                                          style="width: 100%;"
-                                          @change="value => editFaceMode(detail.device, value)"
-                                        >
-                                          <el-option v-if="!detail.device.meta?.faceMode" label="未配置（按全局开关）" value="" disabled />
-                                          <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                        </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
-                                      <el-form-item label="安全等级">
-                                        <el-select
-                                          :model-value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
-                                          style="width: 100%;"
-                                          @change="value => editSecurityLevel(detail.device, value)"
-                                        >
-                                          <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                        </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                    <el-col v-if="detail.device.kind === 'terminal'" :span="8">
-                                      <el-form-item label="多帧策略">
-                                        <el-select
-                                          :model-value="normalizeFrameMode(detail.device.meta?.frameMode)"
-                                          style="width: 100%;"
-                                          @change="value => editFrameMode(detail.device, value)"
-                                        >
-                                          <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
-                                        </el-select>
-                                      </el-form-item>
-                                    </el-col>
-                                  </el-row>
-                                </el-form>
-
-                                <div>
-                                  <h3 class="detail-title">设备能力</h3>
-                                  <div style="display: flex; flex-wrap: wrap; gap: 4px 18px;">
-                                    <el-checkbox
-                                      v-for="capability in capabilityOptions(detail.device.kind)"
-                                      :key="capability"
-                                      :model-value="hasCapability(detail.device, capability)"
-                                      @change="checked => toggleCapability(detail.device, capability, Boolean(checked))"
-                                    >
-                                      {{ capabilityLabel(capability) }}
-                                    </el-checkbox>
-                                  </div>
-                                  <div v-if="!capabilityOptions(detail.device.kind).length" class="muted">该类型没有可配置能力。</div>
-                                </div>
 
                                 <div v-if="history" class="history-block">
                                   <div class="history-head">
@@ -1051,7 +985,7 @@ async function onExpandChange(row: any, rows: any[]) {
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="170" align="right">
+        <el-table-column label="操作" width="190" align="right">
           <template #default="{ row: device }">
             <div class="row-actions">
               <el-button
@@ -1069,6 +1003,13 @@ async function onExpandChange(row: any, rows: any[]) {
                 @click="toggleStatus(device)"
               >
                 {{ device.status === 'active' ? '停用' : '启用' }}
+              </el-button>
+              <el-button
+                link
+                size="small"
+                @click="openSettings(device)"
+              >
+                设置
               </el-button>
               <el-dropdown trigger="click" @command="command => command === 'reset' && resetCredentials(device)">
                 <el-button link size="small">更多</el-button>
@@ -1094,6 +1035,94 @@ async function onExpandChange(row: any, rows: any[]) {
         />
       </div>
     </el-card>
+    <el-drawer v-model="settingsOpen" direction="rtl" size="min(560px, 94vw)" :title="`设备设置 · ${settingsTitle}`" class="settings-drawer">
+      <div v-if="detail" class="settings-body">
+            <el-form label-position="top" class="device-config" @submit.prevent>
+              <el-row :gutter="10">
+                <el-col :span="24">
+                  <el-form-item label="设备类型">
+                    <el-select
+                      :model-value="detail.device.kind"
+                      style="width: 100%;"
+                      @change="value => editKind(detail.device, value)"
+                    >
+                      <el-option v-for="option in KIND_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="24">
+                  <el-form-item label="下行通道">
+                    <el-select
+                      :model-value="detail.device.transport"
+                      style="width: 100%;"
+                      @change="value => editTransport(detail.device, value)"
+                    >
+                      <el-option v-for="option in TRANSPORT_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col v-if="detail.device.kind === 'terminal'" :span="24">
+                  <el-form-item label="人脸分组">
+                    <div class="config-inline">
+                      <el-input :model-value="detail.device.meta?.faceGroup || 'default'" disabled />
+                      <el-button size="small" @click="editFaceGroup(detail.device)">修改</el-button>
+                    </div>
+                  </el-form-item>
+                </el-col>
+                <el-col v-if="detail.device.kind === 'terminal'" :span="24">
+                  <el-form-item label="人脸模式">
+                    <el-select
+                      :model-value="faceModeSelectValue(detail.device.meta?.faceMode)"
+                      style="width: 100%;"
+                      @change="value => editFaceMode(detail.device, value)"
+                    >
+                      <el-option v-if="!detail.device.meta?.faceMode" label="未配置（按全局开关）" value="" disabled />
+                      <el-option v-for="option in FACE_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col v-if="detail.device.kind === 'terminal'" :span="24">
+                  <el-form-item label="安全等级">
+                    <el-select
+                      :model-value="normalizeSecurityLevel(detail.device.meta?.securityLevel)"
+                      style="width: 100%;"
+                      @change="value => editSecurityLevel(detail.device, value)"
+                    >
+                      <el-option v-for="option in SECURITY_LEVEL_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col v-if="detail.device.kind === 'terminal'" :span="24">
+                  <el-form-item label="多帧策略">
+                    <el-select
+                      :model-value="normalizeFrameMode(detail.device.meta?.frameMode)"
+                      style="width: 100%;"
+                      @change="value => editFrameMode(detail.device, value)"
+                    >
+                      <el-option v-for="option in FRAME_MODE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+            </el-form>
+
+            <div>
+              <h3 class="detail-title">设备能力</h3>
+              <div style="display: flex; flex-wrap: wrap; gap: 4px 18px;">
+                <el-checkbox
+                  v-for="capability in capabilityOptions(detail.device.kind)"
+                  :key="capability"
+                  :model-value="hasCapability(detail.device, capability)"
+                  @change="checked => toggleCapability(detail.device, capability, Boolean(checked))"
+                >
+                  {{ capabilityLabel(capability) }}
+                </el-checkbox>
+              </div>
+              <div v-if="!capabilityOptions(detail.device.kind).length" class="muted">该类型没有可配置能力。</div>
+            </div>
+      </div>
+      <div v-else class="muted">加载中…</div>
+    </el-drawer>
   </section>
 </template>
 
@@ -1215,5 +1244,56 @@ async function onExpandChange(row: any, rows: any[]) {
 
 .secret-card {
   margin-top: 10px;
+}
+
+/* 新增/设置都收进右侧抽屉：单列排列（el-col span=24），不把下面的表格顶开 */
+.config-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.config-inline :deep(.el-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.create-drawer :deep(.el-form-item),
+.settings-drawer :deep(.el-form-item) {
+  margin-bottom: 8px;
+}
+
+.create-drawer :deep(.el-drawer__header),
+.settings-drawer :deep(.el-drawer__header) {
+  margin-bottom: 6px;
+  padding: 12px 16px 0;
+}
+
+.create-drawer :deep(.el-drawer__body),
+.settings-drawer :deep(.el-drawer__body) {
+  padding: 10px 16px 16px;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-body .detail-title {
+  margin: 2px 0 4px;
+}
+
+.detail {
+  gap: 6px;
+}
+
+:deep(.el-table__expanded-cell[class*='cell']) {
+  padding: 8px 12px;
+}
+
+.row-actions {
+  flex-wrap: nowrap;
+  gap: 8px;
 }
 </style>

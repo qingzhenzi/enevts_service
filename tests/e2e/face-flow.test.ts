@@ -52,6 +52,8 @@ await setup({
     DEVICE_AUTH_FAILURE_LIMIT_PER_MIN: '1000',
     FACE_ENABLED: 'true',
     FACE_SERVICE_URL: faceBaseUrl,
+    // 测试里直接以 HTTP 客户端调人脸服务，显式给出绝对地址；生产默认是同源相对路径 /face。
+    FACE_DEVICE_URL: faceBaseUrl,
     FACE_TICKET_PRIVATE_KEY: control.privateKey,
     FACE_TICKET_KID: 'flow-ticket',
     FACE_RESULT_PUBLIC_KEY: face.publicKey,

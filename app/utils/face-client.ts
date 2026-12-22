@@ -358,12 +358,41 @@ function challengeFromResponse(kind: FaceFlowKind, data: any): FaceChallenge {
   }
 }
 
+/**
+ * 只填令牌时自动拉取密钥：仅限时临时终端令牌可换回密钥（服务端 bootstrap-temp 口），
+ * 正式设备令牌必须同时持有密钥。拉取后仍走常规 HMAC 签名注册。
+ */
+async function pullTempTerminalSecret(deviceToken: string): Promise<string> {
+  let response: Response
+  try {
+    response = await fetch('/api/device/face/bootstrap-temp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${deviceToken}`,
+      },
+      body: '{}',
+      cache: 'no-store',
+      signal: requestTimeoutSignal(),
+    })
+  }
+  catch {
+    throw new FaceClientError('自动拉取 HMAC 密钥失败（控制面不可达或超时），请改填密钥后重试')
+  }
+  const data = await response.json().catch(() => null) as { secret?: unknown } | null
+  if (response.ok && typeof data?.secret === 'string' && data.secret) return data.secret
+  throw new FaceClientError('未填写 HMAC 密钥，且该令牌无法自动拉取密钥（仅限时临时终端令牌可自动拉取；正式设备请同时填写密钥）', {
+    status: response.status,
+  })
+}
+
 export async function registerFaceClient(input: FaceClientRegistrationInput): Promise<FaceClientConfig> {
   const deviceToken = input.deviceToken.trim()
-  const hmacSecret = input.hmacSecret.trim()
-  if (!deviceToken || !hmacSecret) {
+  let hmacSecret = input.hmacSecret.trim()
+  if (!deviceToken) {
     throw new FaceClientError('设备 Token 和 HMAC 密钥都要填写')
   }
+  if (!hmacSecret) hmacSecret = await pullTempTerminalSecret(deviceToken)
   const mode = input.mode ?? 'identify'
   const personUid = (input.personUid ?? '').trim()
   if (mode === 'verify' && !personUid) {

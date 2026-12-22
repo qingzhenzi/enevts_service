@@ -102,6 +102,9 @@ export default defineEventHandler(async (event) => {
 
   if (row.totpEnabled) {
     setPendingLogin(event, row.id)
+    // 第一步只是密码校验通过、还没完成登录：不记「登录成功」审计，留到动态码那一步，
+    // 否则运行分析里的登录成功次数会虚高一倍。
+    event.context.audit = { ...(event.context.audit ?? {}), skip: true }
     return { totpRequired: true }
   }
 

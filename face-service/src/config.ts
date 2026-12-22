@@ -159,7 +159,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FaceServiceCon
     previousMasterKeys: previous,
 
     matchThreshold: numberEnv(env.FACE_MATCH_THRESHOLD, 0.58, 0.05, 0.99),
-    identifyEnabled: boolEnv(env.FACE_IDENTIFY_ENABLED, false),
+    // 设计默认启用 1:N（纯刷脸），1:1 核验为可选模式；显式设 false/0/no/off 才关闭。
+    identifyEnabled: boolEnv(env.FACE_IDENTIFY_ENABLED, true),
     identifyThreshold: numberEnv(env.FACE_IDENTIFY_THRESHOLD, 0.70, 0.05, 0.99),
     identifyMinMargin: numberEnv(env.FACE_IDENTIFY_MIN_MARGIN, 0.12, 0, 0.5),
     identifyTopK: intEnv(env.FACE_IDENTIFY_TOP_K, 1, 1, 5),
