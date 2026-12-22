@@ -136,20 +136,22 @@ function goToday() {
   emit('update:date', props.today)
 }
 
-function onDateChange(event: Event) {
-  const value = (event.target as HTMLInputElement).value
+function onDatePicked(value: string | null) {
   if (!value) return
   emit('update:date', value > props.today ? props.today : value)
+}
+
+function disableFutureDate(date: Date) {
+  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return key > props.today
 }
 
 function onDepartmentChange(event: Event) {
   emit('update:department', (event.target as HTMLSelectElement).value)
 }
 
-function onWorkStartChange(event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  if (!value) return
-  emit('update:work-start', value)
+function onWorkStartPicked(value: string | null) {
+  if (value) emit('update:work-start', value)
 }
 
 function statusLabel(state: string) {
@@ -210,13 +212,17 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
     <div class="sheet-toolbar">
       <div class="sheet-date-nav">
         <button class="btn btn-sm" type="button" aria-label="前一天" @click="goPrev">‹</button>
-        <input
-          class="input sheet-date-input"
+        <el-date-picker
+          :model-value="date"
+          class="sheet-date-input"
           type="date"
-          :value="date"
-          :max="today"
-          aria-label="考勤日期"
-          @change="onDateChange"
+          value-format="YYYY-MM-DD"
+          format="YYYY-MM-DD"
+          placeholder="考勤日期"
+          :clearable="false"
+          :disabled-date="disableFutureDate"
+          style="width: 150px;"
+          @update:model-value="onDatePicked"
         />
         <button class="btn btn-sm" type="button" aria-label="后一天" :disabled="!canNext" @click="goNext">›</button>
         <button class="btn btn-sm" type="button" @click="goToday">今天</button>
@@ -224,7 +230,15 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
 
       <label class="field-inline sheet-workstart">
         <span>上班时间</span>
-        <input class="input" type="time" :value="workStart" @change="onWorkStartChange" />
+        <el-time-picker
+          :model-value="workStart"
+          format="HH:mm"
+          value-format="HH:mm"
+          placeholder="上班时间"
+          :clearable="false"
+          style="width: 112px;"
+          @update:model-value="onWorkStartPicked"
+        />
       </label>
 
       <label class="field-inline sheet-dept">

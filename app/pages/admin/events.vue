@@ -49,6 +49,16 @@ const draftAnalysisWindow = ref<AnalysisWindow>('30')
 const draftDetailPreset = ref<DetailPreset>('7d')
 const draftCustomFrom = ref(todayKey)
 const draftCustomTo = ref(todayKey)
+// 现代化日期范围选择：一个 daterange 选择器代理开始/结束两个日期模型。
+const draftCustomRange = computed({
+  get: () => (draftCustomFrom.value && draftCustomTo.value ? [draftCustomFrom.value, draftCustomTo.value] : []),
+  set: (value: [string, string] | null) => {
+    if (value?.length === 2) {
+      draftCustomFrom.value = value[0]
+      draftCustomTo.value = value[1]
+    }
+  },
+})
 
 const analysisDays = computed(() => {
   if (analysisWindow.value === 'month') {
@@ -468,9 +478,17 @@ function deltaClass(delta: number) {
           </div>
         </div>
         <div v-if="draftDetailPreset === 'custom'" class="custom-range filter-custom">
-          <input v-model="draftCustomFrom" class="input" type="date" aria-label="开始日期" />
-          <span class="muted">至</span>
-          <input v-model="draftCustomTo" class="input" type="date" aria-label="结束日期" />
+          <el-date-picker
+            v-model="draftCustomRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            format="YYYY-MM-DD"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            :clearable="false"
+            style="width: 270px; max-width: 100%;"
+          />
         </div>
         <p class="muted filter-note">条件作用于概览、趋势、热力图与明细；点「查看结果」后生效，关闭抽屉不改变当前结果。</p>
       </div>
