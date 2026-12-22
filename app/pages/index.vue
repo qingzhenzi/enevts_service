@@ -25,7 +25,6 @@ async function logout() {
 <template>
   <section class="home-card">
     <div class="home-brand">
-      <span class="home-logo">E</span>
       <div>
         <h1>Enevts</h1>
         <p class="home-sub">设备打卡与人员管理服务</p>
@@ -63,19 +62,6 @@ async function logout() {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.home-logo {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 700;
-  flex: 0 0 40px;
 }
 
 .home-brand h1 {
