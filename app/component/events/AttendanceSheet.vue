@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { filterBySearch, highlightSegments, matchesSearch } from '~/utils/pinyin-search'
+
 interface SheetSlot {
   key: string
   label: string
@@ -88,7 +90,7 @@ const incompleteCount = computed(() => rows.value.filter(row => {
 }).length)
 
 const filteredRows = computed(() => {
-  const keyword = query.value.trim().toLowerCase()
+  const keyword = query.value.trim()
   return rows.value.filter((row) => {
     if (filterMode.value === 'absent' && row.state !== 'absent') return false
     if (filterMode.value === 'pending' && row.state !== 'pending') return false
@@ -99,8 +101,7 @@ const filteredRows = computed(() => {
       return false
     }
     if (!keyword) return true
-    return [row.person.name, row.person.uid, row.person.department ?? '']
-      .some(value => value.toLowerCase().includes(keyword))
+    return matchesSearch(keyword, [row.person.name, row.person.uid, row.person.department ?? ''])
   })
 })
 
@@ -146,8 +147,12 @@ function disableFutureDate(date: Date) {
   return key > props.today
 }
 
-function onDepartmentChange(event: Event) {
-  emit('update:department', (event.target as HTMLSelectElement).value)
+// 部门选择框搜索：中文子串 + 拼音模糊匹配，命中部分高亮
+const departmentQuery = ref('')
+const filteredDepartments = computed(() => filterBySearch(props.sheet?.departments ?? [], departmentQuery.value, item => [item]))
+
+function onDepartmentPicked(value: string | null) {
+  emit('update:department', value ?? '')
 }
 
 function onWorkStartPicked(value: string | null) {
@@ -243,10 +248,21 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
 
       <label class="field-inline sheet-dept">
         <span>部门</span>
-        <select class="select" :value="department" @change="onDepartmentChange">
-          <option value="">全部部门</option>
-          <option v-for="item in sheet?.departments ?? []" :key="item" :value="item">{{ item }}</option>
-        </select>
+        <el-select
+          :model-value="department"
+          class="sheet-dept-select"
+          filterable
+          clearable
+          placeholder="全部部门"
+          :filter-method="(query: string) => { departmentQuery = query }"
+          @visible-change="(visible: boolean) => { if (!visible) departmentQuery = '' }"
+          @update:model-value="onDepartmentPicked"
+        >
+          <el-option v-if="!departmentQuery" label="全部部门" value="" />
+          <el-option v-for="item in filteredDepartments" :key="item" :label="item" :value="item">
+            <span v-for="(segment, index) in highlightSegments(item, departmentQuery)" :key="index" :class="{ 'search-hit': segment.hit }">{{ segment.text }}</span>
+          </el-option>
+        </el-select>
       </label>
 
       <input v-model="query" class="input sheet-search" placeholder="姓名 / uid / 部门" />
@@ -359,7 +375,7 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
         <tbody>
           <tr v-for="row in filteredRows" :key="row.person.id" :class="{ 'is-absent': row.state === 'absent', 'is-pending': row.state === 'pending' }">
             <td class="sheet-person">
-              <strong>{{ row.person.name }}</strong>
+              <strong><span v-for="(segment, index) in highlightSegments(row.person.name, query)" :key="index" :class="{ 'search-hit': segment.hit }">{{ segment.text }}</span></strong>
               <span class="mono muted">{{ row.person.uid }}</span>
               <small class="muted">{{ row.count }} 次</small>
             </td>
@@ -395,7 +411,7 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
         <div class="sheet-card-head">
           <div>
             <div class="sheet-card-name">
-              <strong>{{ row.person.name }}</strong>
+              <strong><span v-for="(segment, index) in highlightSegments(row.person.name, query)" :key="index" :class="{ 'search-hit': segment.hit }">{{ segment.text }}</span></strong>
               <span class="mono muted">{{ row.person.uid }}</span>
             </div>
             <div class="muted sheet-card-sub">
@@ -490,6 +506,50 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
 .sheet.is-compact .sheet-table td {
   padding-top: 2px;
   padding-bottom: 2px;
+}
+
+.sheet-dept-select {
+  width: 190px;
+  max-width: 100%;
+}
+
+/* 紧凑在移动端卡片视图同样生效（此前只收紧桌面表格，手机上看不出区别） */
+.sheet.is-compact .sheet-card {
+  padding: 5px 8px;
+}
+
+.sheet.is-compact .sheet-card-name {
+  font-size: 13px;
+}
+
+.sheet.is-compact .sheet-card-sub {
+  display: none;
+}
+
+.sheet.is-compact .sheet-card-slots {
+  margin-top: 4px;
+  gap: 3px;
+}
+
+.sheet.is-compact .sheet-card-slot {
+  padding: 2px 5px;
+}
+
+.sheet.is-compact .sheet-card-slot strong {
+  font-size: 12px;
+}
+
+.sheet:not(.is-compact) .sheet-card {
+  padding: 12px 14px;
+}
+
+.sheet:not(.is-compact) .sheet-card-slots {
+  margin-top: 8px;
+  gap: 6px;
+}
+
+.sheet:not(.is-compact) .sheet-card-slot {
+  padding: 6px 8px;
 }
 
 .sheet-cards {

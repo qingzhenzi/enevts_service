@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { filterBySearch, highlightSegments } from '~/utils/pinyin-search'
 import AttendanceMatrix from '~/component/events/AttendanceMatrix.vue'
 import AttendanceSessions from '~/component/events/AttendanceSessions.vue'
 import AttendanceTrend from '~/component/events/AttendanceTrend.vue'
@@ -169,6 +170,15 @@ const exitEnabled = computed(() => insights.value?.attendanceExitEnabled !== fal
 const deviceOptions = computed<any[]>(() => deviceData.value?.items ?? [])
 const personOptions = computed<any[]>(() => personData.value?.items ?? [])
 
+// 选择框搜索：中文子串 + 拼音（全拼/首字母）模糊匹配，命中部分高亮
+const deviceQuery = ref('')
+const personQuery = ref('')
+const filteredDevices = computed(() => filterBySearch(deviceOptions.value, deviceQuery.value, device => [device.name, device.publicId]))
+const filteredPersons = computed(() => filterBySearch(personOptions.value, personQuery.value, person => [person.name, person.uid]))
+function deviceLabel(device: any) {
+  return `${device.name}（${device.publicId}）`
+}
+
 const selectedDevice = computed(() => deviceOptions.value.find(device => String(device.id) === filters.deviceId) ?? null)
 const selectedPerson = computed(() => personOptions.value.find(person => String(person.id) === filters.personId) ?? null)
 const scopeLabel = computed(() => `${selectedDevice.value?.name || '全部设备'} / ${selectedPerson.value?.name || '全部人员'}`)
@@ -212,6 +222,8 @@ watch(detailPreset, (value) => {
 })
 
 function openFilterDrawer() {
+  deviceQuery.value = ''
+  personQuery.value = ''
   draftDeviceId.value = filters.deviceId
   draftPersonId.value = filters.personId
   draftAnalysisWindow.value = analysisWindow.value
@@ -230,6 +242,8 @@ function setDraftDetailPreset(value: DetailPreset) {
 }
 
 function resetDraftFilters() {
+  deviceQuery.value = ''
+  personQuery.value = ''
   draftDeviceId.value = ''
   draftPersonId.value = ''
   draftAnalysisWindow.value = '30'
@@ -433,21 +447,37 @@ function deltaClass(delta: number) {
       <div class="filter-drawer">
         <label class="filter-field">
           <span>设备</span>
-          <select v-model="draftDeviceId" class="select">
-            <option value="">全部设备</option>
-            <option v-for="device in deviceOptions" :key="device.id" :value="String(device.id)">
-              {{ device.name }}（{{ device.publicId }}）
-            </option>
-          </select>
+          <el-select
+            v-model="draftDeviceId"
+            class="select-full"
+            filterable
+            clearable
+            placeholder="全部设备"
+            :filter-method="(query: string) => { deviceQuery = query }"
+            @visible-change="(visible: boolean) => { if (!visible) deviceQuery = '' }"
+          >
+            <el-option v-if="!deviceQuery" label="全部设备" value="" />
+            <el-option v-for="device in filteredDevices" :key="device.id" :label="deviceLabel(device)" :value="String(device.id)">
+              <span v-for="(segment, index) in highlightSegments(deviceLabel(device), deviceQuery)" :key="index" :class="{ 'search-hit': segment.hit }">{{ segment.text }}</span>
+            </el-option>
+          </el-select>
         </label>
         <label class="filter-field">
           <span>人员</span>
-          <select v-model="draftPersonId" class="select">
-            <option value="">全部人员</option>
-            <option v-for="person in personOptions" :key="person.id" :value="String(person.id)">
-              {{ personLabel(person) }}
-            </option>
-          </select>
+          <el-select
+            v-model="draftPersonId"
+            class="select-full"
+            filterable
+            clearable
+            placeholder="全部人员"
+            :filter-method="(query: string) => { personQuery = query }"
+            @visible-change="(visible: boolean) => { if (!visible) personQuery = '' }"
+          >
+            <el-option v-if="!personQuery" label="全部人员" value="" />
+            <el-option v-for="person in filteredPersons" :key="person.id" :label="personLabel(person)" :value="String(person.id)">
+              <span v-for="(segment, index) in highlightSegments(personLabel(person), personQuery)" :key="index" :class="{ 'search-hit': segment.hit }">{{ segment.text }}</span>
+            </el-option>
+          </el-select>
         </label>
         <div class="filter-field">
           <span>分析窗口</span>

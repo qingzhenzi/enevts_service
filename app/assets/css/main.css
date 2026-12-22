@@ -361,6 +361,20 @@ a:hover {
   color: var(--muted);
 }
 
+/* 搜索匹配高亮（拼音/中文模糊搜索的命中部分） */
+.search-hit {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.14);
+  border-radius: 3px;
+  padding: 0 1px;
+  font-weight: 600;
+}
+
+/* Element Plus 可搜索选择框占满容器宽度 */
+.select-full.el-select {
+  width: 100%;
+}
+
 /* ---------- 按钮 ---------- */
 
 .btn {
