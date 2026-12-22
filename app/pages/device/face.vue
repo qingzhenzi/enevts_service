@@ -122,6 +122,9 @@ let armed = true
 let noFaceSince = 0
 let scanCooldownUntil = 0
 let resultTimer: ReturnType<typeof setTimeout> | null = null
+// 结果自增序号：定时器到期时用序号判等失效旧面板。不能用 result.value === next 判等——
+// ref 会把对象包成 reactive 代理，代理与原对象不相等，定时器永远清不掉面板（条走完面板还在）。
+let resultSeq = 0
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
@@ -301,11 +304,19 @@ function showResult(next: TerminalResult | null, durationMs?: number) {
     resultTimer = null
   }
   result.value = next
+  const seq = ++resultSeq
   if (next && next.tone !== 'busy') {
     resultDurationMs.value = durationMs ?? 6000
     resultCountKey.value++
     resultTimer = setTimeout(() => {
-      if (result.value === next) result.value = null
+      if (seq !== resultSeq) return
+      result.value = null
+      // 错误面板到期关闭的同时重新武装：下一轮检测到完整人脸即可继续触发，不必等 10 秒强制重置或人离开镜头。
+      if (next.tone === 'error') {
+        armed = true
+        forcedRearmAt = 0
+        scanCooldownUntil = 0
+      }
     }, durationMs ?? 6000)
   }
 }
@@ -825,10 +836,23 @@ function captureFrame() {
   return captureCanvas.toDataURL('image/jpeg', 0.78)
 }
 
+// 完整人脸判据与触发门槛一致：检出人脸且关键点算出的偏航在正脸范围（|yaw| ≤ 28°）内。
+function hasCompleteFaceNow() {
+  return faceDetected.value && lastFaceYaw !== null && Math.abs(lastFaceYaw) <= 28
+}
+
 async function captureBurst(count: number) {
   const frames: string[] = []
-  for (let index = 0; index < count; index++) {
-    if (index > 0) await sleep(120)
+  // 只上传完整人脸的那几帧：逐次采样，只有当前画面是完整正脸时才定格拍照入列；
+  // 侧脸、半张脸或离开画面直接跳过不拍。采样窗口内一帧完整脸都没有时才兜底拍当前一帧送审。
+  const maxAttempts = Math.max(count * 4, count + 6)
+  for (let attempt = 0; attempt < maxAttempts && frames.length < count; attempt++) {
+    if (attempt > 0) await sleep(120)
+    if (!hasCompleteFaceNow()) continue
+    const frame = captureFrame()
+    if (frame) frames.push(frame)
+  }
+  if (!frames.length) {
     const frame = captureFrame()
     if (frame) frames.push(frame)
   }
