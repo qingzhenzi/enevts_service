@@ -40,7 +40,8 @@ const saving = ref(false)
 const cameraReady = ref(false)
 const cameraError = ref('')
 const cameraList = ref<Array<{ deviceId: string, label: string }>>([])
-const modelState = ref<ModelState>('idle')
+// 初始即 loading：加载遮罩从第一帧就出现，不必等启动流程走完才后弹出。
+const modelState = ref<ModelState>('loading')
 const modelError = ref('')
 const autoEnabled = ref(true)
 const busy = ref(false)
@@ -1455,7 +1456,7 @@ onBeforeUnmount(cleanup)
     <video ref="videoEl" class="face-video" autoplay muted playsinline />
     <div class="face-shade" />
     <div
-      v-if="booted && config && modelState === 'loading'"
+      v-if="modelState === 'loading' && (!booted || config) && !sleeping"
       class="face-model-loading"
       role="status"
       aria-live="polite"
@@ -1831,11 +1832,11 @@ onBeforeUnmount(cleanup)
 }
 
 .face-loading-dots i:nth-child(2) {
-  animation-delay: 0.15s;
+  animation-delay: -0.15s;
 }
 
 .face-loading-dots i:nth-child(3) {
-  animation-delay: 0.3s;
+  animation-delay: -0.3s;
 }
 
 .face-loading-bar {
