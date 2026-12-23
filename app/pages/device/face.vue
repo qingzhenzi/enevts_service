@@ -117,6 +117,9 @@ let modelLoading: Promise<void> | null = null
 let rafId = 0
 let lastDetectAt = 0
 let lastFaceYaw: number | null = null
+// 最近一次检测的质量评估：complete 仅当人脸关键点全部在画面内、尺寸正常且正脸时为真。
+// 半张脸出镜（如下巴/额头被画面边缘裁切）即使偏航接近正脸也判为不完整，不触发、不上传。
+let lastFaceQuality = { complete: false, yaw: null as number | null, area: 0, updatedAt: 0 }
 let stableFrames = 0
 let armed = true
 let noFaceSince = 0
@@ -441,6 +444,7 @@ function stopCamera() {
   if (videoEl.value) videoEl.value.srcObject = null
   cameraReady.value = false
   faceDetected.value = false
+  lastFaceQuality = { complete: false, yaw: null, area: 0, updatedAt: 0 }
   stableFrames = 0
   motionPrevious = null
   lastVideoTime = -1
@@ -699,10 +703,12 @@ function yawOfFace(points: any[] | undefined) {
   return ((nose.x - (left.x + right.x) / 2) / span) * 90
 }
 
-function detectFaceYaw(result: any) {
+function evaluateFaceDetection(result: any) {
+  const empty = { complete: false, yaw: null as number | null, area: 0 }
   const faces = result?.faceLandmarks
-  if (!Array.isArray(faces) || !faces.length) return null
+  if (!Array.isArray(faces) || !faces.length) return empty
   let best: any[] | null = null
+  let bestBox: { minX: number, minY: number, maxX: number, maxY: number } | null = null
   let bestArea = 0
   for (const points of faces) {
     let minX = 1
@@ -719,9 +725,24 @@ function detectFaceYaw(result: any) {
     if (!best || area > bestArea) {
       best = points
       bestArea = area
+      bestBox = { minX, minY, maxX, maxY }
     }
   }
-  return yawOfFace(best ?? undefined)
+  if (!best || !bestBox) return empty
+  const yaw = yawOfFace(best)
+  const width = bestBox.maxX - bestBox.minX
+  const height = bestBox.maxY - bestBox.minY
+  // 完整人脸：关键点包围盒不触画面边缘（出镜被裁切的半张脸包围盒会顶到边缘或超出 [0,1]）、
+  // 面积占比正常（排除过远小脸与贴镜超大局部脸）、且正脸（|yaw| ≤ 28°）。
+  const insideFrame = bestBox.minX >= 0.015 && bestBox.minY >= 0.015 && bestBox.maxX <= 0.985 && bestBox.maxY <= 0.985
+  const sizeOk = width >= 0.1 && width <= 0.8 && height >= 0.12 && height <= 0.85
+  const frontal = yaw !== null && Math.abs(yaw) <= 28
+  return { complete: insideFrame && sizeOk && frontal, yaw, area: bestArea }
+}
+
+// 当前是否有一张完整正脸（质量评估未过期才算数，检测暂停时不能拿旧结果触发/拍照）。
+function hasCompleteFaceNow() {
+  return lastFaceQuality.complete && Date.now() - lastFaceQuality.updatedAt <= 450
 }
 
 function detectionLoop(timestamp: number) {
@@ -740,6 +761,7 @@ function detectionLoop(timestamp: number) {
     stableFrames = 0
     faceDetected.value = false
     lastFaceYaw = null
+    lastFaceQuality = { complete: false, yaw: null, area: 0, updatedAt: 0 }
     return
   }
   if (timestamp - lastDetectAt < 120) return
@@ -748,7 +770,9 @@ function detectionLoop(timestamp: number) {
   let yaw: number | null = null
   try {
     const detection = landmarker.detectForVideo(video, timestamp)
-    yaw = detectFaceYaw(detection)
+    const quality = evaluateFaceDetection(detection)
+    yaw = quality.yaw
+    lastFaceQuality = { ...quality, updatedAt: Date.now() }
   } catch {
     return
   }
@@ -794,11 +818,9 @@ function detectionLoop(timestamp: number) {
   }
 
   if (Date.now() < scanCooldownUntil) return
-  if (!detected || yaw === null) {
-    stableFrames = 0
-    return
-  }
-  if (Math.abs(yaw) > 28) {
+  // 触发门槛是「完整正脸」而非仅检出人脸：半张脸入镜（被画面边缘裁切）不计数，
+  // 连续 3 次完整正脸检测才开始采集，从源头避免上传不完整人脸。
+  if (!hasCompleteFaceNow()) {
     stableFrames = 0
     return
   }
@@ -836,27 +858,24 @@ function captureFrame() {
   return captureCanvas.toDataURL('image/jpeg', 0.78)
 }
 
-// 完整人脸判据与触发门槛一致：检出人脸且关键点算出的偏航在正脸范围（|yaw| ≤ 28°）内。
-function hasCompleteFaceNow() {
-  return faceDetected.value && lastFaceYaw !== null && Math.abs(lastFaceYaw) <= 28
-}
-
 async function captureBurst(count: number) {
-  const frames: string[] = []
-  // 只上传完整人脸的那几帧：逐次采样，只有当前画面是完整正脸时才定格拍照入列；
-  // 侧脸、半张脸或离开画面直接跳过不拍。采样窗口内一帧完整脸都没有时才兜底拍当前一帧送审。
-  const maxAttempts = Math.max(count * 4, count + 6)
-  for (let attempt = 0; attempt < maxAttempts && frames.length < count; attempt++) {
-    if (attempt > 0) await sleep(120)
+  // 只采集完整正脸帧：逐帧采样，仅当画面里有完整入镜的正脸时才定格拍照，并按
+  // 「脸面积大、偏航小」打分留最优的几张。采样窗口（约 2.5 秒）内始终没有完整人脸
+  // 就返回空数组由调用方本地中止——绝不拿不完整人脸凑数上传。
+  const collected: Array<{ frame: string, score: number }> = []
+  const deadline = Date.now() + 2500
+  let attempt = 0
+  while (collected.length < count && Date.now() < deadline) {
+    if (attempt > 0) await sleep(110)
+    attempt += 1
     if (!hasCompleteFaceNow()) continue
     const frame = captureFrame()
-    if (frame) frames.push(frame)
+    if (!frame) continue
+    const score = lastFaceQuality.area * (1 - Math.abs(lastFaceQuality.yaw ?? 0) / 90)
+    collected.push({ frame, score })
   }
-  if (!frames.length) {
-    const frame = captureFrame()
-    if (frame) frames.push(frame)
-  }
-  return frames
+  collected.sort((a, b) => b.score - a.score)
+  return collected.map(item => item.frame)
 }
 
 async function runFaceRecognition() {
@@ -875,6 +894,18 @@ async function runFaceRecognition() {
       ? 1
       : Math.min(12, Math.max(2, challenge.minFrames))
     const frames = await captureBurst(frameCount)
+    if (!frames.length) {
+      // 没拍到完整人脸就本地中止：不把半张脸传上去等服务端判质量不合格。
+      playFailureSound()
+      showResult({
+        tone: 'error',
+        title: '未拍摄到完整人脸',
+        message: '本次没有拍到完整人脸，已取消上传。请正对镜头，让整张脸完整进入画面后重试',
+      })
+      forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
+      scanCooldownUntil = Date.now() + 3000
+      return
+    }
     const recognition = await submitFaceRecognition(current, challenge, frames)
 
     if (recognition.verified !== true) {
@@ -963,12 +994,7 @@ async function waitForEnrollmentFace(timeoutMs = 15000) {
   let stable = 0
   while (Date.now() - started < timeoutMs) {
     if (modelState.value === 'error') return true
-    if (
-      modelState.value === 'ready'
-      && faceDetected.value
-      && lastFaceYaw !== null
-      && Math.abs(lastFaceYaw) <= 25
-    ) {
+    if (modelState.value === 'ready' && hasCompleteFaceNow()) {
       stable += 1
       if (stable >= 3) return true
     } else {
@@ -1030,6 +1056,9 @@ async function startEnrollment() {
       ? 1
       : Math.min(12, Math.max(2, challenge.minFrames))
     const frames = await captureBurst(frameCount)
+    if (!frames.length) {
+      throw new FaceClientError('没有拍摄到完整人脸，请让整张脸完整进入画面后重试')
+    }
     const enrolled = await submitFaceEnrollment(current, challenge, frames)
     if (enrolled.enrolled !== true) {
       throw new FaceClientError('人脸录入未完成', { traceId: enrolled.traceId })
