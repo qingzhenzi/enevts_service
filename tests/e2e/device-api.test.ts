@@ -195,7 +195,7 @@ describe('device api e2e', () => {
     expect(second.data.eventId).toBe(first.data.eventId)
   })
 
-  it('blocks duplicate face check-ins within a time slot', async () => {
+  it('sign mode records once per slot; plain in/out record every scan', async () => {
     const shanghaiDay = new Date(Date.now() + 8 * 3_600_000 - 86_400_000)
       .toISOString()
       .slice(0, 10)
@@ -210,12 +210,14 @@ describe('device api e2e', () => {
     const morning = `${shanghaiDay}T02:00:00.000Z`
     const noon = `${shanghaiDay}T04:30:00.000Z`
 
-    const firstBody = body(randomUUID(), morning)
+    // 签到模式：同一时段只记录一次，重复扫描返回已有记录
+    const firstBody = body(randomUUID(), morning, 'sign')
     const first = await post('/api/device/events', firstBody, authHeaders('/api/device/events', firstBody))
     expect(first.status).toBe(201)
     expect(first.data.alreadyScanned).toBe(false)
+    expect(first.data.direction).toBe('in')
 
-    const secondBody = body(randomUUID(), morning)
+    const secondBody = body(randomUUID(), morning, 'sign')
     const second = await post('/api/device/events', secondBody, authHeaders('/api/device/events', secondBody))
     expect(second.status).toBe(200)
     expect(second.data.alreadyScanned).toBe(true)
@@ -224,10 +226,22 @@ describe('device api e2e', () => {
     expect(second.data.slot.label).toBe('上午')
     expect(second.data.message).toContain('同一时间段请勿重复打卡')
 
+    // 普通模式（门禁式）：重复扫描照常记录
+    const inFirstBody = body(randomUUID(), morning, 'in')
+    const inFirst = await post('/api/device/events', inFirstBody, authHeaders('/api/device/events', inFirstBody))
+    expect(inFirst.status).toBe(201)
+    expect(inFirst.data.alreadyScanned).toBe(false)
+
+    const inSecondBody = body(randomUUID(), morning, 'in')
+    const inSecond = await post('/api/device/events', inSecondBody, authHeaders('/api/device/events', inSecondBody))
+    expect(inSecond.status).toBe(201)
+    expect(inSecond.data.alreadyScanned).toBe(false)
+    expect(inSecond.data.eventId).not.toBe(inFirst.data.eventId)
+
     const outBody = body(randomUUID(), morning, 'out')
     const out = await post('/api/device/events', outBody, authHeaders('/api/device/events', outBody))
-    expect(out.status).toBe(200)
-    expect(out.data.alreadyScanned).toBe(true)
+    expect(out.status).toBe(201)
+    expect(out.data.alreadyScanned).toBe(false)
 
     const pinBody = body(randomUUID(), morning, 'in', 'pin')
     const pin = await post('/api/device/events', pinBody, authHeaders('/api/device/events', pinBody))

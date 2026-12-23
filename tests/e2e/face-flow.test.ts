@@ -543,12 +543,23 @@ describe('cross-service face flow', () => {
         personUid: 'FACE-1',
         occurredAt: `${yesterday}T12:00:00+08:00`,
         clientEventId: randomUUID(),
-        direction: 'in',
+        direction: 'sign',
         meta: { method: 'face' },
       })
       const response = await post('/api/device/events', body, authHeaders('/api/device/events', body))
       expect(response.status).toBe(422)
       expect(response.data.data.code).toBe('outside_attendance_slot')
+
+      // 普通模式（门禁式）不受考勤时段限制，时段外也照常记录
+      const plainBody = JSON.stringify({
+        personUid: 'FACE-1',
+        occurredAt: `${yesterday}T12:00:00+08:00`,
+        clientEventId: randomUUID(),
+        direction: 'in',
+        meta: { method: 'face' },
+      })
+      const plain = await post('/api/device/events', plainBody, authHeaders('/api/device/events', plainBody))
+      expect(plain.status).toBe(201)
     } finally {
       const restored = await nuxtFetch(settingsPath, {
         method: 'PATCH',

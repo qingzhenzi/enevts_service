@@ -3,7 +3,7 @@ import { userFacingMessage } from './format'
 
 export type FaceClientMode = 'identify' | 'verify'
 export type FaceFlowKind = FaceClientMode | 'enroll'
-export type FaceClientDirection = 'in' | 'out'
+export type FaceClientDirection = 'in' | 'out' | 'sign'
 export type FaceFrameMode = 'off' | 'optional' | 'required'
 
 export interface FaceClientDeviceMeta {
@@ -78,7 +78,7 @@ function normalizeMode(value: unknown): FaceClientMode {
 }
 
 function normalizeDirection(value: unknown): FaceClientDirection {
-  return value === 'out' ? 'out' : 'in'
+  return value === 'out' ? 'out' : value === 'sign' ? 'sign' : 'in'
 }
 
 export function loadFaceClientConfig(): FaceClientConfig | null {

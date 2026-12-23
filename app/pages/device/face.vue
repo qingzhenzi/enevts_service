@@ -965,7 +965,7 @@ async function runFaceRecognition() {
       playFailureSound()
       showResult({
         tone: 'info',
-        title: '请勿重复打卡',
+        title: current.direction === 'sign' ? '已签到' : '请勿重复打卡',
         message: event.message || '同一时间段请勿重复打卡',
         personName: person.name || person.uid,
         personUid: person.uid,
@@ -1191,7 +1191,7 @@ async function consumePendingTempTerminal(): Promise<boolean> {
       // 模式/方向由后台点「临时终端」弹窗时选定并随凭据带入；旧凭据无此字段时默认自动识别、进入方向。
       mode: pending.mode === 'verify' ? 'verify' : 'identify',
       personUid: String(pending.personUid || ''),
-      direction: pending.direction === 'out' ? 'out' : 'in',
+      direction: pending.direction === 'out' ? 'out' : pending.direction === 'sign' ? 'sign' : 'in',
     })
     tempExpiresAt.value = exp
     try {
@@ -1630,6 +1630,7 @@ onBeforeUnmount(cleanup)
                 <select v-model="form.direction" class="face-input">
                   <option value="in">进入</option>
                   <option value="out">离开</option>
+                  <option value="sign">签到（仅一次）</option>
                 </select>
               </label>
             </div>

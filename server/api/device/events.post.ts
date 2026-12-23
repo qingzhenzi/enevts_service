@@ -76,9 +76,13 @@ export default defineEventHandler(async (event) => {
   const rawDirection = body.direction === undefined || body.direction === null || body.direction === ''
     ? metaDirection
     : body.direction
-  const direction = normalizeCheckinDirection(rawDirection)
+  // 方向模式：in/out 为普通通行（门禁式）——每次识别都落记录，不查重、不限考勤时段；
+  // sign 为签到模式——须在考勤时段内且同一时段只记录一次，落库方向记为「进入」。
+  const signInMode = typeof rawDirection === 'string'
+    && ['sign', 'signin', 'sign_in', '签到'].includes(rawDirection.trim().toLowerCase())
+  const direction = signInMode ? 'in' : normalizeCheckinDirection(rawDirection)
   if (direction === undefined) {
-    throw createError({ statusCode: 400, message: 'direction 只能是 in/out（或 enter/leave）' })
+    throw createError({ statusCode: 400, message: 'direction 只能是 in、out 或 sign（签到）' })
   }
 
   const person = await findPersonByUid(personUid)
@@ -97,10 +101,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 刷脸打卡的服务端时段校验与查重：不在考勤时段直接拒绝；
+  // 签到模式的服务端时段校验与查重：不在考勤时段直接拒绝；
   // 同一设备 + 同一人员 + 同一时段只落一条。时段直接使用考勤表已有的全局时段设置。
-  // 卡片/PIN 等其它方式不参与该规则，避免影响门禁通行。
-  if (method === 'face') {
+  // 普通模式（in/out）不走该规则：重复扫描照常记录、任意时间都可通行（门禁处理）；
+  // 卡片/PIN 等其它方式同样不参与该规则。
+  if (method === 'face' && signInMode) {
     const slotWindow = attendanceSlotAt(occurredAt, settings.attendanceSlots)
     if (!slotWindow) {
       throw createError({
