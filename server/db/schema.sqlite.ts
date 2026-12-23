@@ -131,6 +131,25 @@ export const checkinEvents = sqliteTable('checkin_events', {
   index('checkin_events_direction_occurred_idx').on(table.direction, table.occurredAt),
 ])
 
+// 管理员手动标记的考勤原因：仅当对应日期/时段没有机器签到记录时可设置（请假等）
+// slotKey 为空字符串表示全天；slotLabel 为创建时的时段名快照
+export const personMarks = sqliteTable('person_marks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  personId: integer('person_id').notNull().references(() => persons.id, { onDelete: 'cascade' }),
+  dateKey: text('date_key').notNull(),
+  slotKey: text('slot_key').notNull().default(''),
+  slotLabel: text('slot_label'),
+  reason: text('reason').notNull(),
+  note: text('note'),
+  createdById: integer('created_by_id'),
+  createdByName: text('created_by_name'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+}, (table) => [
+  uniqueIndex('person_marks_person_date_slot_unique').on(table.personId, table.dateKey, table.slotKey),
+  index('person_marks_person_date_idx').on(table.personId, table.dateKey),
+])
+
 // 软件层可配置项：key 固定，value 为 JSON
 export const appSettings = sqliteTable('app_settings', {
   key: text('key').primaryKey(),

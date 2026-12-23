@@ -695,3 +695,45 @@ export function buildAttendanceSheetRow(
     slots,
   }
 }
+
+// 管理员手动标记的考勤原因：仅用于没有机器签到记录的日期/时段（如请假、外出办事）。
+export const ATTENDANCE_MARK_REASONS = [
+  { value: 'leave', label: '请假' },
+  { value: 'sick', label: '病假' },
+  { value: 'personal', label: '事假' },
+  { value: 'business', label: '出差' },
+  { value: 'training', label: '培训' },
+  { value: 'remote', label: '居家办公' },
+  { value: 'other', label: '其他' },
+] as const
+
+export type AttendanceMarkReason = (typeof ATTENDANCE_MARK_REASONS)[number]['value']
+
+export function isAttendanceMarkReason(value: unknown): value is AttendanceMarkReason {
+  return typeof value === 'string'
+    && ATTENDANCE_MARK_REASONS.some(reason => reason.value === value)
+}
+
+export function attendanceMarkReasonLabel(value: string): string {
+  return ATTENDANCE_MARK_REASONS.find(reason => reason.value === value)?.label ?? value
+}
+
+export interface AttendanceMarkScope<Mark> {
+  day: Mark | null
+  slots: Record<string, Mark>
+}
+
+/**
+ * 计算某个时段当前生效的手动标记：时段标记与全天标记同时存在时，
+ * 默认显示更新更晚（最新）的一条；同时间则时段标记优先。
+ */
+export function effectiveAttendanceMark<Mark extends { slotKey: string, updatedAt: string }>(
+  marks: AttendanceMarkScope<Mark>,
+  slotKey: string,
+): Mark | null {
+  const slotMark = marks.slots[slotKey] ?? null
+  const dayMark = marks.day
+  if (!slotMark) return dayMark
+  if (!dayMark) return slotMark
+  return dayMark.updatedAt > slotMark.updatedAt ? dayMark : slotMark
+}

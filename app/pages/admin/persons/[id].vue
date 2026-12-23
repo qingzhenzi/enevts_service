@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { attendanceMarkReasonLabel } from '~~/shared/attendance'
 
 definePageMeta({ layout: 'admin' })
 
@@ -33,6 +34,32 @@ const { data: events, pending, refresh: refreshEvents } = await useAsyncData(
 )
 
 const total = computed(() => Number(events.value?.total ?? 0))
+
+// 管理员手动考勤标记历史（请假等）：与机器签到并存，在考勤表里设置并显示
+const { data: marksData, refresh: refreshMarks } = await useAsyncData(
+  `admin-person-marks-${id}`,
+  () => requestFetch<any>(`/api/admin/persons/${id}/marks`),
+)
+const personMarks = computed(() => marksData.value?.marks ?? [])
+
+async function deletePersonMark(mark: any) {
+  try {
+    await ElMessageBox.confirm(
+      `删除 ${mark.date}「${mark.slotLabel || '全天'}」的标记（${attendanceMarkReasonLabel(mark.reason)}）？`,
+      '删除标记',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await $fetch(`/api/admin/attendance/marks/${mark.id}`, { method: 'DELETE' })
+    ElMessage.success('已删除标记')
+    await refreshMarks()
+  } catch (err) {
+    ElMessage.error(apiErrorMessage(err, '删除失败'))
+  }
+}
 const maxDaily = computed(() => Math.max(1, ...(summary.value?.daily ?? []).map((day: any) => day.count)))
 
 function goPage(next: number) {
@@ -247,6 +274,50 @@ async function toggleArchive() {
             @current-change="goPage"
           />
         </div>
+      </el-card>
+
+      <el-card shadow="never" style="margin-top: 8px;">
+        <template #header>
+          <div class="card-head">
+            <h2>考勤标记历史</h2>
+            <span class="muted">管理员手动标记（如请假），在考勤表里设置与查看</span>
+          </div>
+        </template>
+
+        <el-table
+          :data="personMarks"
+          row-key="id"
+          stripe
+          empty-text="还没有手动标记：考勤表中未到的时段可直接点「＋标记」填写原因"
+        >
+          <el-table-column label="日期" width="120">
+            <template #default="{ row }">
+              <span class="strong">{{ row.date }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="时段" width="130">
+            <template #default="{ row }">{{ row.slotLabel || '全天' }}</template>
+          </el-table-column>
+          <el-table-column label="原因" width="120">
+            <template #default="{ row }">
+              <el-tag type="warning" effect="light">⚠ {{ attendanceMarkReasonLabel(row.reason) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="备注" min-width="180">
+            <template #default="{ row }">{{ row.note || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="标记人" width="140">
+            <template #default="{ row }">{{ row.createdByName || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="标记时间" width="180">
+            <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="90">
+            <template #default="{ row }">
+              <el-button link type="danger" @click="deletePersonMark(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
       </el-card>
     </template>
   </section>

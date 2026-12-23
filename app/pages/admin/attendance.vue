@@ -176,6 +176,7 @@ async function saveSlots() {
         :sheet="sheet"
         :today="todayKey"
         :loading="sheetPending"
+        @refresh="refreshSheet()"
       />
     </div>
 

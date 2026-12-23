@@ -30,6 +30,9 @@ const RULES: AuditRule[] = [
   { method: 'POST', pattern: /^\/api\/device\/face\/enroll-ticket$/, action: 'person.face.enroll_ticket', targetType: 'person' },
   { method: 'POST', pattern: /^\/api\/device\/face\/enroll-result$/, action: 'person.face.enroll', targetType: 'person' },
   { method: 'PATCH', pattern: /^\/api\/admin\/face\/identify$/, action: 'face.identify.update', targetType: 'face' },
+  // 管理员手动考勤标记（请假等）：与机器签到并存、不相互阻挡，留痕便于追溯
+  { method: 'POST', pattern: /^\/api\/admin\/attendance\/marks$/, action: 'attendance.mark', targetType: 'person' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/attendance\/marks\/(\d+)$/, action: 'attendance.mark.delete', targetType: 'attendance_mark', targetIdGroup: 1 },
 
   { method: 'POST', pattern: /^\/api\/admin\/automation\/rules$/, action: 'automation.rule.create', targetType: 'rule' },
   { method: 'PATCH', pattern: /^\/api\/admin\/automation\/rules\/(\d+)$/, action: 'automation.rule.update', targetType: 'rule', targetIdGroup: 1 },
@@ -88,6 +91,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'person.face.enroll_ticket': '签发人脸登记票据',
   'person.face.enroll': '完成人脸登记',
   'face.identify.update': '修改 1:N 识别配置',
+  'attendance.mark': '标记考勤原因',
+  'attendance.mark.delete': '删除考勤标记',
   'settings.update': '修改系统设置',
   'automation.rule.create': '创建联动规则',
   'automation.rule.update': '修改联动规则',
@@ -112,6 +117,7 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
   layout: '场景',
   settings: '系统设置',
   face: '人脸识别',
+  attendance_mark: '考勤标记',
   admin: '管理操作',
   auth: '账号',
 }

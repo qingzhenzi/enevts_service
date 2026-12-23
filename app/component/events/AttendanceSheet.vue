@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
+import { ATTENDANCE_MARK_REASONS, attendanceMarkReasonLabel, effectiveAttendanceMark } from '~~/shared/attendance'
 import { filterBySearch, highlightSegments, matchesSearch } from '~/utils/pinyin-search'
 
 interface SheetSlot {
@@ -13,6 +15,17 @@ interface SheetSlotCell {
   state: 'present' | 'absent' | 'future' | 'pending'
   time: string | null
   count: number
+}
+
+interface AttendanceMark {
+  id: number
+  reason: string
+  note: string | null
+  slotKey: string
+  slotLabel: string | null
+  createdByName: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 interface SheetRow {
@@ -30,6 +43,7 @@ interface SheetRow {
   firstInTime: string | null
   lastOutTime: string | null
   slots: Record<string, SheetSlotCell>
+  marks?: { day: AttendanceMark | null, slots: Record<string, AttendanceMark> }
 }
 
 interface SheetData {
@@ -65,6 +79,7 @@ const emit = defineEmits<{
   (e: 'update:date', value: string): void
   (e: 'update:department', value: string): void
   (e: 'update:work-start', value: string): void
+  (e: 'refresh'): void
 }>()
 
 type FilterMode = 'all' | 'absent' | 'pending' | 'incomplete'
@@ -189,8 +204,24 @@ function statusClass(state: string) {
   return 'badge-muted'
 }
 
-function slotText(cell?: SheetSlotCell) {
+// 当前时段生效的手动标记：时段标记与全天标记并存时取最新更新的一条
+function effectiveMark(row: SheetRow, slotKey: string): AttendanceMark | null {
+  if (!row.marks) return null
+  return effectiveAttendanceMark(row.marks, slotKey)
+}
+
+function markTitleText(mark: AttendanceMark, withScope = false) {
+  const scope = withScope ? `${mark.slotKey ? (mark.slotLabel || '本时段') : '全天'} ` : ''
+  const note = mark.note ? `：${mark.note}` : ''
+  const by = mark.createdByName ? `（${mark.createdByName} 手动标记）` : '（手动标记）'
+  return `${scope}${attendanceMarkReasonLabel(mark.reason)}${note} ${by}`
+}
+
+function slotText(row: SheetRow, slot: SheetSlot) {
+  const cell = row.slots[slot.key]
   if (!cell) return '—'
+  const mark = effectiveMark(row, slot.key)
+  if (mark) return attendanceMarkReasonLabel(mark.reason)
   if (cell.state === 'future') return '—'
   if (cell.state === 'pending') return '待打卡'
   if (cell.state === 'absent') return '未到'
@@ -201,14 +232,94 @@ function slotClass(cell?: SheetSlotCell) {
   return cell ? `is-${cell.state}` : 'is-absent'
 }
 
-function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
+function slotTitle(slot: SheetSlot, cell?: SheetSlotCell, row?: SheetRow) {
   if (!cell) return `${slot.label}：未到`
+  const mark = row ? effectiveMark(row, slot.key) : null
+  if (mark) {
+    const machine = cell.state === 'present'
+      ? `；机器签到 ${cell.time || '有时段在场记录'}（${cell.count} 次，仍有效）`
+      : ''
+    return `${slot.label}：${markTitleText(mark, mark.slotKey === '')}${machine}`
+  }
   if (cell.state === 'future') return `${slot.label}：未开始`
   if (cell.state === 'pending') return `${slot.label}：待打卡`
   if (cell.state === 'absent') return `${slot.label}：未到`
   return cell.time
     ? `${slot.label}：${cell.time}（${cell.count} 次打卡）`
     : `${slot.label}：${exitEnabled.value ? '在场' : '已签到'}（时段内无打卡）`
+}
+
+// 手动标记考勤原因：和机器记录并存、互不影响。有机器记录时仍可标记，
+// 前端默认显示最新手动标记并带警告，机器记录同时可见且机器仍可继续签到。
+const markDialogVisible = ref(false)
+const markSaving = ref(false)
+const markDeleting = ref(false)
+const markForm = ref({
+  personId: 0,
+  personName: '',
+  slotKey: '',
+  slotLabel: '',
+  scope: 'slot' as 'slot' | 'day',
+  reason: 'leave',
+  note: '',
+  editingId: null as number | null,
+  hasMachineRecord: false,
+})
+
+function openMarkDialog(row: SheetRow, slot: SheetSlot) {
+  const mark = effectiveMark(row, slot.key)
+  markForm.value = {
+    personId: row.person.id,
+    personName: row.person.name,
+    slotKey: mark?.slotKey ?? slot.key,
+    slotLabel: slot.label,
+    scope: mark ? (mark.slotKey ? 'slot' : 'day') : 'slot',
+    reason: mark?.reason ?? 'leave',
+    note: mark?.note ?? '',
+    editingId: mark?.id ?? null,
+    hasMachineRecord: row.slots[slot.key]?.state === 'present',
+  }
+  markDialogVisible.value = true
+}
+
+async function saveMark() {
+  const form = markForm.value
+  markSaving.value = true
+  try {
+    await $fetch('/api/admin/attendance/marks', {
+      method: 'POST',
+      body: {
+        personId: form.personId,
+        date: props.date,
+        slotKey: form.scope === 'day' ? '' : form.slotKey,
+        reason: form.reason,
+        note: form.note,
+      },
+    })
+    ElMessage.success('已标记考勤原因')
+    markDialogVisible.value = false
+    emit('refresh')
+  } catch (err: any) {
+    ElMessage.error(err?.data?.message || err?.message || '标记失败')
+  } finally {
+    markSaving.value = false
+  }
+}
+
+async function deleteMark() {
+  const id = markForm.value.editingId
+  if (!id) return
+  markDeleting.value = true
+  try {
+    await $fetch(`/api/admin/attendance/marks/${id}`, { method: 'DELETE' })
+    ElMessage.success('已删除标记')
+    markDialogVisible.value = false
+    emit('refresh')
+  } catch (err: any) {
+    ElMessage.error(err?.data?.message || err?.message || '删除失败')
+  } finally {
+    markDeleting.value = false
+  }
 }
 </script>
 
@@ -384,14 +495,33 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
               v-for="slot in slots"
               :key="slot.key"
               class="sheet-slot-cell"
-              :title="slotTitle(slot, row.slots[slot.key])"
+              :title="slotTitle(slot, row.slots[slot.key], row)"
             >
-              <span v-if="row.slots[slot.key]?.state === 'future'" class="sheet-future">—</span>
-              <span v-else-if="row.slots[slot.key]?.state === 'pending'" class="sheet-pending">待打卡</span>
-              <span v-else-if="row.slots[slot.key]?.state === 'absent'" class="sheet-absent">未到</span>
-              <span v-else class="sheet-present">
-                <i class="dot is-in" />{{ row.slots[slot.key]?.time || '在' }}
-              </span>
+              <template v-if="effectiveMark(row, slot.key)">
+                <button
+                  type="button"
+                  class="sheet-mark"
+                  :title="slotTitle(slot, row.slots[slot.key], row)"
+                  @click="openMarkDialog(row, slot)"
+                >⚠ {{ attendanceMarkReasonLabel(effectiveMark(row, slot.key)!.reason) }}</button>
+                <small v-if="row.slots[slot.key]?.state === 'present'" class="sheet-mark-machine">机器 {{ row.slots[slot.key]?.time }} · {{ row.slots[slot.key]?.count }} 次</small>
+                <small v-else-if="effectiveMark(row, slot.key)?.note" class="sheet-mark-machine">{{ effectiveMark(row, slot.key)?.note }}</small>
+              </template>
+              <template v-else>
+                <span v-if="row.slots[slot.key]?.state === 'future'" class="sheet-future">—</span>
+                <span v-else-if="row.slots[slot.key]?.state === 'pending'" class="sheet-pending">待打卡</span>
+                <span v-else-if="row.slots[slot.key]?.state === 'absent'" class="sheet-absent">未到</span>
+                <span v-else class="sheet-present">
+                  <i class="dot is-in" />{{ row.slots[slot.key]?.time || '在' }}
+                </span>
+                <button
+                  v-if="row.slots[slot.key]?.state !== 'future'"
+                  type="button"
+                  class="sheet-mark-add"
+                  title="手动标记考勤原因（如请假）"
+                  @click="openMarkDialog(row, slot)"
+                >＋标记</button>
+              </template>
             </td>
             <td>
               <span class="badge" :class="statusClass(row.state)">{{ statusLabel(row.state) }}</span>
@@ -429,7 +559,22 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
             :class="slotClass(row.slots[slot.key])"
           >
             <span>{{ slot.label }}</span>
-            <strong>{{ slotText(row.slots[slot.key]) }}</strong>
+            <button
+              v-if="effectiveMark(row, slot.key)"
+              type="button"
+              class="sheet-mark"
+              :title="slotTitle(slot, row.slots[slot.key], row)"
+              @click="openMarkDialog(row, slot)"
+            >⚠ {{ attendanceMarkReasonLabel(effectiveMark(row, slot.key)!.reason) }}</button>
+            <strong v-else>{{ slotText(row, slot) }}</strong>
+            <small v-if="effectiveMark(row, slot.key) && row.slots[slot.key]?.state === 'present'" class="sheet-mark-machine">机器 {{ row.slots[slot.key]?.time }} · {{ row.slots[slot.key]?.count }} 次</small>
+            <button
+              v-if="!effectiveMark(row, slot.key) && row.slots[slot.key]?.state !== 'future'"
+              type="button"
+              class="sheet-mark-add"
+              title="手动标记考勤原因（如请假）"
+              @click="openMarkDialog(row, slot)"
+            >＋标记</button>
           </div>
         </div>
       </article>
@@ -446,6 +591,60 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
       {{ dateLabel(sheet.date) }} 周{{ weekdayLabel(sheet.date) }} ·
       {{ sheet.summary.totalPersons }} 名在册人员 · 按打卡时间判断，跨时段在场按连续区间计算
     </p>
+
+    <el-dialog
+      v-model="markDialogVisible"
+      title="标记考勤原因"
+      width="440px"
+      :close-on-click-modal="false"
+    >
+      <p class="muted mark-dialog-person">
+        {{ markForm.personName }} · {{ dateLabel(props.date) }} · {{ markForm.scope === 'day' ? '全天' : markForm.slotLabel }}
+      </p>
+      <p v-if="markForm.hasMachineRecord" class="mark-dialog-warn">
+        ⚠ 该时段已有机器签到记录：手动标记会同时显示并带警告，机器记录仍可见，机器也可以继续签到。
+      </p>
+      <el-form label-position="top">
+        <el-form-item label="原因">
+          <el-select v-model="markForm.reason" style="width: 100%">
+            <el-option
+              v-for="reason in ATTENDANCE_MARK_REASONS"
+              :key="reason.value"
+              :value="reason.value"
+              :label="reason.label"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="备注（可选）">
+          <el-input
+            v-model="markForm.note"
+            maxlength="200"
+            show-word-limit
+            placeholder="如：家里有事 / XXXX 事情"
+          />
+        </el-form-item>
+        <el-form-item v-if="!markForm.editingId" label="范围">
+          <el-radio-group v-model="markForm.scope">
+            <el-radio-button value="slot">本时段（{{ markForm.slotLabel }}）</el-radio-button>
+            <el-radio-button value="day">全天</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <p class="muted mark-dialog-tip">
+        手动标记仅作考勤说明，不影响机器签到；保存后考勤表默认显示最新标记并带 ⚠，机器记录同时可见。
+      </p>
+      <template #footer>
+        <el-button
+          v-if="markForm.editingId"
+          type="danger"
+          plain
+          :loading="markDeleting"
+          @click="deleteMark"
+        >删除标记</el-button>
+        <el-button @click="markDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="markSaving" @click="saveMark">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -579,5 +778,70 @@ function slotTitle(slot: SheetSlot, cell?: SheetSlotCell) {
 
 .empty {
   padding: 18px;
+}
+
+/* 手动考勤标记：默认显示在机器记录之上并带警告，机器记录在其下小字可见 */
+.sheet-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px;
+  border: 1px solid #fedf89;
+  border-radius: 999px;
+  background: #fffaeb;
+  color: #b54708;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.sheet-mark:hover {
+  background: #fef0c7;
+}
+
+.sheet-mark-add {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #98a2b3;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.sheet-mark-add:hover {
+  color: #175cd3;
+  text-decoration: underline;
+}
+
+.sheet-mark-machine {
+  display: block;
+  margin-top: 1px;
+  color: #98a2b3;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.mark-dialog-person {
+  margin: 0 0 4px;
+}
+
+.mark-dialog-warn {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #fedf89;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #93370d;
+  font-size: 13px;
+}
+
+.mark-dialog-tip {
+  margin: 4px 0 0;
+  font-size: 12px;
 }
 </style>

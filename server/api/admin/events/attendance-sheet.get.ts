@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import {
   ATTENDANCE_EVENT_LIMIT,
   attendanceSlotTime,
@@ -6,6 +6,7 @@ import {
   queryAttendanceEvents,
   type AttendanceEventRow,
 } from '../../../utils/attendance'
+import { serializePersonMark } from '../../../utils/attendance-marks'
 import { getAppSettings } from '../../../utils/settings'
 import { shanghaiDayKey, shanghaiDayStart, toIso } from '../../../utils/datetime'
 
@@ -119,6 +120,34 @@ export default defineEventHandler(async (event) => {
       slots,
     )
   })
+
+  // 管理员手动标记（请假等）：与机器记录并存，前端默认显示最新标记（带 ⚠ 警告），机器记录同时可见
+  if (personRows.length) {
+    const markRows = await db
+      .select()
+      .from(tables.personMarks)
+      .where(and(
+        eq(tables.personMarks.dateKey, dateKey),
+        inArray(tables.personMarks.personId, personRows.map((person: any) => person.id)),
+      ))
+    const marksByPerson = new Map<number, any[]>()
+    for (const mark of markRows) {
+      const list = marksByPerson.get(mark.personId) ?? []
+      list.push(mark)
+      marksByPerson.set(mark.personId, list)
+    }
+    for (const row of rows as any[]) {
+      const own = marksByPerson.get(row.person.id) ?? []
+      const slotMarks: Record<string, ReturnType<typeof serializePersonMark>> = {}
+      let dayMark: ReturnType<typeof serializePersonMark> | null = null
+      for (const mark of own) {
+        const serialized = serializePersonMark(mark)
+        if (mark.slotKey) slotMarks[mark.slotKey] = serialized
+        else dayMark = serialized
+      }
+      row.marks = { day: dayMark, slots: slotMarks }
+    }
+  }
 
   const perSlot: Record<string, { present: number, absent: number, future: number, pending: number }> = {}
   for (const slot of slots) {
