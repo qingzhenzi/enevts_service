@@ -116,6 +116,8 @@ let landmarker: any = null
 let modelLoading: Promise<void> | null = null
 let rafId = 0
 let lastDetectAt = 0
+let lastLandmarkerTs = 0
+let disarmedSince = 0
 let lastFaceYaw: number | null = null
 // 最近一次检测的质量评估：complete 仅当人脸关键点全部在画面内、尺寸正常且正脸时为真。
 // 半张脸出镜（如下巴/额头被画面边缘裁切）即使偏航接近正脸也判为不完整，不触发、不上传。
@@ -735,7 +737,7 @@ function evaluateFaceDetection(result: any) {
   // 完整人脸：关键点包围盒不触画面边缘（出镜被裁切的半张脸包围盒会顶到边缘或超出 [0,1]）、
   // 面积占比正常（排除过远小脸与贴镜超大局部脸）、且正脸（|yaw| ≤ 28°）。
   const insideFrame = bestBox.minX >= 0.015 && bestBox.minY >= 0.015 && bestBox.maxX <= 0.985 && bestBox.maxY <= 0.985
-  const sizeOk = width >= 0.1 && width <= 0.8 && height >= 0.12 && height <= 0.85
+  const sizeOk = width >= 0.1 && width <= 0.92 && height >= 0.12 && height <= 0.96
   const frontal = yaw !== null && Math.abs(yaw) <= 28
   return { complete: insideFrame && sizeOk && frontal, yaw, area: bestArea }
 }
@@ -769,12 +771,16 @@ function detectionLoop(timestamp: number) {
 
   let yaw: number | null = null
   try {
-    const detection = landmarker.detectForVideo(video, timestamp)
+    // MediaPipe 要求时间戳严格递增；页面挂起恢复后 RAF 时间戳可能回退，强制单调防止持续抛错。
+    const ts = Math.max(Math.round(timestamp), lastLandmarkerTs + 1)
+    lastLandmarkerTs = ts
+    const detection = landmarker.detectForVideo(video, ts)
     const quality = evaluateFaceDetection(detection)
     yaw = quality.yaw
     lastFaceQuality = { ...quality, updatedAt: Date.now() }
   } catch {
-    return
+    // 检测偶发异常不能让状态机停摆：本帧按未检出处理，继续走下面的重新武装逻辑。
+    lastFaceQuality = { complete: false, yaw: null, area: 0, updatedAt: Date.now() }
   }
   const detected = yaw !== null
   faceDetected.value = detected
@@ -783,6 +789,8 @@ function detectionLoop(timestamp: number) {
     lastFaceSeenAt = Date.now()
     wakeScreen()
   }
+  if (armed) disarmedSince = 0
+  else if (!disarmedSince) disarmedSince = Date.now()
 
   if (!autoEnabled.value) {
     stableFrames = 0
@@ -794,6 +802,17 @@ function detectionLoop(timestamp: number) {
   }
 
   if (!armed) {
+    // 看门狗：任何路径遗漏重新武装（如成功/重复后人一直站在镜头前、脸无间断切换）
+    // 超过 15 秒都强制恢复检测，避免页面永久卡住不再识别下一轮。
+    if (disarmedSince && Date.now() - disarmedSince >= 15000) {
+      armed = true
+      forcedRearmAt = 0
+      noFaceSince = 0
+      stableFrames = 0
+      scanCooldownUntil = 0
+      disarmedSince = 0
+      return
+    }
     if (forcedRearmAt) {
       if (Date.now() < forcedRearmAt) return
       armed = true
@@ -952,7 +971,7 @@ async function runFaceRecognition() {
         personName: person.name || person.uid,
         personUid: person.uid,
       })
-      forcedRearmAt = 0
+      forcedRearmAt = Date.now() + 15000
       scanCooldownUntil = Date.now() + 3000
       return
     }
@@ -965,7 +984,7 @@ async function runFaceRecognition() {
       personName: person.name || person.uid,
       personUid: person.uid,
     }, 10000)
-    forcedRearmAt = 0
+    forcedRearmAt = Date.now() + RECOGNITION_FORCE_RESET_MS
     scanCooldownUntil = Date.now() + 2000
   } catch (error) {
     if (error instanceof FaceClientError && error.status === 401) {
