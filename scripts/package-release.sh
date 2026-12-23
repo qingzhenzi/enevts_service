@@ -37,7 +37,7 @@ while (($#)); do
   esac
 done
 
-images=(enevts-control:latest enevts-face-service:latest enevts-face-engine:0.2.1 enevts-caddy:2.11.9)
+images=(enevts-control:latest enevts-face-service:latest enevts-face-engine:0.2.2 enevts-caddy:2.11.9)
 
 command -v docker >/dev/null 2>&1 || die "未安装 docker"
 docker compose version >/dev/null 2>&1 || die "需要 docker compose v2"

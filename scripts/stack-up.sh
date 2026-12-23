@@ -667,7 +667,7 @@ if ! grep -q '^FACE_ENGINE_TOKEN=.\+' .env 2>/dev/null; then
 fi
 
 # SeetaFace6 库/模型已随 face-engine 镜像打包（/opt/seeta），目标机无需 SEETA_DIR。
-# 若本地缺 enevts-face-engine:0.2.1 镜像且 face-engine/seeta-assets/ 不存在，
+# 若本地缺 enevts-face-engine:0.2.2 镜像且 face-engine/seeta-assets/ 不存在，
 # 构建会在 Dockerfile COPY 处直接失败——按 face-engine/README.md 第 8 节准备资产后重试。
 
 # ---------- 4. 部署入口 ----------
@@ -772,7 +772,7 @@ esac
 
 say "模式：$mode_desc"
 # ---------- 5. 镜像：默认复用本地镜像，只有缺失或显式 --build 才构建 ----------
-images=(enevts-control:latest enevts-face-service:latest enevts-face-engine:0.2.1 enevts-caddy:2.11.9)
+images=(enevts-control:latest enevts-face-service:latest enevts-face-engine:0.2.2 enevts-caddy:2.11.9)
 missing=0
 for img in "${images[@]}"; do
   docker image inspect "$img" >/dev/null 2>&1 || missing=1

@@ -36,7 +36,7 @@ services:
     build:
       context: ./face-engine
       dockerfile: Dockerfile
-    image: enevts-face-engine:0.2.1
+    image: enevts-face-engine:0.2.2
     restart: unless-stopped
     environment:
       # 写死 seeta：没有 mock 回退，库/模型缺失时直接启动失败。
