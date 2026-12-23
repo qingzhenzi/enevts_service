@@ -316,12 +316,11 @@ function showResult(next: TerminalResult | null, durationMs?: number) {
     resultTimer = setTimeout(() => {
       if (seq !== resultSeq) return
       result.value = null
-      // 错误面板到期关闭的同时重新武装：下一轮检测到完整人脸即可继续触发，不必等 10 秒强制重置或人离开镜头。
-      if (next.tone === 'error') {
-        armed = true
-        forcedRearmAt = 0
-        scanCooldownUntil = 0
-      }
+      // 进度条走完、面板关闭即重新武装（所有结果类型一致）：下一轮检测到完整人脸即可继续触发，
+      // 不必等强制重置时间到点、更不必人离开镜头。各路径设置的 forcedRearmAt 仅作面板被提前关闭时的兜底。
+      armed = true
+      forcedRearmAt = 0
+      scanCooldownUntil = 0
     }, durationMs ?? 6000)
   }
 }
