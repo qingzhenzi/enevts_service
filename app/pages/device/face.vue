@@ -1630,7 +1630,7 @@ onBeforeUnmount(cleanup)
                 <select v-model="form.direction" class="face-input">
                   <option value="in">进入</option>
                   <option value="out">离开</option>
-                  <option value="sign">签到（仅一次）</option>
+                  <option value="sign">签到</option>
                 </select>
               </label>
             </div>

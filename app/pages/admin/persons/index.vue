@@ -651,9 +651,9 @@ async function deleteFace() {
         </el-form-item>
         <el-form-item label="打卡方向">
           <el-select v-model="tempTerminalForm.direction" style="width: 100%;">
-            <el-option label="进入（普通·重复记录）" value="in" />
-            <el-option label="离开（普通·重复记录）" value="out" />
-            <el-option label="签到（仅记一次）" value="sign" />
+            <el-option label="进入" value="in" />
+            <el-option label="离开" value="out" />
+            <el-option label="签到" value="sign" />
           </el-select>
         </el-form-item>
       </el-form>
