@@ -344,7 +344,7 @@ async function deleteMark() {
         <button class="btn btn-sm" type="button" @click="goToday">今天</button>
       </div>
 
-      <label class="field-inline sheet-workstart">
+      <label class="field-inline sheet-workstart" title="第一个（上午）时段的应到时间：早于该时间显示为「待打卡」而不是「未到」。没有考勤时段的站点才需要改，通常保持默认。">
         <span>上班时间</span>
         <el-time-picker
           :model-value="workStart"
@@ -398,9 +398,6 @@ async function deleteMark() {
 
     </div>
 
-    <p v-if="sheet && !exitEnabled" class="notice-inline">
-      当前站点未启用离场支持：仅记录进入签到，不计算在场/未签退。
-    </p>
 
     <div v-if="sheet && isCompact" class="sheet-summary-compact">
       <span class="ss-item">应到 <strong>{{ sheet.summary.totalPersons }}</strong></span>
@@ -411,7 +408,7 @@ async function deleteMark() {
         <span class="ss-item is-ok">在场 <strong>{{ sheet.summary.inside }}</strong></span>
         <span class="ss-item is-warn">未签退 <strong>{{ sheet.summary.missingOut }}</strong></span>
       </template>
-      <span v-else class="ss-item">离场 <strong>不支持</strong></span>
+      <span v-else class="ss-item" title="当前站点未启用离场支持：仅记录进入签到，不计算在场/未签退">离场 <strong>—</strong></span>
       <span v-for="slot in slots" :key="slot.key" class="ss-item ss-slot">
         {{ slot.label }} <strong>{{ slotStats[slot.key]?.present ?? 0 }}</strong>
         <small v-if="slotStats[slot.key]?.pending">待 {{ slotStats[slot.key]?.pending }}</small>
@@ -446,9 +443,9 @@ async function deleteMark() {
           <strong>{{ sheet.summary.missingOut }}</strong>
         </div>
       </template>
-      <div v-else class="sheet-stat">
+      <div v-else class="sheet-stat" title="当前站点未启用离场支持：仅记录进入签到，不计算在场/未签退">
         <span>离场</span>
-        <strong>不支持</strong>
+        <strong>—</strong>
       </div>
       <div v-for="slot in slots" :key="slot.key" class="sheet-stat is-slot">
         <span>{{ slot.label }} <small>{{ slot.startTime }}–{{ slot.endTime }}</small></span>
@@ -684,7 +681,19 @@ async function deleteMark() {
 }
 
 .sheet.is-compact .sheet-summary-compact {
-  gap: 2px 10px;
+  gap: 2px 8px;
+  padding: 3px 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+
+.sheet.is-compact .sheet-toolbar .sheet-workstart {
+  align-items: center;
+}
+
+.sheet.is-compact .sheet-workstart .el-input__wrapper {
+  min-height: 24px;
+  padding: 0 8px;
 }
 
 .sheet-table {

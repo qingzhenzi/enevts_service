@@ -696,7 +696,7 @@ export function buildAttendanceSheetRow(
   }
 }
 
-// 管理员手动标记的考勤原因：仅用于没有机器签到记录的日期/时段（如请假、外出办事）。
+// 管理员手动标记的考勤原因：与机器签到并存（如请假、外出办事），默认显示最新标记并带警告，机器记录同时可见。
 export const ATTENDANCE_MARK_REASONS = [
   { value: 'leave', label: '请假' },
   { value: 'sick', label: '病假' },
