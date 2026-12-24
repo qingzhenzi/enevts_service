@@ -2,9 +2,19 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { normalizeTrafficPath, round2 } from '../../server/utils/stats'
+import { isTrafficExcludedPath, normalizeTrafficPath, round2 } from '../../server/utils/stats'
 import { summarizeResourceSamples, type ResourceSamplePoint } from '../../face-service/src/resources'
 import { FaceStore } from '../../face-service/src/db'
+
+describe('traffic self-poll exclusions', () => {
+  it('excludes overview and attendance sheet polling paths from traffic buckets', () => {
+    expect(isTrafficExcludedPath('/api/admin/overview/analytics')).toBe(true)
+    expect(isTrafficExcludedPath('/api/admin/events/attendance-sheet?date=2026-12-24')).toBe(true)
+    expect(isTrafficExcludedPath('/api/admin/events')).toBe(true)
+    expect(isTrafficExcludedPath('/api/admin/events/attendance-sheet/1')).toBe(false)
+    expect(isTrafficExcludedPath('/admin/attendance')).toBe(false)
+  })
+})
 
 describe('normalizeTrafficPath', () => {
   it('replaces numeric id segments', () => {

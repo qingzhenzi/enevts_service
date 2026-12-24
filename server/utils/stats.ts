@@ -41,14 +41,16 @@ export function normalizeTrafficPath(rawPath: string): string {
 }
 
 /**
- * 不计入流量统计的路径（归一化后精确匹配）：概览页每 5 秒轮询的自身 4 个接口，
- * 计入会让「API 请求 / 热门路径」几乎全是页面的自刷新请求。请求日志（中间件 log）不受影响。
+ * 不计入流量统计的路径（归一化后精确匹配）：页面每 5 秒轮询的自身接口
+ * （概览页 4 个接口 + 考勤表轮询接口），计入会让「API 请求 / 热门路径」几乎全是自刷新请求。
+ * 请求日志（中间件 log）不受影响。
  */
 export const TRAFFIC_EXCLUDED_PATHS = new Set([
   '/api/admin/devices',
   '/api/admin/events',
   '/api/admin/events/insights',
   '/api/admin/overview/analytics',
+  '/api/admin/events/attendance-sheet',
 ])
 
 export function isTrafficExcludedPath(rawPath: string): boolean {
