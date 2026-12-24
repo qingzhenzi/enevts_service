@@ -484,7 +484,7 @@ async function deleteMark() {
                   @click="openMarkDialog(row, slot)"
                 >⚠ {{ attendanceMarkReasonLabel(effectiveMark(row, slot.key)!.reason) }}</button>
                 <small v-if="row.slots[slot.key]?.state === 'present'" class="sheet-mark-machine">机器 {{ row.slots[slot.key]?.time }} · {{ row.slots[slot.key]?.count }} 次</small>
-                <small v-else-if="effectiveMark(row, slot.key)?.note" class="sheet-mark-machine">{{ effectiveMark(row, slot.key)?.note }}</small>
+                <small v-else-if="effectiveMark(row, slot.key)?.note" class="sheet-mark-machine sheet-mark-note">{{ effectiveMark(row, slot.key)?.note }}</small>
               </template>
               <template v-else>
                 <span v-if="row.slots[slot.key]?.state === 'future'" class="sheet-future">—</span>
@@ -799,6 +799,31 @@ async function deleteMark() {
 .sheet-mark-add:hover {
   color: #175cd3;
   text-decoration: underline;
+}
+
+/* 紧凑视图：标记备注不占行（悬停标题、人员详情里仍可看），「＋标记」悬停/聚焦时才出现，保证每行单行整齐；有机器记录时仍显示机器小字 */
+.sheet.is-compact .sheet-table .sheet-mark-note {
+  display: none;
+}
+
+.sheet.is-compact .sheet-table .sheet-mark-add {
+  display: none;
+}
+
+.sheet.is-compact .sheet-table .sheet-slot-cell:hover .sheet-mark-add,
+.sheet.is-compact .sheet-table .sheet-slot-cell:focus-within .sheet-mark-add {
+  display: inline;
+}
+
+/* 卡片：标记胶囊与＋标记按内容宽度左对齐，不被拉满整行/居中 */
+.sheet-card-slot .sheet-mark {
+  align-self: flex-start;
+}
+
+.sheet-card-slot .sheet-mark-add {
+  align-self: flex-start;
+  margin-left: 0;
+  text-align: left;
 }
 
 .sheet-mark-machine {
