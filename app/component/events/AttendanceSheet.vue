@@ -70,7 +70,6 @@ const props = defineProps<{
   sheet: SheetData | null
   date: string
   department: string
-  workStart: string
   today: string
   loading?: boolean
 }>()
@@ -78,7 +77,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:date', value: string): void
   (e: 'update:department', value: string): void
-  (e: 'update:work-start', value: string): void
   (e: 'refresh'): void
 }>()
 
@@ -122,6 +120,7 @@ const filteredRows = computed(() => {
 
 const slotStats = computed(() => props.sheet?.summary.perSlot ?? {})
 const canNext = computed(() => props.date < props.today)
+const isToday = computed(() => props.date === props.today)
 
 const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -168,10 +167,6 @@ const filteredDepartments = computed(() => filterBySearch(props.sheet?.departmen
 
 function onDepartmentPicked(value: string | null) {
   emit('update:department', value ?? '')
-}
-
-function onWorkStartPicked(value: string | null) {
-  if (value) emit('update:work-start', value)
 }
 
 function statusLabel(state: string) {
@@ -341,21 +336,8 @@ async function deleteMark() {
           @update:model-value="onDatePicked"
         />
         <button class="btn btn-sm" type="button" aria-label="后一天" :disabled="!canNext" @click="goNext">›</button>
-        <button class="btn btn-sm" type="button" @click="goToday">今天</button>
+        <button v-if="!isToday" class="btn btn-sm" type="button" @click="goToday">今天</button>
       </div>
-
-      <label class="field-inline sheet-workstart" title="第一个（上午）时段的应到时间：早于该时间显示为「待打卡」而不是「未到」。没有考勤时段的站点才需要改，通常保持默认。">
-        <span>上班时间</span>
-        <el-time-picker
-          :model-value="workStart"
-          format="HH:mm"
-          value-format="HH:mm"
-          placeholder="上班时间"
-          :clearable="false"
-          style="width: 112px;"
-          @update:model-value="onWorkStartPicked"
-        />
-      </label>
 
       <label class="field-inline sheet-dept">
         <span>部门</span>
@@ -687,14 +669,6 @@ async function deleteMark() {
   font-size: 11px;
 }
 
-.sheet.is-compact .sheet-toolbar .sheet-workstart {
-  align-items: center;
-}
-
-.sheet.is-compact .sheet-workstart .el-input__wrapper {
-  min-height: 24px;
-  padding: 0 8px;
-}
 
 .sheet-table {
   line-height: 1.35;

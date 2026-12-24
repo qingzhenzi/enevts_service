@@ -21,18 +21,6 @@ function optionalId(value: unknown, field: string): number | undefined {
   return id
 }
 
-function parseWorkStart(value: unknown) {
-  const text = String(value ?? '').trim() || '09:00'
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text)
-  if (!match) {
-    throw createError({ statusCode: 400, message: 'workStart 必须是 HH:mm' })
-  }
-  return {
-    text,
-    minute: Number(match[1]) * 60 + Number(match[2]),
-  }
-}
-
 function parseDateKey(value: unknown) {
   const text = String(value ?? '').trim()
   if (!text) return shanghaiDayKey(new Date())
@@ -51,7 +39,6 @@ export default defineEventHandler(async (event) => {
 
   const query = getQuery(event)
   const dateKey = parseDateKey(query.date)
-  const workStart = parseWorkStart(query.workStart)
   const settings = await getAppSettings()
   const slots = settings.attendanceSlots
   const deviceId = optionalId(query.deviceId, 'deviceId')
@@ -116,7 +103,6 @@ export default defineEventHandler(async (event) => {
       byPerson.get(person.id) ?? [],
       dateKey,
       now,
-      workStart.minute,
       slots,
     )
   })
@@ -166,7 +152,6 @@ export default defineEventHandler(async (event) => {
     weekday: new Date(`${dateKey}T00:00:00Z`).getUTCDay(),
     generatedAt: toIso(now),
     attendanceExitEnabled: settings.attendanceExitEnabled,
-    workStart: workStart.text,
     slots: slots.map(slot => ({
       key: slot.key,
       label: slot.label,

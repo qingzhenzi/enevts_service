@@ -173,8 +173,8 @@ describe('attendance sheet by slot', () => {
   })
 
 
-  it('does not mark people absent before the configured work start', () => {
-    const row = buildAttendanceSheetRow(person, [], '2026-12-10', new Date('2026-12-10T00:15:00.000Z'), 9 * 60)
+  it('does not mark people absent before the first slot starts', () => {
+    const row = buildAttendanceSheetRow(person, [], '2026-12-10', new Date('2026-12-10T00:15:00.000Z'))
 
     expect(row.arrived).toBe(false)
     expect(row.state).toBe('pending')
@@ -183,15 +183,8 @@ describe('attendance sheet by slot', () => {
     expect(row.slots.afternoon.state).toBe('future')
   })
 
-  it('marks people absent once the work start has passed', () => {
-    const row = buildAttendanceSheetRow(person, [], '2026-12-10', new Date('2026-12-10T01:05:00.000Z'), 9 * 60)
-
-    expect(row.state).toBe('absent')
-    expect(row.slots.morning.state).toBe('absent')
-  })
-
-  it('uses an earlier custom work start when configured', () => {
-    const row = buildAttendanceSheetRow(person, [], '2026-12-10', new Date('2026-12-10T00:15:00.000Z'), 8 * 60)
+  it('marks people absent once the first slot has started', () => {
+    const row = buildAttendanceSheetRow(person, [], '2026-12-10', new Date('2026-12-10T01:05:00.000Z'))
 
     expect(row.state).toBe('absent')
     expect(row.slots.morning.state).toBe('absent')
@@ -268,7 +261,7 @@ describe('custom attendance slot configuration', () => {
     const row = buildAttendanceSheetRow(person, [
       event({ occurredAt: '2026-12-10T01:00:00.000Z', direction: 'in' }),
       event({ id: 2, occurredAt: '2026-12-10T09:00:00.000Z', direction: 'out' }),
-    ], '2026-12-10', new Date('2026-12-10T12:00:00.000Z'), 9 * 60, slots)
+    ], '2026-12-10', new Date('2026-12-10T12:00:00.000Z'), slots)
 
     expect(Object.keys(row.slots)).toEqual(['am', 'pm'])
     expect(row.slots.am).toMatchObject({ state: 'present', time: '09:00' })

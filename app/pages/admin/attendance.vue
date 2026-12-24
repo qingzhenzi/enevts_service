@@ -21,25 +21,15 @@ function shanghaiTodayKey() {
 const todayKey = shanghaiTodayKey()
 const sheetDate = ref(todayKey)
 const sheetDepartment = ref('')
-const sheetWorkStart = useCookie<string>('enevts_attendance_work_start', {
-  default: () => '09:00',
-  maxAge: 60 * 60 * 24 * 365,
-  sameSite: 'lax',
-})
-if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(sheetWorkStart.value || '')) {
-  sheetWorkStart.value = '09:00'
-}
-
 const { data: sheet, pending: sheetPending, error: sheetError, refresh: refreshSheet } = await useAsyncData(
   'admin-attendance-sheet',
   () => requestFetch<any>('/api/admin/events/attendance-sheet', {
     query: {
       date: sheetDate.value,
       department: sheetDepartment.value || undefined,
-      workStart: sheetWorkStart.value,
     },
   }),
-  { watch: [sheetDate, sheetDepartment, sheetWorkStart] },
+  { watch: [sheetDate, sheetDepartment] },
 )
 
 // 更新失败时保留上一次成功的数据，不清空成空白（与概览页同样的 last-good 规则）。
@@ -283,7 +273,6 @@ async function saveSlots() {
       <AttendanceSheet
         v-model:date="sheetDate"
         v-model:department="sheetDepartment"
-        v-model:work-start="sheetWorkStart"
         :sheet="sheetView"
         :today="todayKey"
         :loading="sheetPending"
@@ -310,7 +299,7 @@ async function saveSlots() {
 
     <el-dialog v-model="slotEditorVisible" title="考勤时段设置" width="620px" :close-on-click-modal="false">
       <p class="muted slot-tip">
-        按东八区时间，可留间隔但不能重叠；「上班时间」作用于第一个时段的应到时间。
+        按东八区时间，可留间隔但不能重叠；未到开始时间的时段显示「待打卡」。
       </p>
       <div class="slot-editor">
         <div class="slot-row slot-row-head">

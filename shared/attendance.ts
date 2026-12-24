@@ -430,7 +430,7 @@ export interface AttendanceSlotDefinition {
 }
 
 export const ATTENDANCE_SLOTS: AttendanceSlotDefinition[] = [
-  { key: 'morning', label: '上午', startMinute: 0, endMinute: 12 * 60 },
+  { key: 'morning', label: '上午', startMinute: 9 * 60, endMinute: 12 * 60 },
   { key: 'noon', label: '中午', startMinute: 12 * 60, endMinute: 14 * 60 },
   { key: 'afternoon', label: '下午', startMinute: 14 * 60, endMinute: 24 * 60 },
 ]
@@ -589,16 +589,14 @@ export function buildAttendanceSheetRow(
   events: AttendanceEventRow[],
   dateKey: string,
   now: Date = new Date(),
-  workStartMinute = 9 * 60,
   slotsDefinition: AttendanceSlotDefinition[] = ATTENDANCE_SLOTS,
 ): AttendanceSheetRow {
   const dayStart = new Date(`${dateKey}T00:00:00+08:00`).getTime()
   const dayEnd = dayStart + 86_400_000
   const nowMs = now.getTime()
   const isToday = shanghaiDayKey(now) === dateKey
-  const safeWorkStart = Math.min(1439, Math.max(0, Math.round(workStartMinute)))
   const effectiveSlots = slotsDefinition.length ? slotsDefinition : ATTENDANCE_SLOTS
-  const firstExpectedStart = Math.max(safeWorkStart, effectiveSlots[0]!.startMinute)
+  const firstExpectedStart = effectiveSlots[0]!.startMinute
 
   const punches = events
     .map(row => ({
@@ -651,12 +649,8 @@ export function buildAttendanceSheetRow(
     const slot = effectiveSlots[index]!
     const slotStart = dayStart + slot.startMinute * 60_000
     const slotEnd = dayStart + slot.endMinute * 60_000
-    const expectedMinute = index === 0
-      ? Math.max(safeWorkStart, slot.startMinute)
-      : slot.startMinute
-    const expectedAt = dayStart + expectedMinute * 60_000
     const future = slotStart > nowMs
-    const pending = isToday && !future && nowMs < expectedAt
+    const pending = isToday && index === 0 && future
     const inSlot = punches.filter(punch => {
       const at = punch.at.getTime()
       return at >= slotStart && at < slotEnd
@@ -667,7 +661,7 @@ export function buildAttendanceSheetRow(
     const present = inSlot.length > 0 || covered
 
     slots[slot.key] = {
-      state: present ? 'present' : future ? 'future' : pending ? 'pending' : 'absent',
+      state: present ? 'present' : pending ? 'pending' : future ? 'future' : 'absent',
       time: inSlot.length > 0 ? shanghaiTime(inSlot[0]!.at) : null,
       count: inSlot.length,
     }
