@@ -2,6 +2,7 @@
   "name": "enevts-face-service",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Enevts 独立人脸服务：只认 subject_id，不接触姓名/手机号/设备令牌",
   "engines": {
