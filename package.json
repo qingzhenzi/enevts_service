@@ -2,7 +2,7 @@
   "name": "enevts_service",
   "type": "module",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.18"
   },

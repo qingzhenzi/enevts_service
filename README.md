@@ -188,3 +188,11 @@ bun run dev
 - 探活：`GET /health`（DB + 进程）。
 
 本地预览构建产物仍然是 `pnpm preview`。
+
+## 许可
+
+本项目以 [GNU Affero General Public License v3.0](LICENSE)（SPDX：`AGPL-3.0-only`）开源。
+
+- 可以自由使用、修改和分发；通过网络向他人提供服务时，须按 AGPL 第 13 条向用户提供对应源码。
+- 分发构建产物（包括 Docker 镜像、bytenode 字节码、Nuitka 二进制）时，请一并附上或书面说明对应源码的获取方式。
+- SeetaFace6 库与 `.csta` 模型不在本仓库内，分发/商用前需另行核对它们各自的授权条款。

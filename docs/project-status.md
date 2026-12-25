@@ -32,7 +32,7 @@
 
 ## 开源发布前建议完成
 
-1. 选定并替换 `LICENSE`，同步修改 `package.json` 的 `license`；当前仓库仍是专有许可。
+1. ~~选定并替换 `LICENSE`，同步修改 `package.json` 的 `license`~~：已改为 `AGPL-3.0-only`（根目录与 `face-service/package.json` 同步）。
 2. 明确开源范围：把已实现功能和“后续/仅设计”功能分开，不在主 README 宣称未实现能力。
 3. 提供无需 SeetaFace6 资产的 mock 演示启动方式，保证 clone 后能快速跑通登录、设备和模拟人脸流程。
 4. 增加 CI（构建、单元测试、e2e）和基础贡献/安全文档。
